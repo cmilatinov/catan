@@ -6,6 +6,8 @@
 
 use calyx_engine::reflect::type_registry::TypeRegistry;
 
+pub mod rules;
+
 #[no_mangle]
 pub extern "C" fn plugin_main(registry: &mut TypeRegistry) {
     registry.register_crate(env!("CARGO_PKG_NAME"));

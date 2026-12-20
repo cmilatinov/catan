@@ -958,6 +958,7 @@ dependencies = [
  "eframe",
  "inventory",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
