@@ -7,7 +7,7 @@
 //! [`GameState::legal_city_corners`] tell a UI where the active player may place a piece.
 //!
 //! Setup placement lives here; rolling, production, building, ending a turn and victory
-//! live in the `turn` submodule.
+//! live in the `turn` submodule, and Longest Road in the `longest_road` submodule.
 //!
 //! The state holds the seeded generator the board was drawn from, so a seed and an action
 //! list replay a whole game.
@@ -406,6 +406,10 @@ pub enum Event {
         player: PlayerId,
         phase: Phase,
     },
+    /// Longest Road moved to `holder`, or back to nobody.
+    LongestRoadChanged {
+        holder: Option<PlayerId>,
+    },
     /// `player` reached `points` victory points and won.
     GameWon {
         player: PlayerId,
@@ -539,6 +543,8 @@ pub struct GameState {
     active: PlayerId,
     /// The most recent roll, if anyone has rolled yet.
     last_roll: Option<Dice>,
+    /// The player holding Longest Road, if anyone does.
+    longest_road_holder: Option<PlayerId>,
 }
 
 impl GameState {
@@ -571,6 +577,7 @@ impl GameState {
             phase: Phase::SetupForward(SetupStep::Settlement),
             active: PlayerId(0),
             last_roll: None,
+            longest_road_holder: None,
         })
     }
 
@@ -627,13 +634,16 @@ impl GameState {
         self.last_roll
     }
 
-    /// The victory points `player` holds: one per settlement, two per city.
+    /// The victory points `player` holds: one per settlement, two per city and two for
+    /// Longest Road.
     pub fn victory_points(&self, player: PlayerId) -> u32 {
-        self.buildings
+        let buildings: u32 = self
+            .buildings
             .values()
             .filter(|building| building.owner == player)
             .map(|building| building.kind.victory_points())
-            .sum()
+            .sum();
+        buildings + self.longest_road_points(player)
     }
 
     /// The corners where the active player may place a settlement now: during setup, or
@@ -835,7 +845,8 @@ impl GameState {
         events
     }
 
-    /// Puts one of `player`'s settlements on `corner`.
+    /// Puts one of `player`'s settlements on `corner`, which may break another player's
+    /// road and move Longest Road.
     fn place_settlement(&mut self, player: PlayerId, corner: CornerId) -> Vec<Event> {
         let building = Building {
             owner: player,
@@ -843,14 +854,18 @@ impl GameState {
         };
         self.buildings.insert(corner, building);
         self.players[player.index()].pieces.settlements -= 1;
-        vec![Event::SettlementPlaced { player, corner }]
+        let mut events = vec![Event::SettlementPlaced { player, corner }];
+        events.extend(self.update_longest_road());
+        events
     }
 
-    /// Puts one of `player`'s roads on `edge`.
+    /// Puts one of `player`'s roads on `edge`, which may move Longest Road.
     fn place_road(&mut self, player: PlayerId, edge: EdgeId) -> Vec<Event> {
         self.roads.insert(edge, player);
         self.players[player.index()].pieces.roads -= 1;
-        vec![Event::RoadPlaced { player, edge }]
+        let mut events = vec![Event::RoadPlaced { player, edge }];
+        events.extend(self.update_longest_road());
+        events
     }
 
     /// Pays one resource from each producing tile around a second setup settlement.
@@ -925,7 +940,10 @@ fn check_colours(colours: &[PlayerColour]) -> Result<(), NewGameError> {
     Ok(())
 }
 
+mod longest_road;
 mod turn;
+
+pub use longest_road::{LONGEST_ROAD_MIN_LENGTH, LONGEST_ROAD_POINTS};
 
 #[cfg(test)]
 mod tests;

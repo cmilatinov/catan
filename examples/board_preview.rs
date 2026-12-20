@@ -6,7 +6,8 @@
 //! from the seed, and draws the settlements, roads and hands in player colours. With a turn
 //! count, it then plays up to that many turns of random legal actions (a roll, then
 //! cities, settlements and roads while the player can pay, then the end of the turn) and
-//! draws the last roll, every hand and the victory points, and the winner if there is one.
+//! draws the last roll, every hand, the victory points and road lengths, the Longest Road
+//! holder (its longest road glows gold), and the winner if there is one.
 //!
 //! The robber rules are not written yet, so a 7 would stop the game in the robber phase.
 //! The preview skips that phase by editing the serialized state, and the game goes on as if
@@ -296,6 +297,7 @@ fn render(grid: &HexGrid, board: &Board, seed: u64, game: Option<(&GameState, Su
 }
 
 fn render_roads(s: &mut String, grid: &HexGrid, state: &GameState) {
+    render_longest_road(s, grid, state);
     for edge in grid.edges() {
         let Some(owner) = state.road(edge) else {
             continue;
@@ -314,6 +316,22 @@ fn render_roads(s: &mut String, grid: &HexGrid, state: &GameState) {
         let _ = writeln!(
             s,
             r##"<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" stroke="{colour}" stroke-width="10" stroke-linecap="round"/>"##
+        );
+    }
+}
+
+/// A gold glow under the Longest Road holder's longest road.
+fn render_longest_road(s: &mut String, grid: &HexGrid, state: &GameState) {
+    let Some(holder) = state.longest_road_holder() else {
+        return;
+    };
+    for edge in state.longest_trail(holder) {
+        let [(ax, ay), (bx, by)] = grid
+            .edge_corners(edge)
+            .map(|c| svg(grid.corner_position(c, 1.0)));
+        let _ = writeln!(
+            s,
+            r##"<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" stroke="#ffd54f" stroke-width="30" stroke-linecap="round" opacity="0.9"/>"##
         );
     }
 }
@@ -387,12 +405,18 @@ fn render_players(s: &mut String, state: &GameState) {
             y - 20.0,
             player_colour(player.colour)
         );
+        let award = if state.longest_road_holder() == Some(id) {
+            ", Longest Road"
+        } else {
+            ""
+        };
         let _ = writeln!(
             s,
-            r##"<text x="64" y="{y}" font-size="22" fill="#fff">Player {} ({:?}), {} VP: {hand}</text>"##,
+            r##"<text x="64" y="{y}" font-size="22" fill="#fff">Player {} ({:?}), {} VP, road {}{award}: {hand}</text>"##,
             seat + 1,
             player.colour,
-            state.victory_points(id)
+            state.victory_points(id),
+            state.road_length(id)
         );
     }
 }
