@@ -88,6 +88,28 @@ impl Placement {
         (spot.position(grid).distance_squared(point) <= PICK_RADIUS.powi(2)).then_some(spot)
     }
 
+    /// The highlight on `spot`: a peg on a free corner, a disc around a settlement that can
+    /// become a city, a bar along an edge.
+    fn hint_transform(self, spot: Spot, grid: &HexGrid) -> Transform {
+        let mut transform = model_transform(spot.position(grid), TILE_TOP, TILE_RADIUS * 0.18);
+        match (self, spot) {
+            (_, Spot::Edge(edge)) => {
+                transform.rotation = edge_rotation(grid, edge);
+                transform.scale.x = TILE_RADIUS * 0.50;
+                transform.scale.y = TILE_RADIUS * 0.045;
+                transform.scale.z = TILE_RADIUS * 0.15;
+            }
+            (Placement::City, Spot::Corner(_)) => {
+                transform.scale.x = TILE_RADIUS * 0.42;
+                transform.scale.y = TILE_RADIUS * 0.03;
+                transform.scale.z = TILE_RADIUS * 0.42;
+            }
+            (Placement::Road | Placement::Settlement, Spot::Corner(_)) => {}
+        }
+        transform.position.y += transform.scale.y * 0.50 + 0.014;
+        transform
+    }
+
     /// The action placing this piece on `spot`: a free placement in setup, a build after.
     fn action(self, state: &GameState, spot: Spot) -> Option<Action> {
         let player = state.active_player();
@@ -135,18 +157,6 @@ impl Spot {
             // The source road runs along X and is 1.2 metres long.
             transform.scale.fill(TILE_RADIUS * 0.83 / 1.2);
         }
-        transform
-    }
-
-    fn hint_transform(self, grid: &HexGrid) -> Transform {
-        let mut transform = model_transform(self.position(grid), TILE_TOP, TILE_RADIUS * 0.18);
-        if let Self::Edge(edge) = self {
-            transform.rotation = edge_rotation(grid, edge);
-            transform.scale.x = TILE_RADIUS * 0.50;
-            transform.scale.y = TILE_RADIUS * 0.045;
-            transform.scale.z = TILE_RADIUS * 0.15;
-        }
-        transform.position.y += transform.scale.y * 0.50 + 0.014;
         transform
     }
 }
@@ -336,7 +346,7 @@ impl BoardPieces {
             hints.place(
                 mesh.clone(),
                 format!("{name} {}", spot.index() + 1),
-                spot.hint_transform(state.grid()),
+                placement.hint_transform(spot, state.grid()),
                 material.clone(),
             );
         }

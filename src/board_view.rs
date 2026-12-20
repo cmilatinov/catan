@@ -22,10 +22,12 @@ use serde::{Deserialize, Serialize};
 use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Terrain};
 
 mod pieces;
+mod player_trade;
 mod screens;
 #[cfg(test)]
 mod test_games;
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
+use player_trade::TradeDialog;
 use screens::{Lobby, TurnCommand, NEW_GAME};
 
 const TILE_RADIUS: f32 = 1.25;
@@ -63,14 +65,23 @@ impl Component for BoardController {}
 struct BoardSession {
     state: GameState,
     pieces: BoardPieces,
+    trade: TradeDialog,
     root: GameObject,
     /// The piece the active player picked to build, while they place it.
     build: Option<Placement>,
 }
 
 impl BoardSession {
-    /// Carries out a HUD command or a click on the board.
+    /// Carries out a HUD command or a click on the board. While a trade is open, only the
+    /// trade dialog takes input.
     fn update(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input) {
+        self.trade.update(&mut self.state, input);
+        if self.trading() {
+            if self.build.take().is_some() {
+                self.refresh_hints(view);
+            }
+            return;
+        }
         if let Some(command) = TurnCommand::clicked(input) {
             self.run(view, command);
         } else if input.action(PLACE_ACTION).just_pressed() && !screens::pointer_on_hud(input) {
@@ -78,6 +89,12 @@ impl BoardSession {
                 self.place_at(view, point);
             }
         }
+    }
+
+    /// Whether a trade dialog is open or an offer waits for its answer.
+    fn trading(&self) -> bool {
+        self.trade != TradeDialog::Closed
+            || matches!(self.state.phase(), Phase::TradeResponse { .. })
     }
 
     fn run(&mut self, view: &mut BoardView<'_>, command: TurnCommand) {
@@ -143,7 +160,7 @@ impl ComponentHud for BoardController {
             None => screens::start(ui, viewport, &controller.lobby),
             Some(session) => match session.state.phase() {
                 Phase::GameOver { winner } => screens::win(ui, viewport, &session.state, winner),
-                _ => screens::play(ui, viewport, &session.state, session.build),
+                _ => screens::play(ui, viewport, &session.state, session.build, &session.trade),
             },
         })
     }
@@ -180,6 +197,7 @@ impl BoardController {
         Ok(BoardSession {
             state,
             pieces,
+            trade: TradeDialog::default(),
             root,
             build: None,
         })

@@ -1,6 +1,7 @@
-//! The robber after a 7: every player holding more than 7 cards discards half of them,
-//! then the active player moves the robber to another tile and steals one random card
-//! from a player with a building next to it.
+//! Move the robber and steal one random card from an eligible player. A 7
+//! starts with discards, while a knight goes straight to the move.
+
+use serde::{Deserialize, Serialize};
 
 use super::super::board::Resource;
 use super::super::hex::TileId;
@@ -8,6 +9,13 @@ use super::{Event, GameState, Phase, PlayerId, Rejection, ResourceCounts, Robber
 
 /// A player holding more than this many cards discards when a 7 is rolled.
 const DISCARD_LIMIT: u32 = 7;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum RobberResume {
+    Roll,
+    #[default]
+    Main,
+}
 
 impl GameState {
     /// The cards `player` must discard now: half their hand, rounded down, while it is
@@ -33,7 +41,23 @@ impl GameState {
     /// The robber step a 7 starts with: the first discard, or the move when nobody holds
     /// more than 7 cards.
     pub(super) fn start_robber(&mut self) {
+        self.robber_resume = RobberResume::Main;
         self.phase = self.robber_step_after(None);
+    }
+
+    pub(super) fn start_knight_robber(&mut self) {
+        self.robber_resume = match self.phase {
+            Phase::Roll => RobberResume::Roll,
+            _ => RobberResume::Main,
+        };
+        self.phase = Phase::Robber(RobberStep::Move);
+    }
+
+    fn finish_robber(&mut self) {
+        self.phase = match std::mem::take(&mut self.robber_resume) {
+            RobberResume::Roll => Phase::Roll,
+            RobberResume::Main => Phase::Main,
+        };
     }
 
     pub(super) fn check_discard(
@@ -113,7 +137,7 @@ impl GameState {
     }
 
     /// Moves the robber to a checked tile. The steal follows when someone can be robbed;
-    /// otherwise the player goes on to build.
+    /// otherwise the player resumes the phase interrupted by the robber.
     pub(super) fn move_robber(&mut self, player: PlayerId, tile: TileId) -> Vec<Event> {
         self.board.robber = tile;
         let mut events = vec![Event::RobberMoved { player, tile }];
@@ -124,19 +148,19 @@ impl GameState {
             self.phase = Phase::Robber(RobberStep::Steal { tile });
         } else {
             events.push(Event::NothingToSteal { tile });
-            self.phase = Phase::Main;
+            self.finish_robber();
         }
         events
     }
 
     /// Takes one card from a checked victim, drawn by the state's generator, and hands it
-    /// to the thief, who then goes on to build.
+    /// to the thief, then resumes the phase interrupted by the robber.
     pub(super) fn steal(&mut self, thief: PlayerId, victim: PlayerId) -> Vec<Event> {
         let hand = self.players[victim.index()].hand;
         let resource = nth_card(&hand, self.rng.below(hand.total()));
         self.players[victim.index()].hand.remove(resource, 1);
         self.players[thief.index()].hand.add(resource, 1);
-        self.phase = Phase::Main;
+        self.finish_robber();
         vec![Event::CardStolen {
             thief,
             victim,

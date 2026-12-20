@@ -7,6 +7,7 @@ use calyx_engine::ui::{UiArena, UiColor, UiNodeHandle, UiRect};
 use crate::rules::{Dice, GameState, Phase, Resource, ResourceCounts, RobberStep, SetupStep};
 
 use super::super::pieces::Placement;
+use super::super::player_trade::TRADE_OPEN;
 use super::{colour_name, colour_swatch, Screen, CONTROL, DARK, INK, MUTED, PANEL};
 
 const ROLL: &str = "catan-roll";
@@ -15,7 +16,7 @@ const BUILD_SETTLEMENT: &str = "catan-build-settlement";
 const BUILD_CITY: &str = "catan-build-city";
 const END_TURN: &str = "catan-end-turn";
 
-const WIDTH: f32 = 888.0;
+const WIDTH: f32 = 924.0;
 const HEIGHT: f32 = 172.0;
 const MARGIN: f32 = 14.0;
 const CARD_WIDTH: f32 = 76.0;
@@ -23,7 +24,9 @@ const CARD_HEIGHT: f32 = 104.0;
 const DIE_SIZE: f32 = 52.0;
 const DICE_X: f32 = 448.0;
 const BUTTONS_X: f32 = 584.0;
-const BUTTON_WIDTH: f32 = 140.0;
+const BUILD_WIDTH: f32 = 104.0;
+const TURN_WIDTH: f32 = 159.0;
+const BUTTON_GAP: f32 = 6.0;
 const TOP_ROW_Y: f32 = 52.0;
 const BOTTOM_ROW_Y: f32 = 116.0;
 
@@ -264,32 +267,42 @@ fn controls(screen: &mut Screen<'_>, state: &GameState, build: Option<Placement>
         rolling.then_some(ROLL),
         rolling,
     );
-    let second_column = BUTTONS_X + BUTTON_WIDTH + 8.0;
-    let road = [BUTTONS_X, TOP_ROW_Y, BUTTON_WIDTH, DIE_SIZE];
-    let settlement = [second_column, TOP_ROW_Y, BUTTON_WIDTH, DIE_SIZE];
-    let city = [BUTTONS_X, BOTTOM_ROW_Y, BUTTON_WIDTH, 40.0];
-    build_button(screen, state, build, Placement::Road, road);
-    build_button(screen, state, build, Placement::Settlement, settlement);
-    build_button(screen, state, build, Placement::City, city);
+    let mut x = BUTTONS_X;
+    for placement in Placement::BUILDS {
+        build_button(screen, state, build, placement, x);
+        x += BUILD_WIDTH + BUTTON_GAP;
+    }
+    let main = state.phase() == Phase::Main;
     screen.button(
-        [second_column, BOTTOM_ROW_Y, BUTTON_WIDTH, 40.0],
+        [BUTTONS_X, BOTTOM_ROW_Y, TURN_WIDTH, 40.0],
+        "Trade",
+        main.then_some(TRADE_OPEN),
+        false,
+    );
+    screen.button(
+        [
+            BUTTONS_X + TURN_WIDTH + BUTTON_GAP,
+            BOTTOM_ROW_Y,
+            TURN_WIDTH,
+            40.0,
+        ],
         "End turn",
-        (state.phase() == Phase::Main).then_some(END_TURN),
+        main.then_some(END_TURN),
         false,
     );
 }
 
-/// A build button: enabled while the player can build `placement`, and selected while
-/// they place it.
+/// The build button at column `x`: enabled while the player can build `placement`, and
+/// selected while they place it.
 fn build_button(
     screen: &mut Screen<'_>,
     state: &GameState,
     build: Option<Placement>,
     placement: Placement,
-    rect: [f32; 4],
+    x: f32,
 ) {
     screen.button(
-        rect,
+        [x, TOP_ROW_Y, BUILD_WIDTH, DIE_SIZE],
         placement_name(placement),
         placement.can_build(state).then_some(build_id(placement)),
         build == Some(placement),

@@ -26,6 +26,25 @@ impl GameState {
         }
     }
 
+    /// Whether the active player may offer `recipient` this trade now, or the rule it
+    /// breaks: the check [`GameState::apply`] makes on the offer.
+    pub fn check_offer(
+        &self,
+        recipient: PlayerId,
+        give: ResourceCounts,
+        want: ResourceCounts,
+    ) -> Result<(), Rejection> {
+        self.check(&Action::offer_trade(self.active, recipient, give, want))
+    }
+
+    /// Whether the recipient of the pending offer may accept it now, or the rule it breaks.
+    pub fn check_accept(&self) -> Result<(), Rejection> {
+        let recipient = self
+            .pending_trade()
+            .map_or(self.active, |offer| offer.recipient);
+        self.check(&Action::accept_trade(recipient))
+    }
+
     pub(super) fn check_trade_offer(&self, offer: TradeOffer) -> Result<(), Rejection> {
         if offer.proposer == offer.recipient {
             return Err(Rejection::TradeWithSelf);

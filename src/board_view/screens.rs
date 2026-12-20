@@ -8,9 +8,10 @@ use calyx_engine::ui::{
     UiNodeHandle, UiRect,
 };
 
-use crate::rules::{GameState, PlayerColour, PlayerId, Seed};
+use crate::rules::{GameState, Phase, PlayerColour, PlayerId, Seed};
 
 use super::pieces::Placement;
+use super::player_trade::TradeDialog;
 
 mod turn;
 pub(super) use turn::TurnCommand;
@@ -22,11 +23,11 @@ const SEED_CLEAR: &str = "catan-seed-clear";
 const SEED_BACKSPACE: &str = "catan-seed-backspace";
 const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
-const INK: UiColor = UiColor::rgba(246, 239, 219, 255);
-const MUTED: UiColor = UiColor::rgba(191, 187, 167, 255);
-const PANEL: UiColor = UiColor::rgba(37, 38, 29, 248);
+pub(super) const INK: UiColor = UiColor::rgba(246, 239, 219, 255);
+pub(super) const MUTED: UiColor = UiColor::rgba(191, 187, 167, 255);
+pub(super) const PANEL: UiColor = UiColor::rgba(37, 38, 29, 248);
 const CONTROL: UiColor = UiColor::rgba(67, 66, 49, 255);
-const GOLD: UiColor = UiColor::rgba(246, 199, 101, 255);
+pub(super) const GOLD: UiColor = UiColor::rgba(246, 199, 101, 255);
 const DARK: UiColor = UiColor::rgba(41, 32, 18, 255);
 
 #[derive(Clone, Copy)]
@@ -219,21 +220,31 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
     screen.root
 }
 
-/// The screen during play: the scoreboard and the active player's turn panel.
+/// The screen during play: the scoreboard, and either an open trade dialog or the active
+/// player's turn panel, so a trade never shows the proposer's hand to the recipient.
 pub(super) fn play(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
     build: Option<Placement>,
+    trade: &TradeDialog,
 ) -> UiNodeHandle {
     let scores = scoreboard(ui, viewport, state);
-    let turn = turn::panel(ui, viewport, state, build);
-    ui.stack()
+    let front = match trade.hud(ui, viewport, state) {
+        Some(dialog) => Some(dialog),
+        None if matches!(state.phase(), Phase::TradeResponse { .. }) => None,
+        None => Some(turn::panel(ui, viewport, state, build)),
+    };
+    let screen = ui
+        .stack()
         .width(ui, UiLength::Px(viewport.width()))
         .height(ui, UiLength::Px(viewport.height()))
         .pointer_events(ui, PointerEvents::None)
-        .child(ui, scores)
-        .child(ui, turn)
+        .child(ui, scores);
+    match front {
+        Some(front) => screen.child(ui, front),
+        None => screen,
+    }
 }
 
 /// Whether the pointer is over a play-screen panel that takes clicks.
@@ -304,7 +315,7 @@ pub(super) fn win(
         format!(
             "{} · {} victory points",
             colour_name(colour),
-            state.victory_points(winner)
+            state.total_victory_points(winner)
         ),
         18.0,
         MUTED,
@@ -321,7 +332,7 @@ fn digit_id(label: &str) -> String {
     format!("catan-seed-{label}")
 }
 
-fn colour_name(colour: PlayerColour) -> &'static str {
+pub(super) fn colour_name(colour: PlayerColour) -> &'static str {
     match colour {
         PlayerColour::Red => "Red",
         PlayerColour::Blue => "Blue",
@@ -331,7 +342,7 @@ fn colour_name(colour: PlayerColour) -> &'static str {
     }
 }
 
-fn colour_swatch(colour: PlayerColour) -> UiColor {
+pub(super) fn colour_swatch(colour: PlayerColour) -> UiColor {
     match colour {
         PlayerColour::Red => UiColor::rgba(241, 95, 86, 255),
         PlayerColour::Blue => UiColor::rgba(99, 162, 249, 255),
@@ -341,15 +352,20 @@ fn colour_swatch(colour: PlayerColour) -> UiColor {
     }
 }
 
-struct Screen<'a> {
+pub(super) struct Screen<'a> {
     ui: &'a mut UiArena,
-    root: UiNodeHandle,
+    pub(super) root: UiNodeHandle,
     origin: (f32, f32),
     scale: f32,
 }
 
 impl<'a> Screen<'a> {
-    fn new(ui: &'a mut UiArena, viewport: UiRect, origin: (f32, f32), scale: f32) -> Self {
+    pub(super) fn new(
+        ui: &'a mut UiArena,
+        viewport: UiRect,
+        origin: (f32, f32),
+        scale: f32,
+    ) -> Self {
         let root = ui
             .stack()
             .width(ui, UiLength::Px(viewport.width()))
@@ -363,7 +379,7 @@ impl<'a> Screen<'a> {
         }
     }
 
-    fn centered(ui: &'a mut UiArena, viewport: UiRect, width: f32, height: f32) -> Self {
+    pub(super) fn centered(ui: &'a mut UiArena, viewport: UiRect, width: f32, height: f32) -> Self {
         let scale = (viewport.width() / (width + 28.0))
             .min(viewport.height() / (height + 28.0))
             .min(1.20);
@@ -390,7 +406,7 @@ impl<'a> Screen<'a> {
         self.root.child(self.ui, node);
     }
 
-    fn panel(&mut self, rect: [f32; 4], colour: UiColor, radius: f32) {
+    pub(super) fn panel(&mut self, rect: [f32; 4], colour: UiColor, radius: f32) {
         let node = self.ui.sized_box();
         self.place(
             node,
@@ -404,7 +420,13 @@ impl<'a> Screen<'a> {
         );
     }
 
-    fn text(&mut self, rect: [f32; 4], text: impl Into<String>, size: f32, colour: UiColor) {
+    pub(super) fn text(
+        &mut self,
+        rect: [f32; 4],
+        text: impl Into<String>,
+        size: f32,
+        colour: UiColor,
+    ) {
         let node = self.ui.text(text);
         self.place(
             node,
@@ -418,7 +440,7 @@ impl<'a> Screen<'a> {
         );
     }
 
-    fn button(&mut self, rect: [f32; 4], label: &str, id: Option<&str>, selected: bool) {
+    pub(super) fn button(&mut self, rect: [f32; 4], label: &str, id: Option<&str>, selected: bool) {
         let mut node = self.ui.button(label);
         if let Some(id) = id {
             node = node.id(self.ui, id).hover_style(
