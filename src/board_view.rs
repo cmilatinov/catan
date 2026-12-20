@@ -15,18 +15,20 @@ use calyx_engine::reflect::{Reflect, ReflectDefault};
 use calyx_engine::registries::Registries;
 use calyx_engine::resource::Resources;
 use calyx_engine::scene::{GameObject, Scene};
-use calyx_engine::ui::{PointerEvents, UiArena, UiNodeHandle, UiRect};
+use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
 use calyx_engine::utils::{ReflectTypeUuidDynamic, TypeUuid};
 use serde::{Deserialize, Serialize};
 
-use crate::rules::{GameState, Phase, PlanePoint, PortKind, Resource, Terrain};
+use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Terrain};
 
+mod pieces;
 mod player_trade;
 mod screens;
-mod setup;
+#[cfg(test)]
+mod test_games;
+use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
-use screens::{Lobby, NEW_GAME};
-use setup::{pick_pointer, SetupPieces, PLACE_ACTION};
+use screens::{Lobby, TurnCommand, NEW_GAME};
 
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
@@ -62,9 +64,81 @@ impl Component for BoardController {}
 
 struct BoardSession {
     state: GameState,
-    setup: SetupPieces,
+    pieces: BoardPieces,
     trade: TradeDialog,
     root: GameObject,
+    /// The piece the active player picked to build, while they place it.
+    build: Option<Placement>,
+}
+
+impl BoardSession {
+    /// Carries out a HUD command or a click on the board. While a trade is open, only the
+    /// trade dialog takes input.
+    fn update(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input) {
+        self.trade.update(&mut self.state, input);
+        if self.trading() {
+            if self.build.take().is_some() {
+                self.refresh_hints(view);
+            }
+            return;
+        }
+        if let Some(command) = TurnCommand::clicked(input) {
+            self.run(view, command);
+        } else if input.action(PLACE_ACTION).just_pressed() && !screens::pointer_on_hud(input) {
+            if let Some(point) = pick_pointer(view.scene, board, input) {
+                self.place_at(view, point);
+            }
+        }
+    }
+
+    /// Whether a trade dialog is open or an offer waits for its answer.
+    fn trading(&self) -> bool {
+        self.trade != TradeDialog::Closed
+            || matches!(self.state.phase(), Phase::TradeResponse { .. })
+    }
+
+    fn run(&mut self, view: &mut BoardView<'_>, command: TurnCommand) {
+        let player = self.state.active_player();
+        match command {
+            TurnCommand::Roll => self.apply(&Action::roll(player)),
+            TurnCommand::EndTurn => self.apply(&Action::end_turn(player)),
+            TurnCommand::Build(placement) => self.toggle_build(placement),
+        }
+        self.refresh_hints(view);
+    }
+
+    fn apply(&mut self, action: &Action) {
+        self.build = None;
+        if let Err(rejection) = self.state.apply(action) {
+            eprintln!("Catan refused {action:?}: {rejection:?}");
+        }
+    }
+
+    fn toggle_build(&mut self, placement: Placement) {
+        self.build = if self.build == Some(placement) || !placement.can_build(&self.state) {
+            None
+        } else {
+            Some(placement)
+        };
+    }
+
+    fn place_at(&mut self, view: &mut BoardView<'_>, point: PlanePoint) {
+        let Some(placement) = Placement::current(&self.state, self.build) else {
+            return;
+        };
+        if self
+            .pieces
+            .place_at(view, &mut self.state, placement, point)
+        {
+            self.build = None;
+            self.refresh_hints(view);
+        }
+    }
+
+    fn refresh_hints(&mut self, view: &mut BoardView<'_>) {
+        let placement = Placement::current(&self.state, self.build);
+        self.pieces.refresh_hints(view, &self.state, placement);
+    }
 }
 
 impl ComponentStart for BoardController {
@@ -86,17 +160,7 @@ impl ComponentHud for BoardController {
             None => screens::start(ui, viewport, &controller.lobby),
             Some(session) => match session.state.phase() {
                 Phase::GameOver { winner } => screens::win(ui, viewport, &session.state, winner),
-                _ => {
-                    let scoreboard = screens::scoreboard(ui, viewport, &session.state);
-                    match session.trade.hud(ui, viewport, &session.state) {
-                        Some(dialog) => ui
-                            .stack()
-                            .pointer_events(ui, PointerEvents::None)
-                            .child(ui, scoreboard)
-                            .child(ui, dialog),
-                        None => scoreboard,
-                    }
-                }
+                _ => screens::play(ui, viewport, &session.state, session.build, &session.trade),
             },
         })
     }
@@ -120,11 +184,11 @@ impl BoardController {
             registries: ctx.registries,
             root,
         };
-        let setup = match view
+        let pieces = match view
             .spawn(&state)
-            .and_then(|()| SetupPieces::new(&mut view, &state))
+            .and_then(|()| BoardPieces::new(&mut view, &state))
         {
-            Ok(setup) => setup,
+            Ok(pieces) => pieces,
             Err(error) => {
                 view.scene.delete(root);
                 return Err(error);
@@ -132,9 +196,10 @@ impl BoardController {
         };
         Ok(BoardSession {
             state,
-            setup,
+            pieces,
             trade: TradeDialog::default(),
             root,
+            build: None,
         })
     }
 }
@@ -188,22 +253,6 @@ impl ComponentUpdate for BoardController {
             }
             return;
         }
-        if matches!(play_phase, Some(Phase::Main | Phase::TradeResponse { .. })) {
-            this.write(ctx.scene, |controller| {
-                if let Some(session) = controller.session.as_mut() {
-                    session.trade.update(&mut session.state, input);
-                }
-            });
-            return;
-        }
-        if play_phase.and_then(Phase::setup_step).is_none()
-            || !input.action(PLACE_ACTION).just_pressed()
-        {
-            return;
-        }
-        let Some(point) = pick_pointer(ctx.scene, ctx.game_object, input) else {
-            return;
-        };
         let Some(mut session) = this
             .write(ctx.scene, |controller| controller.session.take())
             .flatten()
@@ -215,7 +264,7 @@ impl ComponentUpdate for BoardController {
             registries: ctx.registries,
             root: session.root,
         };
-        session.setup.place_at(&mut view, &mut session.state, point);
+        session.update(&mut view, ctx.game_object, input);
         this.write(view.scene, |controller| controller.session = Some(session));
     }
 }
@@ -307,7 +356,7 @@ impl BoardView<'_> {
         name: String,
         transform: Transform,
         material: AssetRef<Material>,
-    ) {
+    ) -> GameObject {
         let object = self.scene.create(
             Some(ComponentID {
                 name,
@@ -327,6 +376,7 @@ impl BoardView<'_> {
                 ..Default::default()
             },
         );
+        object
     }
 
     fn material(

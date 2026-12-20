@@ -1,4 +1,4 @@
-//! Start, score and win screens for the hot-seat game.
+//! Start, score, turn and win screens for the hot-seat game.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -8,7 +8,13 @@ use calyx_engine::ui::{
     UiNodeHandle, UiRect,
 };
 
-use crate::rules::{GameState, PlayerColour, PlayerId, Seed};
+use crate::rules::{GameState, Phase, PlayerColour, PlayerId, Seed};
+
+use super::pieces::Placement;
+use super::player_trade::TradeDialog;
+
+mod turn;
+pub(super) use turn::TurnCommand;
 
 pub(super) const NEW_GAME: &str = "catan-new-game";
 const THREE_PLAYERS: &str = "catan-three-players";
@@ -214,7 +220,39 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
     screen.root
 }
 
-pub(super) fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
+/// The screen during play: the scoreboard, and either an open trade dialog or the active
+/// player's turn panel, so a trade never shows the proposer's hand to the recipient.
+pub(super) fn play(
+    ui: &mut UiArena,
+    viewport: UiRect,
+    state: &GameState,
+    build: Option<Placement>,
+    trade: &TradeDialog,
+) -> UiNodeHandle {
+    let scores = scoreboard(ui, viewport, state);
+    let front = match trade.hud(ui, viewport, state) {
+        Some(dialog) => Some(dialog),
+        None if matches!(state.phase(), Phase::TradeResponse { .. }) => None,
+        None => Some(turn::panel(ui, viewport, state, build)),
+    };
+    let screen = ui
+        .stack()
+        .width(ui, UiLength::Px(viewport.width()))
+        .height(ui, UiLength::Px(viewport.height()))
+        .pointer_events(ui, PointerEvents::None)
+        .child(ui, scores);
+    match front {
+        Some(front) => screen.child(ui, front),
+        None => screen,
+    }
+}
+
+/// Whether the pointer is over a play-screen panel that takes clicks.
+pub(super) fn pointer_on_hud(input: &Input) -> bool {
+    turn::pointer_on_panel(input)
+}
+
+fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
     let height = 49.0 + 37.0 * state.players().len() as f32;
     let scale = 1.0_f32
         .min(viewport.width() / 480.0)

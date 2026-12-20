@@ -1,6 +1,6 @@
 {
   "actions": {
-    "place_setup_piece": [
+    "place_piece": [
       { "PointerButton": "Primary" }
     ]
   },
