@@ -13,15 +13,17 @@ use crate::rules::{DevelopmentCard, GameState, Phase, PlayerColour, PlayerId, Se
 use super::development::DevelopmentDialog;
 use super::pieces::Placement;
 use super::player_trade::TradeDialog;
+use super::robber::RobberDialog;
 
 mod turn;
-pub(super) use turn::TurnCommand;
+pub(super) use turn::{resource_name, TurnCommand};
 
 /// The dialogs that can cover the turn panel during play.
 #[derive(Clone, Copy)]
 pub(super) struct Dialogs<'a> {
     pub(super) development: &'a DevelopmentDialog,
     pub(super) trade: &'a TradeDialog,
+    pub(super) robber: &'a RobberDialog,
 }
 
 pub(super) const NEW_GAME: &str = "catan-new-game";
@@ -228,9 +230,9 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
     screen.root
 }
 
-/// The screen during play: the scoreboard, and either an open cards or trade dialog or
-/// the active player's turn panel, so a trade never shows the proposer's hand to the
-/// recipient.
+/// The screen during play: the scoreboard, and either an open cards, robber or trade
+/// dialog or the active player's turn panel, so a dialog never shows one player's hand or
+/// cards to another.
 pub(super) fn play(
     ui: &mut UiArena,
     viewport: UiRect,
@@ -239,10 +241,11 @@ pub(super) fn play(
     dialogs: Dialogs<'_>,
 ) -> UiNodeHandle {
     let scores = scoreboard(ui, viewport, state);
-    let dialog = match dialogs.development.hud(ui, viewport, state) {
-        Some(cards) => Some(cards),
-        None => dialogs.trade.hud(ui, viewport, state),
-    };
+    let dialog = dialogs
+        .development
+        .hud(ui, viewport, state)
+        .or_else(|| dialogs.robber.hud(ui, viewport, state))
+        .or_else(|| dialogs.trade.hud(ui, viewport, state));
     let front = match dialog {
         Some(dialog) => Some(dialog),
         None if matches!(state.phase(), Phase::TradeResponse { .. }) => None,
@@ -389,6 +392,49 @@ fn victory_point_cards_note(state: &GameState, winner: PlayerId) -> String {
     }
 }
 
+/// A dialog that hides every hand until `player` takes the screen and clicks `id`.
+pub(super) fn handover(
+    ui: &mut UiArena,
+    viewport: UiRect,
+    state: &GameState,
+    player: PlayerId,
+    note: &str,
+    id: &str,
+) -> UiNodeHandle {
+    let mut screen = Screen::centered(ui, viewport, 460.0, 196.0);
+    screen.panel([0.0, 0.0, 460.0, 196.0], PANEL, 18.0);
+    dialog_title(
+        &mut screen,
+        state,
+        player,
+        &format!("Pass the screen to {}", player_label(player)),
+    );
+    screen.text([25.0, 76.0, 410.0, 26.0], note, 16.0, MUTED);
+    screen.button(
+        [25.0, 128.0, 410.0, 42.0],
+        &format!("I am {}", player_label(player)),
+        Some(id),
+        true,
+    );
+    screen.root
+}
+
+/// A dialog's title, after the colour swatch of the player it concerns.
+pub(super) fn dialog_title(
+    screen: &mut Screen<'_>,
+    state: &GameState,
+    player: PlayerId,
+    text: &str,
+) {
+    let colour = state.player(player).colour;
+    screen.panel([25.0, 32.0, 18.0, 18.0], colour_swatch(colour), 4.0);
+    screen.text([55.0, 22.0, 520.0, 38.0], text, 24.0, INK);
+}
+
+pub(super) fn player_label(player: PlayerId) -> String {
+    format!("Player {}", player.index() + 1)
+}
+
 fn colour_id(seat: usize, colour: PlayerColour) -> String {
     format!("catan-seat-{seat}-{}", colour_name(colour))
 }
@@ -503,6 +549,11 @@ impl<'a> Screen<'a> {
                 ..Default::default()
             },
         );
+    }
+
+    /// A card count in a dialog row whose top left is `at`.
+    pub(super) fn count(&mut self, at: UiPoint, value: u32) {
+        self.text([at.x, at.y + 7.0, 40.0, 24.0], value.to_string(), 17.0, INK);
     }
 
     pub(super) fn button(&mut self, rect: [f32; 4], label: &str, id: Option<&str>, selected: bool) {

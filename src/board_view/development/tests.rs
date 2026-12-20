@@ -1,5 +1,5 @@
 use super::*;
-use crate::board_view::test_games::{after_setup, play_until};
+use crate::board_view::test_games::{after_setup, play_out_robber, play_until};
 use crate::rules::{PlayerColour, RobberStep, Seed};
 
 /// A main-phase game past the first turn, so a card dealt as bought on an earlier turn
@@ -117,6 +117,25 @@ fn a_knight_hands_over_to_the_robber_move() {
     assert!(!dialog.is_open());
     assert_eq!(state.phase(), Phase::Robber(RobberStep::Move));
     assert_eq!(state.knights_played(player), 1);
+    assert!(state.rolled_this_turn());
+}
+
+#[test]
+fn a_knight_before_rolling_leaves_the_turn_unrolled() {
+    let mut state = later_main_phase();
+    state
+        .apply(&Action::end_turn(state.active_player()))
+        .expect("the turn ends");
+    assert_eq!(state.phase(), Phase::Roll);
+    let player = state.active_player();
+    state.deal_development_card(player, DevelopmentCard::Knight, state.turn_number() - 1);
+    assert!(state.last_roll().is_some());
+    let mut dialog = opened(&mut state);
+    dialog.handle(&mut state, DevelopmentClick::Play(DevelopmentCard::Knight));
+    assert_eq!(state.phase(), Phase::Robber(RobberStep::Move));
+    assert!(!state.rolled_this_turn());
+    play_out_robber(&mut state);
+    assert_eq!(state.phase(), Phase::Roll);
 }
 
 #[test]

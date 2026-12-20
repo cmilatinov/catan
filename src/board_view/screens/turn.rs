@@ -154,17 +154,7 @@ fn status(state: &GameState, build: Option<Placement>) -> String {
                 None => format!("{prefix}Build or end the turn"),
             }
         }
-        Phase::Robber(step) => {
-            // A knight starts at the move, so only a discard says a 7 was rolled.
-            let waiting = match step {
-                RobberStep::Discard { player } => {
-                    format!("Rolled 7 · Player {} discards", player.index() + 1)
-                }
-                RobberStep::Move => "The robber moves".into(),
-                RobberStep::Steal { .. } => "The robber steals".into(),
-            };
-            format!("{waiting} · robber phase pending")
-        }
+        Phase::Robber(step) => robber_status(step),
         Phase::TradeResponse { .. } => "Trade offer pending".into(),
         Phase::RoadBuilding { roads_left: 1 } => "Place a free road".into(),
         Phase::RoadBuilding { roads_left } => format!("Place {roads_left} free roads"),
@@ -172,16 +162,24 @@ fn status(state: &GameState, build: Option<Placement>) -> String {
     }
 }
 
+/// The robber step in a few words. A knight starts at the move, so only a discard says a
+/// 7 was rolled.
+fn robber_status(step: RobberStep) -> String {
+    match step {
+        RobberStep::Discard { player } => {
+            format!("Rolled 7 · Player {} discards", player.index() + 1)
+        }
+        RobberStep::Move => "Move the robber to a highlighted tile".into(),
+        RobberStep::Steal { .. } => "Pick a player to steal from".into(),
+    }
+}
+
 /// The dice rolled on the current turn, once the active player has rolled.
 fn rolled_this_turn(state: &GameState) -> Option<Dice> {
-    match state.phase() {
-        Phase::Main | Phase::Robber(_) | Phase::TradeResponse { .. } => state.last_roll(),
-        Phase::SetupForward(_)
-        | Phase::SetupReverse(_)
-        | Phase::Roll
-        | Phase::RoadBuilding { .. }
-        | Phase::GameOver { .. } => None,
-    }
+    state
+        .rolled_this_turn()
+        .then(|| state.last_roll())
+        .flatten()
 }
 
 /// One card per resource with the number held. The engine HUD paints images with a
@@ -362,7 +360,7 @@ fn placement_name(placement: Placement) -> &'static str {
     }
 }
 
-fn resource_name(resource: Resource) -> &'static str {
+pub(in super::super) fn resource_name(resource: Resource) -> &'static str {
     match resource {
         Resource::Wood => "Wood",
         Resource::Wheat => "Wheat",

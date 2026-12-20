@@ -101,6 +101,19 @@ impl GameState {
             .collect()
     }
 
+    /// Whether the active player has rolled this turn. A card played before rolling
+    /// interrupts the roll, so its robber move or free roads come before the dice.
+    pub fn rolled_this_turn(&self) -> bool {
+        match self.phase {
+            Phase::Main | Phase::TradeResponse { .. } => true,
+            Phase::Robber(_) | Phase::RoadBuilding { .. } => self.resume_phase == ResumePhase::Main,
+            Phase::SetupForward(_)
+            | Phase::SetupReverse(_)
+            | Phase::Roll
+            | Phase::GameOver { .. } => false,
+        }
+    }
+
     pub fn turn_number(&self) -> u64 {
         self.turn_number
     }

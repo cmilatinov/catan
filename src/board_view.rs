@@ -24,12 +24,14 @@ use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Ter
 mod development;
 mod pieces;
 mod player_trade;
+mod robber;
 mod screens;
 #[cfg(test)]
 mod test_games;
 use development::DevelopmentDialog;
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
+use robber::RobberFlow;
 use screens::{Dialogs, Lobby, TurnCommand, NEW_GAME};
 
 const TILE_RADIUS: f32 = 1.25;
@@ -69,20 +71,22 @@ struct BoardSession {
     pieces: BoardPieces,
     trade: TradeDialog,
     development: DevelopmentDialog,
+    robber: RobberFlow,
     root: GameObject,
     /// The piece the active player picked to build, while they place it.
     build: Option<Placement>,
 }
 
 impl BoardSession {
-    /// Carries out a HUD command or a click on the board. While the cards dialog or a trade
-    /// is open, only that dialog takes input.
+    /// Carries out a HUD command or a click on the board. While the cards dialog is open,
+    /// the robber is out or a trade is open, only that dialog takes input.
     fn update(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input) {
         if self.update_development(view, input) {
             return;
         }
         self.trade.update(&mut self.state, input);
-        if self.trading() {
+        let robbing = self.robber.update(view, &mut self.state, board, input);
+        if robbing || self.trading() {
             if self.build.take().is_some() {
                 self.refresh_hints(view);
             }
@@ -116,6 +120,7 @@ impl BoardSession {
         let dialogs = Dialogs {
             development: &self.development,
             trade: &self.trade,
+            robber: self.robber.dialog(),
         };
         screens::play(ui, viewport, &self.state, self.build, dialogs)
     }
@@ -216,11 +221,14 @@ impl BoardController {
             registries: ctx.registries,
             root,
         };
-        let pieces = match view
-            .spawn(&state)
-            .and_then(|()| BoardPieces::new(&mut view, &state))
-        {
-            Ok(pieces) => pieces,
+        let spawned = view.spawn(&state).and_then(|()| {
+            Ok((
+                BoardPieces::new(&mut view, &state)?,
+                RobberFlow::new(&mut view, &state)?,
+            ))
+        });
+        let (pieces, robber) = match spawned {
+            Ok(spawned) => spawned,
             Err(error) => {
                 view.scene.delete(root);
                 return Err(error);
@@ -231,6 +239,7 @@ impl BoardController {
             pieces,
             trade: TradeDialog::default(),
             development: DevelopmentDialog::default(),
+            robber,
             root,
             build: None,
         })
@@ -316,7 +325,6 @@ impl BoardView<'_> {
         let tile_model: AssetRef<Mesh> = Some(assets.load("models/tile")?).into();
         let token_model: AssetRef<Mesh> = Some(assets.load("models/token")?).into();
         let port_model: AssetRef<Mesh> = Some(assets.load("models/port")?).into();
-        let robber_model: AssetRef<Mesh> = Some(assets.load("models/robber")?).into();
         let grid = state.grid();
         let board = state.board();
 
@@ -372,14 +380,6 @@ impl BoardView<'_> {
             );
         }
 
-        let desert = grid.tile_position(board.robber, TILE_RADIUS);
-        let material = self.material("robber", None, [0.038, 0.052, 0.076, 1.0])?;
-        self.place(
-            robber_model,
-            "Robber".into(),
-            model_transform(desert, TILE_TOP, TILE_RADIUS * 0.009),
-            material,
-        );
         Ok(())
     }
 

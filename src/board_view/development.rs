@@ -15,7 +15,7 @@ use crate::rules::{
     Action, DevelopmentCard, Event, GameState, Phase, PlayerId, Rejection, Resource, ResourceCounts,
 };
 
-use super::screens::{colour_swatch, Screen, GOLD, INK, MUTED, PANEL};
+use super::screens::{dialog_title, player_label, resource_name, Screen, GOLD, INK, MUTED, PANEL};
 
 /// The turn panel's Cards button, which opens the dialog before or after rolling.
 pub(super) const DEVELOPMENT_OPEN: &str = "catan-development-open";
@@ -288,13 +288,14 @@ fn hand_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHan
     let player = state.active_player();
     let mut screen = Screen::centered(ui, viewport, HAND_WIDTH, HAND_HEIGHT);
     screen.panel([0.0, 0.0, HAND_WIDTH, HAND_HEIGHT], PANEL, 18.0);
-    title(
+    dialog_title(
         &mut screen,
         state,
+        player,
         &format!("{} · development cards", player_label(player)),
     );
     screen.text(
-        [25.0, 54.0, HAND_WIDTH - 50.0, 22.0],
+        [25.0, 66.0, HAND_WIDTH - 50.0, 22.0],
         "Only the player whose turn it is should look.",
         14.0,
         MUTED,
@@ -455,10 +456,10 @@ fn year_of_plenty_view(
     let height = ROW_TOP + ROW_HEIGHT * 5.0 + 110.0;
     let mut screen = Screen::centered(ui, viewport, PICKER_WIDTH, height);
     screen.panel([0.0, 0.0, PICKER_WIDTH, height], PANEL, 18.0);
-    title(&mut screen, state, "Year of plenty");
+    dialog_title(&mut screen, state, state.active_player(), "Year of plenty");
     let count = state.year_of_plenty_count();
     screen.text(
-        [25.0, 60.0, 510.0, 24.0],
+        [25.0, 66.0, 510.0, 24.0],
         format!("Take {count} cards from the bank."),
         16.0,
         MUTED,
@@ -475,11 +476,7 @@ fn year_of_plenty_view(
             INK,
         );
         stepper(&mut screen, state, UiPoint::new(180.0, y), picked, resource);
-        number(
-            &mut screen,
-            UiPoint::new(420.0, y),
-            state.bank().get(resource),
-        );
+        screen.count(UiPoint::new(420.0, y), state.bank().get(resource));
     }
     let footer = ROW_TOP + ROW_HEIGHT * 5.0;
     screen.text(
@@ -514,7 +511,7 @@ fn stepper(
     let fewer = (held > 0).then(|| DevelopmentClick::Unpick(resource).id());
     let more = can_pick(state, picked, resource).then(|| DevelopmentClick::Pick(resource).id());
     screen.button([at.x, at.y, 34.0, 34.0], "-", fewer.as_deref(), false);
-    number(screen, UiPoint::new(at.x + 46.0, at.y), held);
+    screen.count(UiPoint::new(at.x + 46.0, at.y), held);
     screen.button([at.x + 82.0, at.y, 34.0, 34.0], "+", more.as_deref(), false);
 }
 
@@ -522,9 +519,9 @@ fn monopoly_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNod
     let height = 250.0;
     let mut screen = Screen::centered(ui, viewport, PICKER_WIDTH, height);
     screen.panel([0.0, 0.0, PICKER_WIDTH, height], PANEL, 18.0);
-    title(&mut screen, state, "Monopoly");
+    dialog_title(&mut screen, state, state.active_player(), "Monopoly");
     screen.text(
-        [25.0, 60.0, 510.0, 24.0],
+        [25.0, 66.0, 510.0, 24.0],
         "Name a resource: every other player gives you all of theirs.",
         16.0,
         MUTED,
@@ -552,7 +549,7 @@ fn monopoly_taken_view(
     let height = 190.0;
     let mut screen = Screen::centered(ui, viewport, PICKER_WIDTH, height);
     screen.panel([0.0, 0.0, PICKER_WIDTH, height], PANEL, 18.0);
-    title(&mut screen, state, "Monopoly");
+    dialog_title(&mut screen, state, state.active_player(), "Monopoly");
     let cards = if count == 1 { "card" } else { "cards" };
     screen.text(
         [25.0, 70.0, 510.0, 26.0],
@@ -580,16 +577,6 @@ fn back_button(screen: &mut Screen<'_>, y: f32) {
         Some(&DevelopmentClick::Back.id()),
         false,
     );
-}
-
-fn title(screen: &mut Screen<'_>, state: &GameState, text: &str) {
-    let colour = state.player(state.active_player()).colour;
-    screen.panel([25.0, 26.0, 18.0, 18.0], colour_swatch(colour), 4.0);
-    screen.text([55.0, 16.0, 600.0, 38.0], text, 24.0, INK);
-}
-
-fn number(screen: &mut Screen<'_>, at: UiPoint, value: u32) {
-    screen.text([at.x, at.y + 7.0, 40.0, 24.0], value.to_string(), 17.0, INK);
 }
 
 fn cost_label(cost: &ResourceCounts) -> String {
@@ -626,20 +613,6 @@ fn card_colour(card: DevelopmentCard) -> UiColor {
         DevelopmentCard::RoadBuilding => UiColor::rgba(178, 128, 86, 255),
         DevelopmentCard::YearOfPlenty => UiColor::rgba(140, 196, 106, 255),
         DevelopmentCard::Monopoly => UiColor::rgba(160, 128, 206, 255),
-    }
-}
-
-fn player_label(player: PlayerId) -> String {
-    format!("Player {}", player.index() + 1)
-}
-
-fn resource_name(resource: Resource) -> &'static str {
-    match resource {
-        Resource::Wood => "Wood",
-        Resource::Wheat => "Wheat",
-        Resource::Sheep => "Sheep",
-        Resource::Brick => "Brick",
-        Resource::Stone => "Stone",
     }
 }
 
