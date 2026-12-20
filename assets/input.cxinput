@@ -1,0 +1,8 @@
+{
+  "actions": {
+    "place_setup_piece": [
+      { "PointerButton": "Primary" }
+    ]
+  },
+  "axes": {}
+}

@@ -6,16 +6,22 @@ use calyx_engine::assets::texture::Texture;
 use calyx_engine::assets::{AssetHandle, AssetRef};
 use calyx_engine::component::{
     Component, ComponentEventContext, ComponentID, ComponentMesh, ComponentStart,
-    ComponentTransform, HookTarget, ReflectComponent, ReflectComponentStart,
+    ComponentTransform, ComponentUpdate, HookTarget, ReflectComponent, ReflectComponentStart,
+    ReflectComponentUpdate,
 };
+use calyx_engine::input::Input;
 use calyx_engine::math::Transform;
 use calyx_engine::reflect::{Reflect, ReflectDefault};
 use calyx_engine::registries::Registries;
+use calyx_engine::resource::Resources;
 use calyx_engine::scene::{GameObject, Scene};
 use calyx_engine::utils::{ReflectTypeUuidDynamic, TypeUuid};
 use serde::{Deserialize, Serialize};
 
 use crate::rules::{GameState, PlanePoint, PlayerColour, PortKind, Resource, Seed, Terrain};
+
+mod setup;
+use setup::{pick_pointer, SetupPieces, PLACE_ACTION};
 
 const TILE_RADIUS: f32 = 1.25;
 const PREVIEW_PLAYERS: [PlayerColour; 3] =
@@ -27,7 +33,7 @@ const TOKEN_Y: f32 = TILE_TOP + TOKEN_SCALE * 0.088366;
 
 #[derive(Default, TypeUuid, Serialize, Deserialize, Component, Reflect)]
 #[uuid = "aeb54437-9032-4ff8-98b0-d4a674058b31"]
-#[reflect(Default, TypeUuidDynamic, Component, ComponentStart)]
+#[reflect(Default, TypeUuidDynamic, Component, ComponentStart, ComponentUpdate)]
 #[reflect_attr(name = "Board Controller")]
 #[serde(default)]
 pub struct BoardController {
@@ -35,10 +41,16 @@ pub struct BoardController {
     seed: u64,
     #[serde(skip)]
     #[reflect_skip]
-    state: Option<GameState>,
+    session: Option<BoardSession>,
 }
 
 impl Component for BoardController {}
+
+struct BoardSession {
+    state: GameState,
+    setup: SetupPieces,
+    root: GameObject,
+}
 
 impl ComponentStart for BoardController {
     fn start(this: HookTarget<Self>, ctx: ComponentEventContext) {
@@ -59,15 +71,49 @@ impl ComponentStart for BoardController {
             registries: ctx.registries,
             root,
         };
-        match view.spawn(&state) {
-            Ok(()) => {
-                this.write(view.scene, |controller| controller.state = Some(state));
+        match view
+            .spawn(&state)
+            .and_then(|()| SetupPieces::new(&mut view, &state))
+        {
+            Ok(setup) => {
+                this.write(view.scene, |controller| {
+                    controller.session = Some(BoardSession { state, setup, root });
+                });
             }
             Err(error) => {
                 view.scene.delete(root);
                 eprintln!("Catan board could not be created: {error}");
             }
         }
+    }
+}
+
+impl ComponentUpdate for BoardController {
+    fn update(
+        this: HookTarget<Self>,
+        ctx: ComponentEventContext,
+        _resources: &mut Resources,
+        input: &Input,
+    ) {
+        if !input.action(PLACE_ACTION).just_pressed() {
+            return;
+        }
+        let Some(point) = pick_pointer(ctx.scene, ctx.game_object, input) else {
+            return;
+        };
+        let Some(mut session) = this
+            .write(ctx.scene, |controller| controller.session.take())
+            .flatten()
+        else {
+            return;
+        };
+        let mut view = BoardView {
+            scene: ctx.scene,
+            registries: ctx.registries,
+            root: session.root,
+        };
+        session.setup.place_at(&mut view, &mut session.state, point);
+        this.write(view.scene, |controller| controller.session = Some(session));
     }
 }
 
