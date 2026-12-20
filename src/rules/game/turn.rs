@@ -224,6 +224,8 @@ impl GameState {
     pub(super) fn end_turn(&mut self) -> Vec<Event> {
         let next = (self.active.index() + 1) % self.players.len();
         self.active = PlayerId::from_index(next);
+        self.turn_number += 1;
+        self.played_development_card = false;
         self.phase = Phase::Roll;
         vec![Event::TurnStarted {
             player: self.active,
@@ -233,7 +235,7 @@ impl GameState {
 
     /// Ends the game when `player`, whose turn the action was taken on, holds 10 or more points.
     pub(super) fn end_game_if_won(&mut self, player: PlayerId) -> Option<Event> {
-        let points = self.victory_points(player);
+        let points = self.total_victory_points(player);
         if points < POINTS_TO_WIN {
             return None;
         }

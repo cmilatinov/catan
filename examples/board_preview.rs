@@ -485,7 +485,7 @@ fn render_status(s: &mut String, state: &GameState, summary: &Summary) {
             "Player {} ({:?}) wins with {} points",
             winner.0 + 1,
             state.player(winner).colour,
-            state.victory_points(winner)
+            state.total_victory_points(winner)
         ),
         _ if summary.turns == 0 => "Setup done, player 1 to roll".to_string(),
         _ => format!("Player {} to play", state.active_player().0 + 1),
