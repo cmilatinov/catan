@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "8771c457-c93d-a894-3dfa-a9f70b373fa1",
+    "name": "models/token",
+    "display_name": "token",
+    "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+  },
+  "inner": []
+}

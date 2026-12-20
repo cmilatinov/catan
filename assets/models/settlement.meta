@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "d130852d-6d3f-15bc-b5fd-f512a9efd318",
+    "name": "models/settlement",
+    "display_name": "settlement",
+    "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+  },
+  "inner": []
+}
