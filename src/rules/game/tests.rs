@@ -614,7 +614,7 @@ fn dice_come_from_the_seeded_generator() {
         assert_eq!(state.last_roll(), Some(dice));
         assert_eq!(*state.rng(), rng);
         let expected = if dice.total() == 7 {
-            Phase::Robber
+            Phase::Robber(RobberStep::Move)
         } else {
             Phase::Main
         };
@@ -629,13 +629,13 @@ fn a_seven_moves_to_the_robber_phase_without_producing() {
     rig_dice(&mut state, 7);
     let events = state.apply(&Action::roll(PlayerId(0))).unwrap();
     assert_eq!(events.len(), 1, "only the roll: {events:?}");
-    assert_eq!(state.phase(), Phase::Robber);
+    assert_eq!(state.phase(), Phase::Robber(RobberStep::Move));
     assert_eq!(state.players(), before.players());
     assert_rejected(
         &mut state,
         Action::end_turn(PlayerId(0)),
         Rejection::WrongPhase {
-            phase: Phase::Robber,
+            phase: Phase::Robber(RobberStep::Move),
         },
     );
 }
@@ -1190,6 +1190,9 @@ fn random_turns_keep_the_queries_honest_and_every_card_accounted_for() {
             if state.phase() == Phase::Roll {
                 state.apply(&Action::roll(state.active_player())).unwrap();
             }
+            while matches!(state.phase(), Phase::Robber(_)) {
+                robber::play_robber_step(&mut state, &mut picks);
+            }
             if state.phase() != Phase::Main {
                 break;
             }
@@ -1222,3 +1225,5 @@ fn count_buildings(state: &GameState, player: PlayerId, kind: BuildingKind) -> u
         .count();
     u32::try_from(count).unwrap()
 }
+
+mod robber;

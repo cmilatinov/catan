@@ -4,10 +4,12 @@
 //! rules, then either changes the state and returns what happened as [`Event`]s, or returns
 //! a [`Rejection`] naming the broken rule and leaves the state as it was. The queries
 //! [`GameState::legal_corners`], [`GameState::legal_edges`] and
-//! [`GameState::legal_city_corners`] tell a UI where the active player may place a piece.
+//! [`GameState::legal_city_corners`] tell a UI where the active player may place a piece;
+//! [`GameState::legal_robber_tiles`] and [`GameState::legal_steal_targets`] where the
+//! robber may go and whom it may rob.
 //!
 //! Setup placement lives here; rolling, production, building, ending a turn and victory
-//! live in the `turn` submodule.
+//! live in the `turn` submodule, and the robber's discards, move and steal in `robber`.
 //!
 //! The state holds the seeded generator the board was drawn from, so a seed and an action
 //! list replay a whole game.
@@ -258,9 +260,8 @@ pub enum Phase {
     SetupReverse(SetupStep),
     /// The active player rolls the dice.
     Roll,
-    /// The active player rolled a 7. The robber rules (discards, moving the robber and
-    /// stealing) take the game on from here; until they land, no action leaves this phase.
-    Robber,
+    /// The active player rolled a 7: discards, then the robber moves, then it steals.
+    Robber(RobberStep),
     /// The active player has rolled and may build, then ends the turn.
     Main,
     /// `winner` reached 10 victory points; every further action is rejected.
@@ -272,9 +273,22 @@ impl Phase {
     pub fn setup_step(self) -> Option<SetupStep> {
         match self {
             Phase::SetupForward(step) | Phase::SetupReverse(step) => Some(step),
-            Phase::Roll | Phase::Robber | Phase::Main | Phase::GameOver { .. } => None,
+            Phase::Roll | Phase::Robber(_) | Phase::Main | Phase::GameOver { .. } => None,
         }
     }
+}
+
+/// Where the robber sequence after a 7 is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RobberStep {
+    /// `player` holds more than 7 cards and discards half of them, rounded down. Players
+    /// after them in turn order who also hold more than 7 discard next.
+    Discard { player: PlayerId },
+    /// The active player moves the robber to another tile.
+    Move,
+    /// The active player steals from a player with a building next to `tile`, where the
+    /// robber now stands.
+    Steal { tile: TileId },
 }
 
 /// The two dice of one roll, each 1 to 6.
@@ -314,6 +328,12 @@ pub enum ActionKind {
     BuildCity { corner: CornerId },
     /// End the turn; the next player rolls.
     EndTurn,
+    /// Discard `cards` after a 7: half the player's hand, rounded down.
+    Discard { cards: ResourceCounts },
+    /// Move the robber to `tile` after a 7.
+    MoveRobber { tile: TileId },
+    /// Steal a random card from `victim`, who has a building next to the robber.
+    Steal { victim: PlayerId },
 }
 
 impl Action {
@@ -365,6 +385,27 @@ impl Action {
             kind: ActionKind::EndTurn,
         }
     }
+
+    pub fn discard(player: PlayerId, cards: ResourceCounts) -> Self {
+        Self {
+            player,
+            kind: ActionKind::Discard { cards },
+        }
+    }
+
+    pub fn move_robber(player: PlayerId, tile: TileId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::MoveRobber { tile },
+        }
+    }
+
+    pub fn steal(player: PlayerId, victim: PlayerId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::Steal { victim },
+        }
+    }
 }
 
 /// Something that happened as the result of an action, for the UI to show.
@@ -411,6 +452,26 @@ pub enum Event {
         player: PlayerId,
         points: u32,
     },
+    /// `player` discarded `cards` to the bank after a 7.
+    CardsDiscarded {
+        player: PlayerId,
+        cards: ResourceCounts,
+    },
+    /// `player` moved the robber to `tile`.
+    RobberMoved {
+        player: PlayerId,
+        tile: TileId,
+    },
+    /// `thief` took one `resource` from `victim`.
+    CardStolen {
+        thief: PlayerId,
+        victim: PlayerId,
+        resource: Resource,
+    },
+    /// Nobody else with cards has a building next to `tile`, so the robber steals nothing.
+    NothingToSteal {
+        tile: TileId,
+    },
 }
 
 /// Why an action was refused. The state is unchanged.
@@ -418,7 +479,8 @@ pub enum Event {
 pub enum Rejection {
     /// The action names a player who is not in the game.
     UnknownPlayer,
-    /// It is `active`'s turn, not the acting player's.
+    /// `active` acts now, not the player who sent the action: the active player, or the
+    /// discarding player during discards after a 7.
     NotYourTurn { active: PlayerId },
     /// The action is not allowed in the current phase.
     WrongPhase { phase: Phase },
@@ -451,6 +513,20 @@ pub enum Rejection {
     NotYourSettlement,
     /// The game is over; `winner` won.
     GameOver { winner: PlayerId },
+    /// A discard after a 7 must be exactly `required` cards, half the hand rounded down.
+    WrongDiscardCount { required: u32 },
+    /// The player does not hold the cards they tried to discard.
+    DiscardNotInHand,
+    /// The tile is not on the board.
+    UnknownTile,
+    /// The robber must move to a different tile from the one it stands on.
+    RobberMustMove,
+    /// A player may not steal from themselves.
+    CannotStealFromYourself,
+    /// The steal victim has no building next to the robber's tile.
+    VictimNotOnRobberTile,
+    /// The steal victim holds no cards.
+    VictimHasNoCards,
 }
 
 impl fmt::Display for Rejection {
@@ -490,6 +566,17 @@ impl fmt::Display for Rejection {
                 write!(f, "a city must replace one of the player's settlements")
             }
             Rejection::GameOver { winner } => write!(f, "player {} has won", winner.0),
+            Rejection::WrongDiscardCount { required } => {
+                write!(f, "the discard must be exactly {required} cards")
+            }
+            Rejection::DiscardNotInHand => write!(f, "the hand does not hold those cards"),
+            Rejection::UnknownTile => write!(f, "no such tile"),
+            Rejection::RobberMustMove => write!(f, "the robber must move to another tile"),
+            Rejection::CannotStealFromYourself => write!(f, "a player cannot rob themselves"),
+            Rejection::VictimNotOnRobberTile => {
+                write!(f, "the victim has no building next to the robber")
+            }
+            Rejection::VictimHasNoCards => write!(f, "the victim has no cards"),
         }
     }
 }
@@ -662,6 +749,22 @@ impl GameState {
             .collect()
     }
 
+    /// The tiles the active player may move the robber to now.
+    pub fn legal_robber_tiles(&self) -> Vec<TileId> {
+        self.grid
+            .tiles()
+            .filter(|&tile| self.check(&Action::move_robber(self.active, tile)).is_ok())
+            .collect()
+    }
+
+    /// The players the active player may steal from now.
+    pub fn legal_steal_targets(&self) -> Vec<PlayerId> {
+        (0..self.players.len())
+            .map(PlayerId::from_index)
+            .filter(|&victim| self.check(&Action::steal(self.active, victim)).is_ok())
+            .collect()
+    }
+
     /// Applies `action`. On success the state changes and the events say how; on rejection
     /// the state is unchanged, because every rule is checked before anything changes.
     /// Victory is checked after every accepted action.
@@ -685,6 +788,9 @@ impl GameState {
             ActionKind::BuildSettlement { corner } => self.check_build_settlement(player, corner),
             ActionKind::BuildCity { corner } => self.check_build_city(player, corner),
             ActionKind::EndTurn => self.check_phase(Phase::Main),
+            ActionKind::Discard { cards } => self.check_discard(player, &cards),
+            ActionKind::MoveRobber { tile } => self.check_move_robber(tile),
+            ActionKind::Steal { victim } => self.check_steal(player, victim),
         }
     }
 
@@ -699,6 +805,9 @@ impl GameState {
             ActionKind::BuildSettlement { corner } => self.build_settlement(player, corner),
             ActionKind::BuildCity { corner } => self.build_city(player, corner),
             ActionKind::EndTurn => self.end_turn(),
+            ActionKind::Discard { cards } => self.discard(player, &cards),
+            ActionKind::MoveRobber { tile } => self.move_robber(player, tile),
+            ActionKind::Steal { victim } => self.steal(player, victim),
         }
     }
 
@@ -739,10 +848,9 @@ impl GameState {
         if player.index() >= self.players.len() {
             return Err(Rejection::UnknownPlayer);
         }
-        if player != self.active {
-            return Err(Rejection::NotYourTurn {
-                active: self.active,
-            });
+        let acting = self.acting_player();
+        if player != acting {
+            return Err(Rejection::NotYourTurn { active: acting });
         }
         Ok(())
     }
@@ -925,6 +1033,7 @@ fn check_colours(colours: &[PlayerColour]) -> Result<(), NewGameError> {
     Ok(())
 }
 
+mod robber;
 mod turn;
 
 #[cfg(test)]
