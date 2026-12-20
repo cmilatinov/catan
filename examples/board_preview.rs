@@ -1,6 +1,6 @@
 //! Writes an SVG preview of a generated board, for checking board generation by eye.
 //!
-//! `cargo run --example board_preview -- <seed> [out.svg] [players] [turns]`
+//! `cargo run --example board_preview -- <seed> [out.svg] [players] [turns] [robbers]`
 //!
 //! With a player count (3 or 4), it also replays a setup of random legal placements, drawn
 //! from the seed, and draws the settlements, roads and hands in player colours. With a turn
@@ -11,16 +11,18 @@
 //! Road holder (its longest road glows gold), the last bank trades, and the winner if there
 //! is one.
 //!
-//! The robber rules are not written yet, so a 7 would stop the game in the robber phase.
-//! The preview skips that phase by editing the serialized state, and the game goes on as if
-//! the robber had been dealt with.
+//! On a 7 the robber runs with random legal choices: each player over 7 cards discards
+//! random cards, then the robber moves to a random legal tile and robs a random legal
+//! target. The preview rings the robber's tile and notes the last robber's discards, move
+//! and steal. With a robber count it stops right after that many robber moves and steals,
+//! before the player builds.
 
 use std::fmt::Write as _;
 
 use catan::rules::board::is_red_number;
 use catan::rules::{
     Action, Board, BuildingKind, Event, GameState, HexGrid, Phase, PlanePoint, PlayerColour,
-    PlayerId, PortKind, Resource, Rng, Seed, SetupStep, Terrain,
+    PlayerId, PortKind, Resource, ResourceCounts, Rng, RobberStep, Seed, SetupStep, Terrain,
 };
 
 const SIZE: f32 = 1200.0;
@@ -40,6 +42,9 @@ fn main() {
         .next()
         .map(|s| s.parse().expect("the turn count is a u32"))
         .unwrap_or(0);
+    let robbers: Option<u32> = args
+        .next()
+        .map(|s| s.parse().expect("the robber count is a u32"));
 
     let grid = HexGrid::standard();
     let svg = match players {
@@ -47,13 +52,8 @@ fn main() {
         Some(count) => {
             let mut state = play_setup(&PlayerColour::ALL[..count], seed);
             let mut picks = Rng::new(Seed(seed.wrapping_add(2)));
-            let mut trades = Vec::new();
-            let played = play_turns(&mut state, turns, &mut picks, &mut trades);
-            let summary = Summary {
-                turns: played,
-                trades: &trades,
-            };
-            render(&grid, state.board(), seed, Some((&state, summary)))
+            let summary = play_turns(&mut state, turns, robbers, &mut picks);
+            render(&grid, state.board(), seed, Some((&state, &summary)))
         }
     };
     std::fs::write(&out, svg).expect("write the svg");
@@ -61,11 +61,15 @@ fn main() {
 }
 
 /// What the preview played, for the caption.
-#[derive(Clone, Copy)]
-struct Summary<'a> {
+#[derive(Default)]
+struct Summary {
     turns: u32,
+    /// The robber sequences played.
+    robbers: u32,
+    /// The events of the last robber sequence, from discards to the steal.
+    last_robber: Vec<Event>,
     /// Every bank trade, oldest first.
-    trades: &'a [Trade],
+    trades: Vec<Trade>,
 }
 
 /// Plays a whole setup of random legal placements, the picks drawn from `seed`.
@@ -84,31 +88,76 @@ fn play_setup(colours: &[PlayerColour], seed: u64) -> GameState {
     state
 }
 
-/// Plays up to `turns` turns of random legal actions, or until someone wins. Returns the
-/// number of turns started, and logs every bank trade.
-fn play_turns(state: &mut GameState, turns: u32, picks: &mut Rng, log: &mut Vec<Trade>) -> u32 {
-    let mut played = 0;
-    while played < turns && !matches!(state.phase(), Phase::GameOver { .. }) {
-        played += 1;
+/// Plays up to `turns` turns of random legal actions, or until someone wins, or until
+/// `robbers` robber sequences have finished.
+fn play_turns(state: &mut GameState, turns: u32, robbers: Option<u32>, picks: &mut Rng) -> Summary {
+    let mut summary = Summary::default();
+    while summary.turns < turns && !matches!(state.phase(), Phase::GameOver { .. }) {
+        summary.turns += 1;
         let player = state.active_player();
         state
             .apply(&Action::roll(player))
             .expect("the roll is legal");
-        if state.phase() == Phase::Robber {
-            skip_robber(state);
+        if matches!(state.phase(), Phase::Robber(_)) {
+            summary.last_robber = play_robber(state, picks);
+            summary.robbers += 1;
+            if robbers == Some(summary.robbers) {
+                break;
+            }
         }
         let mut trades = 0;
         while state.phase() == Phase::Main {
             let action = main_action(state, picks, &mut trades);
             let events = state.apply(&action).expect("a legal action is accepted");
-            log.extend(
+            summary.trades.extend(
                 events
                     .iter()
-                    .filter_map(|event| Trade::from_event(played, event)),
+                    .filter_map(|event| Trade::from_event(summary.turns, event)),
             );
         }
     }
-    played
+    summary
+}
+
+/// Plays the robber after a 7 with random legal choices. Returns its events.
+fn play_robber(state: &mut GameState, picks: &mut Rng) -> Vec<Event> {
+    let mut events = Vec::new();
+    while let Phase::Robber(step) = state.phase() {
+        let active = state.active_player();
+        let action = match step {
+            RobberStep::Discard { player } => {
+                Action::discard(player, random_discard(state, player, picks))
+            }
+            RobberStep::Move => {
+                Action::move_robber(active, pick(&state.legal_robber_tiles(), picks))
+            }
+            RobberStep::Steal { .. } => {
+                Action::steal(active, pick(&state.legal_steal_targets(), picks))
+            }
+        };
+        events.extend(
+            state
+                .apply(&action)
+                .expect("a legal robber action is accepted"),
+        );
+    }
+    events
+}
+
+/// The cards `player` owes, drawn one at a time at random from their hand.
+fn random_discard(state: &GameState, player: PlayerId, picks: &mut Rng) -> ResourceCounts {
+    let mut hand = state.player(player).hand;
+    let mut chosen = ResourceCounts::default();
+    for _ in 0..state.cards_to_discard(player) {
+        let held: Vec<Resource> = Resource::ALL
+            .into_iter()
+            .filter(|&resource| hand.get(resource) > 0)
+            .collect();
+        let resource = pick(&held, picks);
+        hand.remove(resource, 1);
+        chosen.add(resource, 1);
+    }
+    chosen
 }
 
 /// The most bank trades the preview makes in one turn, so it cannot trade forever.
@@ -186,14 +235,6 @@ impl Trade {
     }
 }
 
-/// Moves a game stopped in the robber phase on to the main phase. The robber rules come in
-/// a later change; until then only the serialized state can leave the phase.
-fn skip_robber(state: &mut GameState) {
-    let mut value = serde_json::to_value(&*state).expect("the state serializes");
-    value["phase"] = serde_json::to_value(Phase::Main).expect("the phase serializes");
-    *state = serde_json::from_value(value).expect("the edited state deserializes");
-}
-
 /// A random item of `items`.
 fn pick<T: Copy>(items: &[T], picks: &mut Rng) -> T {
     let count = u32::try_from(items.len()).expect("few enough items");
@@ -244,7 +285,7 @@ fn render(
     grid: &HexGrid,
     board: &Board,
     seed: u64,
-    game: Option<(&GameState, Summary<'_>)>,
+    game: Option<(&GameState, &Summary)>,
 ) -> String {
     let mut s = String::new();
     let _ = writeln!(
@@ -351,6 +392,10 @@ fn render(
         if tile == board.robber {
             let _ = writeln!(
                 s,
+                r##"<circle cx="{cx}" cy="{cy}" r="78" fill="none" stroke="#111" stroke-width="6" stroke-dasharray="14 8"/>"##
+            );
+            let _ = writeln!(
+                s,
                 r##"<g transform="translate({cx},{cy})"><ellipse cx="0" cy="22" rx="20" ry="8" fill="#222"/><rect x="-14" y="-12" width="28" height="34" rx="12" fill="#333"/><circle cx="0" cy="-22" r="13" fill="#333"/></g>"##
             );
             let _ = writeln!(
@@ -365,8 +410,9 @@ fn render(
         render_roads(&mut s, grid, state);
         render_buildings(&mut s, grid, state);
         render_status(&mut s, state, summary);
+        render_robber_note(&mut s, state, summary);
         render_players(&mut s, state);
-        render_trades(&mut s, state, summary.trades);
+        render_trades(&mut s, state, &summary.trades);
     }
 
     let _ = writeln!(s, "</svg>");
@@ -433,7 +479,7 @@ fn render_buildings(s: &mut String, grid: &HexGrid, state: &GameState) {
 }
 
 /// The phase, the turns played and the last roll, under the seed.
-fn render_status(s: &mut String, state: &GameState, summary: Summary<'_>) {
+fn render_status(s: &mut String, state: &GameState, summary: &Summary) {
     let status = match state.phase() {
         Phase::GameOver { winner } => format!(
             "Player {} ({:?}) wins with {} points",
@@ -460,6 +506,71 @@ fn render_status(s: &mut String, state: &GameState, summary: Summary<'_>) {
     }
 }
 
+/// The last robber's discards, move and steal, in a panel under the trade log.
+fn render_robber_note(s: &mut String, state: &GameState, summary: &Summary) {
+    if summary.last_robber.is_empty() {
+        return;
+    }
+    let name = |player: PlayerId| format!("{:?}", state.player(player).colour);
+    let mut lines = vec![format!(
+        "Last robber (number {} this game)",
+        summary.robbers
+    )];
+    for event in &summary.last_robber {
+        match *event {
+            Event::CardsDiscarded { player, cards } => {
+                lines.push(format!("{} discarded {}", name(player), card_list(&cards)));
+            }
+            Event::RobberMoved { player, tile } => {
+                let data = state.board().tile(tile);
+                let token = data.token.map_or(String::new(), |t| format!(" {t}"));
+                lines.push(format!(
+                    "{} moved the robber to {:?}{token}",
+                    name(player),
+                    data.terrain
+                ));
+            }
+            Event::CardStolen {
+                thief,
+                victim,
+                resource,
+            } => lines.push(format!(
+                "{} stole a {} from {}",
+                name(thief),
+                resource_name(resource),
+                name(victim)
+            )),
+            Event::NothingToSteal { .. } => lines.push("Nobody to rob, so no steal".to_string()),
+            _ => {}
+        }
+    }
+    let height = 14.0 + lines.len() as f32 * 21.0;
+    let top = TRADE_PANEL_TOP + trade_panel_height(summary.trades.len()) + 12.0;
+    panel(s, SIZE - 390.0, top, 375.0, height);
+    for (row, line) in lines.iter().enumerate() {
+        let y = top + 26.0 + row as f32 * 21.0;
+        let weight = if row == 0 { "600" } else { "400" };
+        let _ = writeln!(
+            s,
+            r##"<text x="824" y="{y}" font-size="16" fill="#fff" font-weight="{weight}">{line}</text>"##
+        );
+    }
+}
+
+/// Cards as "2 wheat, 1 stone", or "no cards".
+fn card_list(cards: &ResourceCounts) -> String {
+    let listed: Vec<String> = Resource::ALL
+        .into_iter()
+        .filter(|&r| cards.get(r) > 0)
+        .map(|r| format!("{} {}", cards.get(r), resource_name(r)))
+        .collect();
+    if listed.is_empty() {
+        "no cards".to_string()
+    } else {
+        listed.join(", ")
+    }
+}
+
 /// Each player's victory points and hand, at the bottom left, with the cards the bank takes
 /// from them for one of each resource underneath.
 fn render_players(s: &mut String, state: &GameState) {
@@ -469,16 +580,7 @@ fn render_players(s: &mut String, state: &GameState) {
     for (seat, player) in state.players().iter().enumerate() {
         let id = PlayerId::from_index(seat);
         let y = SIZE - 46.0 - (count - 1 - seat) as f32 * 54.0;
-        let hand: Vec<String> = Resource::ALL
-            .into_iter()
-            .filter(|&r| player.hand.get(r) > 0)
-            .map(|r| format!("{} {}", player.hand.get(r), resource_name(r)))
-            .collect();
-        let hand = if hand.is_empty() {
-            "no cards".to_string()
-        } else {
-            hand.join(", ")
-        };
+        let hand = card_list(&player.hand);
         let _ = writeln!(
             s,
             r##"<rect x="30" y="{}" width="24" height="24" fill="{}" stroke="#111" stroke-width="2"/>"##,
@@ -520,11 +622,24 @@ fn ratio_label(state: &GameState, player: PlayerId) -> String {
 /// The most trades the log at the top right shows.
 const TRADE_LOG_LENGTH: usize = 8;
 
+/// Where the trade log's panel starts, from the top.
+const TRADE_PANEL_TOP: f32 = 22.0;
+
+/// The height of the trade log's panel for `count` trades.
+fn trade_panel_height(count: usize) -> f32 {
+    50.0 + count.clamp(1, TRADE_LOG_LENGTH) as f32 * 26.0
+}
+
 /// The last bank trades, newest last, at the top right.
 fn render_trades(s: &mut String, state: &GameState, trades: &[Trade]) {
     let x = SIZE - 48.0;
-    let rows = trades.len().clamp(1, TRADE_LOG_LENGTH) as f32;
-    panel(s, SIZE - 390.0, 22.0, 375.0, 50.0 + rows * 26.0);
+    panel(
+        s,
+        SIZE - 390.0,
+        TRADE_PANEL_TOP,
+        375.0,
+        trade_panel_height(trades.len()),
+    );
     let _ = writeln!(
         s,
         r##"<text x="{x}" y="55" font-size="22" fill="#fff" font-weight="600" text-anchor="end">Last bank trades ({} in all)</text>"##,

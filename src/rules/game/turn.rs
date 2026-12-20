@@ -30,7 +30,7 @@ impl GameState {
         self.last_roll = Some(dice);
         let mut events = vec![Event::DiceRolled { player, dice }];
         if dice.total() == ROBBER_ROLL {
-            self.phase = Phase::Robber;
+            self.start_robber();
         } else {
             events.extend(self.produce(dice.total()));
             self.phase = Phase::Main;
