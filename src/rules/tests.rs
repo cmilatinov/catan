@@ -1,0 +1,23 @@
+//! The rules stay free of the engine, so they build and test without it.
+
+const SOURCES: [(&str, &str); 7] = [
+    ("rules.rs", include_str!("../rules.rs")),
+    ("rules/board.rs", include_str!("board.rs")),
+    ("rules/board/tests.rs", include_str!("board/tests.rs")),
+    ("rules/hex.rs", include_str!("hex.rs")),
+    ("rules/hex/tests.rs", include_str!("hex/tests.rs")),
+    ("rules/rng.rs", include_str!("rng.rs")),
+    ("rules/rng/tests.rs", include_str!("rng/tests.rs")),
+];
+
+#[test]
+fn rules_use_no_engine_crate() {
+    for (path, source) in SOURCES {
+        for forbidden in ["calyx_engine", "eframe", "egui", "crate::"] {
+            assert!(
+                !source.contains(forbidden),
+                "{path} refers to `{forbidden}`"
+            );
+        }
+    }
+}
