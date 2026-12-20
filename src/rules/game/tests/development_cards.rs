@@ -3,7 +3,12 @@ use super::*;
 const ACTIVE: PlayerId = PlayerId(0);
 const OTHER: PlayerId = PlayerId(1);
 
-fn hold(state: &mut GameState, player: PlayerId, card: DevelopmentCard, bought_on_turn: u64) {
+pub(super) fn hold(
+    state: &mut GameState,
+    player: PlayerId,
+    card: DevelopmentCard,
+    bought_on_turn: u64,
+) {
     state.players[player.index()]
         .development_cards
         .push(HeldDevelopmentCard {
@@ -252,7 +257,7 @@ fn saves_from_before_development_cards_can_still_buy_from_a_deterministic_deck()
         "turn_number",
         "played_development_card",
         "largest_army_holder",
-        "robber_resume",
+        "resume_phase",
     ] {
         saved.as_object_mut().unwrap().remove(key);
     }

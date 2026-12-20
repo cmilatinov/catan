@@ -1,8 +1,10 @@
-//! The seeded development deck, knight timing and the Largest Army award.
+//! The seeded development deck, the timing every card play shares, knights and the
+//! Largest Army award. Road building, year of plenty and monopoly live in `progress`.
 
 use serde::{Deserialize, Serialize};
 
-use super::{Event, GameState, Phase, PlayerId, Rejection, ResourceCounts, Rng};
+use super::super::board::Resource;
+use super::{Action, Event, GameState, Phase, PlayerId, Rejection, ResourceCounts, Rng};
 
 /// Development cards cost one sheep, one wheat and one stone.
 pub const DEVELOPMENT_COST: ResourceCounts = ResourceCounts {
@@ -22,6 +24,14 @@ pub enum DevelopmentCard {
     RoadBuilding,
     YearOfPlenty,
     Monopoly,
+}
+
+/// The phase a card played before or after rolling, or a 7, returns to once it resolves.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum ResumePhase {
+    Roll,
+    #[default]
+    Main,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +69,36 @@ impl GameState {
     /// The player's private development hand.
     pub fn development_cards(&self, player: PlayerId) -> &[HeldDevelopmentCard] {
         &self.player(player).development_cards
+    }
+
+    /// The kinds of card the active player may play now, by the same check `apply` runs.
+    /// Year of plenty is listed when some pick of [`GameState::year_of_plenty_count`]
+    /// cards from the bank is legal; victory points are never played.
+    pub fn playable_development_cards(&self) -> Vec<DevelopmentCard> {
+        let player = self.active;
+        let plays = [
+            (DevelopmentCard::Knight, Action::play_knight(player)),
+            (
+                DevelopmentCard::RoadBuilding,
+                Action::play_road_building(player),
+            ),
+            (
+                DevelopmentCard::YearOfPlenty,
+                Action::play_year_of_plenty(
+                    player,
+                    self.first_bank_cards(self.year_of_plenty_count()),
+                ),
+            ),
+            (
+                DevelopmentCard::Monopoly,
+                Action::play_monopoly(player, Resource::Brick),
+            ),
+        ];
+        plays
+            .into_iter()
+            .filter(|(_, action)| self.check(action).is_ok())
+            .map(|(card, _)| card)
+            .collect()
     }
 
     pub fn turn_number(&self) -> u64 {
@@ -115,11 +155,34 @@ impl GameState {
         vec![Event::DevelopmentCardBought { player }]
     }
 
-    pub(super) fn check_play_knight(&self, player: PlayerId) -> Result<(), Rejection> {
+    /// A card other than a victory point is played before or after rolling, once per
+    /// turn, and not on the turn it was bought.
+    pub(super) fn check_play_card(
+        &self,
+        player: PlayerId,
+        card: DevelopmentCard,
+    ) -> Result<(), Rejection> {
         if !matches!(self.phase, Phase::Roll | Phase::Main) {
             return Err(Rejection::WrongPhase { phase: self.phase });
         }
-        self.check_play_development(player, DevelopmentCard::Knight)
+        self.check_play_development(player, card)
+    }
+
+    /// Enters `phase`, remembering whether the player had rolled yet.
+    pub(super) fn interrupt(&mut self, phase: Phase) {
+        self.resume_phase = match self.phase {
+            Phase::Roll => ResumePhase::Roll,
+            _ => ResumePhase::Main,
+        };
+        self.phase = phase;
+    }
+
+    /// Returns to the phase [`GameState::interrupt`] left.
+    pub(super) fn resume(&mut self) {
+        self.phase = match std::mem::take(&mut self.resume_phase) {
+            ResumePhase::Roll => Phase::Roll,
+            ResumePhase::Main => Phase::Main,
+        };
     }
 
     fn check_play_development(
@@ -149,7 +212,7 @@ impl GameState {
             .position(|held| held.card == card && held.bought_on_turn < self.turn_number)
     }
 
-    fn spend_development_card(&mut self, player: PlayerId, card: DevelopmentCard) {
+    pub(super) fn spend_development_card(&mut self, player: PlayerId, card: DevelopmentCard) {
         let index = self
             .playable_card_index(player, card)
             .expect("checked development card");
