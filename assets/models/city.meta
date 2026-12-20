@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "cfa5742e-8ffc-7311-531e-555f54390be0",
+    "name": "models/city",
+    "display_name": "city",
+    "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+  },
+  "inner": []
+}

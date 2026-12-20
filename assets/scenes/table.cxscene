@@ -1,0 +1,168 @@
+{
+  "components": {
+    "3c50ca1b-9d02-40fe-adf7-6474b497ddf2": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "3c50ca1b-9d02-40fe-adf7-6474b497ddf2",
+        "name": "Table",
+        "visible": true
+      },
+      "93fd32b1-7127-4c88-8e89-893512af58de": {
+        "cast_shadows": true,
+        "material": "73b367c9-05c4-542d-1e52-3ed17d8c5042",
+        "mesh": "c73e941c-b402-27c0-2186-922109bde99e"
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            10.0,
+            10.0,
+            10.0
+          ]
+        }
+      }
+    },
+    "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79",
+        "name": "Camera",
+        "visible": true
+      },
+      "3f6d2a8e-7b41-4c9e-9a15-d0e8b6c4f217": {
+        "distance": 30.0,
+        "max_distance": 60.0,
+        "max_pitch": 85.0,
+        "min_distance": 8.0,
+        "min_pitch": 10.0,
+        "orbit_sensitivity": 0.3,
+        "pitch": 45.0,
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "yaw": 90.0,
+        "zoom_sensitivity": 0.002
+      },
+      "a85867d2-3e68-42b2-b943-ea78c7c6ddb5": {
+        "clear_color": [
+          0,
+          0,
+          0,
+          255
+        ],
+        "far_plane": 200.0,
+        "fov": 0.8999999761581421,
+        "near_plane": 0.10000000149011612
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            -21.21320343017578,
+            21.21320343017578,
+            0.0
+          ],
+          "rotation": [
+            0.27059805393218994,
+            0.6532815098762512,
+            -0.27059805393218994,
+            0.6532815098762512
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    "cfd14dc1-84b2-4be8-bd9d-3e43339a23fc": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "cfd14dc1-84b2-4be8-bd9d-3e43339a23fc",
+        "name": "Sun",
+        "visible": true
+      },
+      "72b2568a-2ea0-4f58-ae76-e3f655006f0f": {
+        "cast_shadows": true,
+        "color": [
+          255,
+          246,
+          230,
+          255
+        ],
+        "depth_bias": 1.0,
+        "intensity": 2.5,
+        "normal_bias": 1.0,
+        "shadow_distance": 60.0
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0.0,
+            20.0,
+            0.0
+          ],
+          "rotation": [
+            0.4082179069519043,
+            -0.23456971347332,
+            0.10938164591789246,
+            0.8754261136054993
+          ],
+          "scale": [
+            0.9999999403953552,
+            0.9999999403953552,
+            0.9999999403953552
+          ]
+        }
+      }
+    },
+    "e9da875d-34e4-4381-88a8-31e96452778e": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "e9da875d-34e4-4381-88a8-31e96452778e",
+        "name": "Sky",
+        "visible": true
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "eb42f81f-45ab-428c-9d07-961696edc5fa": {
+        "intensity": 1.0,
+        "skybox": "05e7f6bc-9574-00c5-3525-14c48bf8a6d7"
+      }
+    }
+  },
+  "hierarchy": {},
+  "roots": [
+    "3c50ca1b-9d02-40fe-adf7-6474b497ddf2",
+    "cfd14dc1-84b2-4be8-bd9d-3e43339a23fc",
+    "e9da875d-34e4-4381-88a8-31e96452778e",
+    "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79"
+  ]
+}

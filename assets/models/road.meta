@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "fdec9289-3d54-73e3-a1ac-5ac145af5564",
+    "name": "models/road",
+    "display_name": "road",
+    "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+  },
+  "inner": []
+}

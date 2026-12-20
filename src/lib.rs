@@ -4,6 +4,8 @@
 
 //! Catan's project assembly: the game's components live here.
 
+pub mod orbit_camera;
+
 use calyx_engine::reflect::type_registry::TypeRegistry;
 
 pub mod rules;

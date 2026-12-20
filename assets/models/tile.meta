@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "96ae7ed7-102a-b90a-a904-fc95ad99f798",
+    "name": "models/tile",
+    "display_name": "tile",
+    "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+  },
+  "inner": []
+}
