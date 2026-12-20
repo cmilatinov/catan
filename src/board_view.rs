@@ -5,19 +5,15 @@ use calyx_engine::assets::mesh::Mesh;
 use calyx_engine::assets::texture::Texture;
 use calyx_engine::assets::{AssetHandle, AssetRef};
 use calyx_engine::component::{
-    Component, ComponentEventContext, ComponentHud, ComponentID, ComponentMesh,
+    component, ComponentEventContext, ComponentHud, ComponentID, ComponentMesh,
     ComponentReadContext, ComponentStart, ComponentTransform, ComponentUpdate, HookTarget,
-    ReflectComponent, ReflectComponentHud, ReflectComponentStart, ReflectComponentUpdate,
 };
 use calyx_engine::input::Input;
 use calyx_engine::math::Transform;
-use calyx_engine::reflect::{Reflect, ReflectDefault};
 use calyx_engine::registries::Registries;
 use calyx_engine::resource::Resources;
 use calyx_engine::scene::{GameObject, Scene};
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
-use calyx_engine::utils::{ReflectTypeUuidDynamic, TypeUuid};
-use serde::{Deserialize, Serialize};
 
 use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Terrain};
 
@@ -42,16 +38,11 @@ const TILE_TOP: f32 = TILE_RADIUS * 0.06951;
 const TOKEN_SCALE: f32 = TILE_RADIUS * 0.29;
 const TOKEN_Y: f32 = TILE_TOP + TOKEN_SCALE * 0.088366;
 
-#[derive(Default, TypeUuid, Serialize, Deserialize, Component, Reflect)]
-#[uuid = "aeb54437-9032-4ff8-98b0-d4a674058b31"]
-#[reflect(
-    Default,
-    TypeUuidDynamic,
-    Component,
-    ComponentStart,
-    ComponentUpdate,
-    ComponentHud
+#[component(
+    uuid = "aeb54437-9032-4ff8-98b0-d4a674058b31",
+    hooks(Start, Update, Hud)
 )]
+#[derive(Default)]
 #[reflect_attr(name = "Board Controller")]
 #[serde(default)]
 pub struct BoardController {
@@ -65,8 +56,6 @@ pub struct BoardController {
     #[reflect_skip]
     session: Option<BoardSession>,
 }
-
-impl Component for BoardController {}
 
 struct BoardSession {
     state: GameState,

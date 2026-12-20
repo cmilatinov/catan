@@ -1,0 +1,9 @@
+[package]
+name = "catan-editor"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Same git source as the crate's calyx_engine, so the editor and the project
+# assembly build one engine in this workspace.
+calyx_editor = { git = "https://github.com/cmilatinov/calyx-rust", branch = "main" }

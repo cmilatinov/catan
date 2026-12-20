@@ -3,8 +3,10 @@ name = "catan"
 version = "0.1.0"
 edition = "2021"
 
-# Calyx project: a standalone crate, not part of the engine workspace.
+# Calyx project: its own workspace, not part of the engine workspace. The
+# editor member builds the Calyx editor against this workspace's engine.
 [workspace]
+members = ["editor"]
 
 [lib]
 name = "catan"
@@ -21,18 +23,18 @@ path = "src/game.rs"
 # calyx-rust's rust-toolchain.toml, .cargo/config.toml and Cargo.lock versions
 # at that commit along with it. To build against a local calyx-rust checkout,
 # add the [patch] override shown in README.md; don't commit it.
-# The editor must build the same engine source as this crate, so the project
-# assembly links the editor's engine build (see calyx-rust
+# editor/Cargo.toml takes calyx_editor from the same source, so the editor and
+# the project assembly link one engine build (see calyx-rust
 # docs/design/project/project-assembly.md).
 calyx_engine = { git = "https://github.com/cmilatinov/calyx-rust", branch = "main" }
 eframe = { version = "0.31.1", features = ["wgpu", "persistence"] }
 egui = "0.31.1"
-inventory = "0.3.12"
 nalgebra = "0.33.0"
 nalgebra-glm = "0.19.0"
 serde = { version = "1.0.189", features = ["derive"] }
-serde_json = "1.0.107"
 
+[dev-dependencies]
+serde_json = "1.0.107"
 
 [profile.dev.build-override]
 debug = true

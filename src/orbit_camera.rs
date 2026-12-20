@@ -1,27 +1,20 @@
 //! The table camera: orbits the table centre with a right-drag and zooms with
 //! the scroll wheel, never dipping under the table.
 
-use calyx_engine::component::{
-    Component, ComponentEventContext, ComponentUpdate, HookTarget, ReflectComponent,
-    ReflectComponentUpdate,
-};
+use calyx_engine::component::{component, ComponentEventContext, ComponentUpdate, HookTarget};
 use calyx_engine::input::Input;
 use calyx_engine::math::Transform;
-use calyx_engine::reflect::{Reflect, ReflectDefault};
 use calyx_engine::resource::Resources;
-use calyx_engine::utils::{ReflectTypeUuidDynamic, TypeUuid};
 use egui::{PointerButton, Vec2};
 use nalgebra::UnitQuaternion;
 use nalgebra_glm::{vec3, Vec3};
-use serde::{Deserialize, Serialize};
 
 /// Places its object, a camera, on a sphere around `target`, facing it.
 /// Yaw and pitch say where on the sphere, and `distance` its radius. In play,
 /// dragging with the right mouse button turns the camera around the target
 /// and scrolling moves it nearer or farther, within the limits below.
-#[derive(Clone, TypeUuid, Serialize, Deserialize, Component, Reflect)]
-#[uuid = "3f6d2a8e-7b41-4c9e-9a15-d0e8b6c4f217"]
-#[reflect(Default, TypeUuidDynamic, Component, ComponentUpdate)]
+#[component(uuid = "3f6d2a8e-7b41-4c9e-9a15-d0e8b6c4f217", hooks(Update))]
+#[derive(Clone)]
 #[reflect_attr(name = "Orbit Camera")]
 #[serde(default)]
 pub struct ComponentOrbitCamera {
@@ -74,8 +67,6 @@ impl Default for ComponentOrbitCamera {
         }
     }
 }
-
-impl Component for ComponentOrbitCamera {}
 
 impl ComponentUpdate for ComponentOrbitCamera {
     fn update(
