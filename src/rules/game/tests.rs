@@ -88,12 +88,16 @@ fn a_new_game_takes_three_or_four_players_of_distinct_colours() {
 }
 
 #[test]
-fn the_state_holds_the_generator_the_board_was_drawn_from() {
+fn the_state_holds_the_generator_the_board_and_deck_were_drawn_from() {
     for seed in 0..SEEDS {
         let state = game(&THREE, seed);
         let mut rng = Rng::new(Seed(seed));
         let board = Board::generate(&HexGrid::standard(), &mut rng);
         assert_eq!(*state.board(), board);
+        assert_eq!(
+            state.development_deck,
+            Some(development::shuffled_deck(&mut rng))
+        );
         assert_eq!(
             *state.rng(),
             rng,
@@ -1226,6 +1230,7 @@ fn count_buildings(state: &GameState, player: PlayerId, kind: BuildingKind) -> u
     u32::try_from(count).unwrap()
 }
 
+mod development_cards;
 mod player_trade;
 mod robber;
 mod trade;

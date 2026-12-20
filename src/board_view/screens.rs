@@ -277,7 +277,7 @@ pub(super) fn win(
         format!(
             "{} · {} victory points",
             colour_name(colour),
-            state.victory_points(winner)
+            state.total_victory_points(winner)
         ),
         18.0,
         MUTED,
