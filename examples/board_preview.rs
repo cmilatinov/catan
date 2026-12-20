@@ -5,9 +5,11 @@
 //! With a player count (3 or 4), it also replays a setup of random legal placements, drawn
 //! from the seed, and draws the settlements, roads and hands in player colours. With a turn
 //! count, it then plays up to that many turns of random legal actions (a roll, then
-//! cities, settlements and roads while the player can pay, then the end of the turn) and
-//! draws the last roll, every hand, the victory points and road lengths, the Longest Road
-//! holder (its longest road glows gold), and the winner if there is one.
+//! cities, settlements and roads while the player can pay, then up to three bank or port
+//! trades of their largest stack for their smallest, then the end of the turn) and draws
+//! the last roll, every hand, trade ratios, victory points and road lengths, the Longest
+//! Road holder (its longest road glows gold), the last bank trades, and the winner if there
+//! is one.
 //!
 //! The robber rules are not written yet, so a 7 would stop the game in the robber phase.
 //! The preview skips that phase by editing the serialized state, and the game goes on as if
@@ -17,8 +19,8 @@ use std::fmt::Write as _;
 
 use catan::rules::board::is_red_number;
 use catan::rules::{
-    Action, Board, BuildingKind, GameState, HexGrid, Phase, PlanePoint, PlayerColour, PlayerId,
-    PortKind, Resource, Rng, Seed, SetupStep, Terrain,
+    Action, Board, BuildingKind, Event, GameState, HexGrid, Phase, PlanePoint, PlayerColour,
+    PlayerId, PortKind, Resource, Rng, Seed, SetupStep, Terrain,
 };
 
 const SIZE: f32 = 1200.0;
@@ -45,8 +47,12 @@ fn main() {
         Some(count) => {
             let mut state = play_setup(&PlayerColour::ALL[..count], seed);
             let mut picks = Rng::new(Seed(seed.wrapping_add(2)));
-            let played = play_turns(&mut state, turns, &mut picks);
-            let summary = Summary { turns: played };
+            let mut trades = Vec::new();
+            let played = play_turns(&mut state, turns, &mut picks, &mut trades);
+            let summary = Summary {
+                turns: played,
+                trades: &trades,
+            };
             render(&grid, state.board(), seed, Some((&state, summary)))
         }
     };
@@ -56,8 +62,10 @@ fn main() {
 
 /// What the preview played, for the caption.
 #[derive(Clone, Copy)]
-struct Summary {
+struct Summary<'a> {
     turns: u32,
+    /// Every bank trade, oldest first.
+    trades: &'a [Trade],
 }
 
 /// Plays a whole setup of random legal placements, the picks drawn from `seed`.
@@ -77,8 +85,8 @@ fn play_setup(colours: &[PlayerColour], seed: u64) -> GameState {
 }
 
 /// Plays up to `turns` turns of random legal actions, or until someone wins. Returns the
-/// number of turns started.
-fn play_turns(state: &mut GameState, turns: u32, picks: &mut Rng) -> u32 {
+/// number of turns started, and logs every bank trade.
+fn play_turns(state: &mut GameState, turns: u32, picks: &mut Rng, log: &mut Vec<Trade>) -> u32 {
     let mut played = 0;
     while played < turns && !matches!(state.phase(), Phase::GameOver { .. }) {
         played += 1;
@@ -89,17 +97,26 @@ fn play_turns(state: &mut GameState, turns: u32, picks: &mut Rng) -> u32 {
         if state.phase() == Phase::Robber {
             skip_robber(state);
         }
+        let mut trades = 0;
         while state.phase() == Phase::Main {
-            let action = main_action(state, picks);
-            state.apply(&action).expect("a legal action is accepted");
+            let action = main_action(state, picks, &mut trades);
+            let events = state.apply(&action).expect("a legal action is accepted");
+            log.extend(
+                events
+                    .iter()
+                    .filter_map(|event| Trade::from_event(played, event)),
+            );
         }
     }
     played
 }
 
+/// The most bank trades the preview makes in one turn, so it cannot trade forever.
+const TRADES_PER_TURN: u32 = 3;
+
 /// A random legal main-phase action: a city if one can be built, else a settlement, else
-/// (half the time) a road, else the end of the turn.
-fn main_action(state: &GameState, picks: &mut Rng) -> Action {
+/// (half the time) a road, else a bank trade if one is legal, else the end of the turn.
+fn main_action(state: &GameState, picks: &mut Rng, trades: &mut u32) -> Action {
     let player = state.active_player();
     let cities = state.legal_city_corners();
     let corners = state.legal_corners();
@@ -110,8 +127,62 @@ fn main_action(state: &GameState, picks: &mut Rng) -> Action {
         Action::build_settlement(player, pick(&corners, picks))
     } else if !edges.is_empty() && picks.below(2) == 0 {
         Action::build_road(player, pick(&edges, picks))
+    } else if let Some(trade) = trade_action(state).filter(|_| *trades < TRADES_PER_TURN) {
+        *trades += 1;
+        trade
     } else {
         Action::end_turn(player)
+    }
+}
+
+/// A legal bank trade of the resource the player holds most of, counted in trades it pays
+/// for, for the one they hold least of, or `None` when they can pay for no trade.
+fn trade_action(state: &GameState) -> Option<Action> {
+    let player = state.active_player();
+    let hand = state.player(player).hand;
+    let ratios = state.trade_ratios(player);
+    let give = Resource::ALL
+        .into_iter()
+        .filter(|&r| hand.get(r) >= ratios.get(r))
+        .max_by_key(|&r| hand.get(r) / ratios.get(r))?;
+    let receive = Resource::ALL
+        .into_iter()
+        .filter(|&r| r != give && state.bank().get(r) > 0)
+        .min_by_key(|&r| hand.get(r))?;
+    Some(Action::trade_with_bank(
+        player,
+        give,
+        ratios.get(give),
+        receive,
+    ))
+}
+
+/// One bank trade, for the log.
+struct Trade {
+    turn: u32,
+    player: PlayerId,
+    gave: Resource,
+    count: u32,
+    received: Resource,
+}
+
+impl Trade {
+    fn from_event(turn: u32, event: &Event) -> Option<Self> {
+        match *event {
+            Event::BankTraded {
+                player,
+                gave,
+                count,
+                received,
+            } => Some(Self {
+                turn,
+                player,
+                gave,
+                count,
+                received,
+            }),
+            _ => None,
+        }
     }
 }
 
@@ -169,7 +240,12 @@ fn pips(token: u32) -> u32 {
     6 - (7 - token as i32).unsigned_abs()
 }
 
-fn render(grid: &HexGrid, board: &Board, seed: u64, game: Option<(&GameState, Summary)>) -> String {
+fn render(
+    grid: &HexGrid,
+    board: &Board,
+    seed: u64,
+    game: Option<(&GameState, Summary<'_>)>,
+) -> String {
     let mut s = String::new();
     let _ = writeln!(
         s,
@@ -290,6 +366,7 @@ fn render(grid: &HexGrid, board: &Board, seed: u64, game: Option<(&GameState, Su
         render_buildings(&mut s, grid, state);
         render_status(&mut s, state, summary);
         render_players(&mut s, state);
+        render_trades(&mut s, state, summary.trades);
     }
 
     let _ = writeln!(s, "</svg>");
@@ -356,7 +433,7 @@ fn render_buildings(s: &mut String, grid: &HexGrid, state: &GameState) {
 }
 
 /// The phase, the turns played and the last roll, under the seed.
-fn render_status(s: &mut String, state: &GameState, summary: Summary) {
+fn render_status(s: &mut String, state: &GameState, summary: Summary<'_>) {
     let status = match state.phase() {
         Phase::GameOver { winner } => format!(
             "Player {} ({:?}) wins with {} points",
@@ -383,12 +460,15 @@ fn render_status(s: &mut String, state: &GameState, summary: Summary) {
     }
 }
 
-/// Each player's victory points and hand, at the bottom left.
+/// Each player's victory points and hand, at the bottom left, with the cards the bank takes
+/// from them for one of each resource underneath.
 fn render_players(s: &mut String, state: &GameState) {
     let count = state.players().len();
+    let top = SIZE - 20.0 - count as f32 * 54.0;
+    panel(s, 15.0, top, 720.0, SIZE - 10.0 - top);
     for (seat, player) in state.players().iter().enumerate() {
         let id = PlayerId::from_index(seat);
-        let y = SIZE - 30.0 - (count - 1 - seat) as f32 * 36.0;
+        let y = SIZE - 46.0 - (count - 1 - seat) as f32 * 54.0;
         let hand: Vec<String> = Resource::ALL
             .into_iter()
             .filter(|&r| player.hand.get(r) > 0)
@@ -418,5 +498,70 @@ fn render_players(s: &mut String, state: &GameState) {
             state.victory_points(id),
             state.road_length(id)
         );
+        let _ = writeln!(
+            s,
+            r##"<text x="64" y="{}" font-size="16" fill="#dfeaf5">Trades for 1: {}</text>"##,
+            y + 22.0,
+            ratio_label(state, id)
+        );
     }
+}
+
+/// The player's trade ratio for each resource, like "4 wood, 2 wheat, 3 sheep".
+fn ratio_label(state: &GameState, player: PlayerId) -> String {
+    let ratios = state.trade_ratios(player);
+    Resource::ALL
+        .into_iter()
+        .map(|r| format!("{} {}", ratios.get(r), resource_name(r)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The most trades the log at the top right shows.
+const TRADE_LOG_LENGTH: usize = 8;
+
+/// The last bank trades, newest last, at the top right.
+fn render_trades(s: &mut String, state: &GameState, trades: &[Trade]) {
+    let x = SIZE - 48.0;
+    let rows = trades.len().clamp(1, TRADE_LOG_LENGTH) as f32;
+    panel(s, SIZE - 390.0, 22.0, 375.0, 50.0 + rows * 26.0);
+    let _ = writeln!(
+        s,
+        r##"<text x="{x}" y="55" font-size="22" fill="#fff" font-weight="600" text-anchor="end">Last bank trades ({} in all)</text>"##,
+        trades.len()
+    );
+    let shown = &trades[trades.len().saturating_sub(TRADE_LOG_LENGTH)..];
+    if shown.is_empty() {
+        let _ = writeln!(
+            s,
+            r##"<text x="{x}" y="85" font-size="18" fill="#fff" text-anchor="end">none yet</text>"##
+        );
+    }
+    for (row, trade) in shown.iter().enumerate() {
+        let colour = player_colour(state.player(trade.player).colour);
+        let y = 85.0 + row as f32 * 26.0;
+        let _ = writeln!(
+            s,
+            r##"<text x="{x}" y="{y}" font-size="18" fill="#fff" text-anchor="end">Turn {}, player {}: {} {} for 1 {}</text>"##,
+            trade.turn,
+            trade.player.0 + 1,
+            trade.count,
+            resource_name(trade.gave),
+            resource_name(trade.received)
+        );
+        let _ = writeln!(
+            s,
+            r##"<circle cx="{}" cy="{}" r="7" fill="{colour}" stroke="#111" stroke-width="2"/>"##,
+            x + 18.0,
+            y - 6.0
+        );
+    }
+}
+
+/// A dark backing so text stays readable over the board.
+fn panel(s: &mut String, x: f32, y: f32, width: f32, height: f32) {
+    let _ = writeln!(
+        s,
+        r##"<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="10" fill="#10263a" opacity="0.8"/>"##
+    );
 }

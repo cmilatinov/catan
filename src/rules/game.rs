@@ -4,10 +4,12 @@
 //! rules, then either changes the state and returns what happened as [`Event`]s, or returns
 //! a [`Rejection`] naming the broken rule and leaves the state as it was. The queries
 //! [`GameState::legal_corners`], [`GameState::legal_edges`] and
-//! [`GameState::legal_city_corners`] tell a UI where the active player may place a piece.
+//! [`GameState::legal_city_corners`] tell a UI where the active player may place a piece,
+//! and [`GameState::trade_ratios`] what the bank takes from a player for one card.
 //!
 //! Setup placement lives here; rolling, production, building, ending a turn and victory
-//! live in the `turn` submodule, and Longest Road in the `longest_road` submodule.
+//! live in the `turn` submodule, bank and port trades in the `trade` submodule, and Longest
+//! Road in the `longest_road` submodule.
 //!
 //! The state holds the seeded generator the board was drawn from, so a seed and an action
 //! list replay a whole game.
@@ -314,6 +316,13 @@ pub enum ActionKind {
     BuildCity { corner: CornerId },
     /// End the turn; the next player rolls.
     EndTurn,
+    /// Give the bank `count` of `give` for one `receive`. `count` must be the player's
+    /// trade ratio for `give`.
+    TradeWithBank {
+        give: Resource,
+        count: u32,
+        receive: Resource,
+    },
 }
 
 impl Action {
@@ -363,6 +372,22 @@ impl Action {
         Self {
             player,
             kind: ActionKind::EndTurn,
+        }
+    }
+
+    pub fn trade_with_bank(
+        player: PlayerId,
+        give: Resource,
+        count: u32,
+        receive: Resource,
+    ) -> Self {
+        Self {
+            player,
+            kind: ActionKind::TradeWithBank {
+                give,
+                count,
+                receive,
+            },
         }
     }
 }
@@ -415,6 +440,13 @@ pub enum Event {
         player: PlayerId,
         points: u32,
     },
+    /// `player` gave the bank `count` of `gave` for one `received`.
+    BankTraded {
+        player: PlayerId,
+        gave: Resource,
+        count: u32,
+        received: Resource,
+    },
 }
 
 /// Why an action was refused. The state is unchanged.
@@ -455,6 +487,12 @@ pub enum Rejection {
     NotYourSettlement,
     /// The game is over; `winner` won.
     GameOver { winner: PlayerId },
+    /// A trade must give and receive different resources.
+    SameResourceTrade,
+    /// The bank takes exactly `ratio` cards of the resource given from this player.
+    WrongTradeRatio { ratio: u32 },
+    /// The bank has no `resource` left to give.
+    BankOut { resource: Resource },
 }
 
 impl fmt::Display for Rejection {
@@ -494,6 +532,13 @@ impl fmt::Display for Rejection {
                 write!(f, "a city must replace one of the player's settlements")
             }
             Rejection::GameOver { winner } => write!(f, "player {} has won", winner.0),
+            Rejection::SameResourceTrade => {
+                write!(f, "a trade must give and receive different resources")
+            }
+            Rejection::WrongTradeRatio { ratio } => {
+                write!(f, "the bank takes {ratio} cards of that resource for one")
+            }
+            Rejection::BankOut { resource } => write!(f, "the bank has no {resource:?} left"),
         }
     }
 }
@@ -695,6 +740,11 @@ impl GameState {
             ActionKind::BuildSettlement { corner } => self.check_build_settlement(player, corner),
             ActionKind::BuildCity { corner } => self.check_build_city(player, corner),
             ActionKind::EndTurn => self.check_phase(Phase::Main),
+            ActionKind::TradeWithBank {
+                give,
+                count,
+                receive,
+            } => self.check_bank_trade(player, give, count, receive),
         }
     }
 
@@ -709,6 +759,11 @@ impl GameState {
             ActionKind::BuildSettlement { corner } => self.build_settlement(player, corner),
             ActionKind::BuildCity { corner } => self.build_city(player, corner),
             ActionKind::EndTurn => self.end_turn(),
+            ActionKind::TradeWithBank {
+                give,
+                count,
+                receive,
+            } => self.bank_trade(player, give, count, receive),
         }
     }
 
@@ -941,9 +996,11 @@ fn check_colours(colours: &[PlayerColour]) -> Result<(), NewGameError> {
 }
 
 mod longest_road;
+mod trade;
 mod turn;
 
 pub use longest_road::{LONGEST_ROAD_MIN_LENGTH, LONGEST_ROAD_POINTS};
+pub use trade::{TradeRatios, BANK_RATIO};
 
 #[cfg(test)]
 mod tests;
