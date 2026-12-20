@@ -1,0 +1,49 @@
+use super::*;
+use crate::board_view::test_games::{after_setup, play_until};
+
+#[test]
+fn each_die_face_shows_its_number_of_pips() {
+    for face in 1..=6 {
+        assert_eq!(pips(face).len(), face as usize);
+    }
+}
+
+#[test]
+fn dice_show_only_once_the_active_player_rolled() {
+    let state = after_setup(7);
+    assert_eq!(rolled_this_turn(&state), None);
+    let rolled = play_until(state, |state| state.phase() == Phase::Main).unwrap();
+    assert_eq!(rolled_this_turn(&rolled), rolled.last_roll());
+    assert!(status(&rolled, None).starts_with("Rolled "));
+}
+
+#[test]
+fn status_names_the_next_step() {
+    let state = after_setup(7);
+    assert_eq!(status(&state, None), "Roll the dice");
+    let main = play_until(state, |state| state.phase() == Phase::Main).unwrap();
+    assert!(status(&main, Some(Placement::City)).ends_with("spot for the city"));
+}
+
+#[test]
+fn a_seven_hands_over_to_the_pending_robber_phase() {
+    let robbed = play_until(after_setup(7), |state| {
+        matches!(state.phase(), Phase::Robber(_))
+    })
+    .expect("a 7 within 500 turns");
+    assert!(status(&robbed, None).contains("robber phase pending"));
+}
+
+#[test]
+fn the_panel_sits_at_the_bottom_centre_and_shrinks_to_fit() {
+    let frame = PanelFrame::new(1920.0, 1080.0);
+    assert_eq!(frame.scale, 1.0);
+    assert!(frame.contains(960.0, 1080.0 - MARGIN - HEIGHT * 0.5));
+    assert!(!frame.contains(960.0, 500.0));
+    assert!(!frame.contains(10.0, 1060.0));
+
+    let narrow = PanelFrame::new(640.0, 360.0);
+    assert!(narrow.scale < 1.0);
+    assert!(narrow.origin.0 >= 0.0);
+    assert!(narrow.origin.1 + HEIGHT * narrow.scale <= 360.0);
+}

@@ -15,8 +15,7 @@ use crate::rules::{
 
 use super::screens::{colour_name, colour_swatch, Screen, GOLD, INK, MUTED, PANEL};
 
-/// Opens the offer dialog during the main phase. Temporary: the turn HUD should host this
-/// button, or send [`TradeClick::Open`] from its own.
+/// The turn panel's Trade button, which opens the offer dialog during the main phase.
 pub(super) const TRADE_OPEN: &str = "catan-trade-open";
 
 const OFFER_WIDTH: f32 = 600.0;
@@ -269,7 +268,7 @@ impl TradeDialog {
         let mut dialog = *self;
         dialog.follow(state);
         match dialog {
-            Self::Closed => (state.phase() == Phase::Main).then(|| open_button(ui, viewport)),
+            Self::Closed => None,
             Self::Building(draft) => Some(offer_view(ui, viewport, state, &draft)),
             Self::PassToRecipient => state.pending_trade().map(|offer| {
                 let note = format!("{} offers a trade.", player_label(offer.proposer));
@@ -302,25 +301,6 @@ impl TradeDialog {
             }
         }
     }
-}
-
-/// Temporary: a lone Trade button in the bottom-right corner until the turn HUD hosts it.
-fn open_button(ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
-    let scale = 1.0_f32
-        .min(viewport.width() / 480.0)
-        .min(viewport.height() / 340.0);
-    let origin = (
-        viewport.width() - 154.0 * scale,
-        viewport.height() - 56.0 * scale,
-    );
-    let mut screen = Screen::new(ui, viewport, origin, scale);
-    screen.button(
-        [0.0, 0.0, 140.0, 42.0],
-        "Trade",
-        Some(&TradeClick::Open.id()),
-        false,
-    );
-    screen.root
 }
 
 fn offer_view(

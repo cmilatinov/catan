@@ -1232,5 +1232,6 @@ fn count_buildings(state: &GameState, player: PlayerId, kind: BuildingKind) -> u
 
 mod development_cards;
 mod player_trade;
+mod progress_cards;
 mod robber;
 mod trade;
