@@ -210,6 +210,10 @@ pub struct Player {
     pub colour: PlayerColour,
     pub hand: ResourceCounts,
     pub pieces: Pieces,
+    #[serde(default)]
+    development_cards: Vec<HeldDevelopmentCard>,
+    #[serde(default)]
+    knights_played: u32,
 }
 
 /// What stands on a corner.
@@ -347,6 +351,10 @@ pub enum ActionKind {
     },
     /// End the turn; the next player rolls.
     EndTurn,
+    /// Buy the next card from the development deck during the main phase.
+    BuyDevelopmentCard,
+    /// Play an eligible knight before rolling or during the main phase.
+    PlayKnight,
     /// Discard `cards` after a 7: half the player's hand, rounded down.
     Discard {
         cards: ResourceCounts,
@@ -377,6 +385,20 @@ pub enum ActionKind {
 }
 
 impl Action {
+    pub fn buy_development_card(player: PlayerId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::BuyDevelopmentCard,
+        }
+    }
+
+    pub fn play_knight(player: PlayerId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::PlayKnight,
+        }
+    }
+
     pub fn place_settlement(player: PlayerId, corner: CornerId) -> Self {
         Self {
             player,
@@ -497,6 +519,16 @@ impl Action {
 /// Something that happened as the result of an action, for the UI to show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
+    /// Keep the drawn card private to the buying player's hand.
+    DevelopmentCardBought {
+        player: PlayerId,
+    },
+    KnightPlayed {
+        player: PlayerId,
+    },
+    LargestArmyChanged {
+        holder: PlayerId,
+    },
     SettlementPlaced {
         player: PlayerId,
         corner: CornerId,
@@ -583,6 +615,14 @@ pub enum Event {
 /// Why an action was refused. The state is unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Rejection {
+    DevelopmentDeckEmpty,
+    DevelopmentCardNotInHand {
+        card: DevelopmentCard,
+    },
+    DevelopmentCardBoughtThisTurn {
+        card: DevelopmentCard,
+    },
+    DevelopmentCardAlreadyPlayed,
     /// The action names a player who is not in the game.
     UnknownPlayer,
     /// `active` acts now, not the player who sent the action: the active player, or the
@@ -675,6 +715,14 @@ pub enum Rejection {
 impl fmt::Display for Rejection {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Rejection::DevelopmentDeckEmpty => write!(f, "the development deck is empty"),
+            Rejection::DevelopmentCardNotInHand { card } => write!(f, "no {card:?} in hand"),
+            Rejection::DevelopmentCardBoughtThisTurn { card } => {
+                write!(f, "{card:?} bought this turn cannot be played")
+            }
+            Rejection::DevelopmentCardAlreadyPlayed => {
+                write!(f, "a development card was already played this turn")
+            }
             Rejection::UnknownPlayer => write!(f, "no such player"),
             Rejection::NotYourTurn { active } => write!(f, "it is player {}'s turn", active.0),
             Rejection::WrongPhase { phase } => write!(f, "not allowed in phase {phase:?}"),
@@ -789,6 +837,16 @@ pub struct GameState {
     last_roll: Option<Dice>,
     /// The player holding Longest Road, if anyone does.
     longest_road_holder: Option<PlayerId>,
+    #[serde(default)]
+    development_deck: Option<Vec<DevelopmentCard>>,
+    #[serde(default)]
+    turn_number: u64,
+    #[serde(default)]
+    played_development_card: bool,
+    #[serde(default)]
+    largest_army_holder: Option<PlayerId>,
+    #[serde(default)]
+    robber_resume: RobberResume,
 }
 
 impl GameState {
@@ -800,12 +858,15 @@ impl GameState {
         let grid = HexGrid::standard();
         let mut rng = Rng::new(seed);
         let board = Board::generate(&grid, &mut rng);
+        let development_deck = development::shuffled_deck(&mut rng);
         let players = colours
             .iter()
             .map(|&colour| Player {
                 colour,
                 hand: ResourceCounts::default(),
                 pieces: Pieces::full(),
+                development_cards: Vec::new(),
+                knights_played: 0,
             })
             .collect();
 
@@ -822,6 +883,11 @@ impl GameState {
             active: PlayerId(0),
             last_roll: None,
             longest_road_holder: None,
+            development_deck: Some(development_deck),
+            turn_number: 0,
+            played_development_card: false,
+            largest_army_holder: None,
+            robber_resume: RobberResume::default(),
         })
     }
 
@@ -880,6 +946,7 @@ impl GameState {
 
     /// The victory points `player` holds: one per settlement, two per city and two for
     /// Longest Road.
+    /// Public points from buildings and awards. Hidden cards are excluded.
     pub fn victory_points(&self, player: PlayerId) -> u32 {
         let buildings: u32 = self
             .buildings
@@ -887,7 +954,7 @@ impl GameState {
             .filter(|building| building.owner == player)
             .map(|building| building.kind.victory_points())
             .sum();
-        buildings + self.longest_road_points(player)
+        buildings + self.longest_road_points(player) + self.largest_army_points(player)
     }
 
     /// The corners where the active player may place a settlement now: during setup, or
@@ -962,6 +1029,8 @@ impl GameState {
             ActionKind::BuildSettlement { corner } => self.check_build_settlement(player, corner),
             ActionKind::BuildCity { corner } => self.check_build_city(player, corner),
             ActionKind::EndTurn => self.check_phase(Phase::Main),
+            ActionKind::BuyDevelopmentCard => self.check_buy_development(player),
+            ActionKind::PlayKnight => self.check_play_knight(player),
             ActionKind::Discard { cards } => self.check_discard(player, &cards),
             ActionKind::MoveRobber { tile } => self.check_move_robber(tile),
             ActionKind::Steal { victim } => self.check_steal(player, victim),
@@ -1000,6 +1069,8 @@ impl GameState {
             ActionKind::BuildSettlement { corner } => self.build_settlement(player, corner),
             ActionKind::BuildCity { corner } => self.build_city(player, corner),
             ActionKind::EndTurn => self.end_turn(),
+            ActionKind::BuyDevelopmentCard => self.buy_development(player),
+            ActionKind::PlayKnight => self.play_knight(player),
             ActionKind::Discard { cards } => self.discard(player, &cards),
             ActionKind::MoveRobber { tile } => self.move_robber(player, tile),
             ActionKind::Steal { victim } => self.steal(player, victim),
@@ -1247,14 +1318,20 @@ fn check_colours(colours: &[PlayerColour]) -> Result<(), NewGameError> {
     Ok(())
 }
 
+mod development;
 mod longest_road;
 mod player_trade;
 mod robber;
 mod trade;
 mod turn;
 
+pub use development::{
+    DevelopmentCard, HeldDevelopmentCard, DEVELOPMENT_COST, LARGEST_ARMY_MIN_KNIGHTS,
+    LARGEST_ARMY_POINTS,
+};
 pub use longest_road::{LONGEST_ROAD_MIN_LENGTH, LONGEST_ROAD_POINTS};
 pub use player_trade::TradeOffer;
+use robber::RobberResume;
 pub use trade::{TradeRatios, BANK_RATIO};
 
 #[cfg(test)]
