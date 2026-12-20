@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use calyx_engine::input::Input;
 use calyx_engine::ui::{
     Border, CornerRadius, EdgeInsets, PointerEvents, StylePatch, UiArena, UiColor, UiLength,
-    UiNodeHandle, UiRect,
+    UiNodeHandle, UiPoint, UiRect,
 };
 
 use crate::rules::{GameState, Phase, PlayerColour, PlayerId, Seed};
@@ -255,16 +255,21 @@ pub(super) fn pointer_on_hud(input: &Input) -> bool {
 fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
     let height = 49.0 + 37.0 * state.players().len() as f32;
     let scale = 1.0_f32
-        .min(viewport.width() / 480.0)
+        .min(viewport.width() / SCOREBOARD_FIT_WIDTH)
         .min(viewport.height() / 340.0);
     let mut screen = Screen::new(ui, viewport, (14.0 * scale, 14.0 * scale), scale);
-    screen.panel([0.0, 0.0, 326.0, height], PANEL, 12.0);
+    let width = 326.0 + awards::COLUMNS_WIDTH;
+    screen.panel(
+        [0.0, 0.0, width, height + awards::FOOTER_HEIGHT],
+        PANEL,
+        12.0,
+    );
     screen.text([14.0, 11.0, 280.0, 26.0], "Scoreboard", 19.0, INK);
     for (seat, player) in state.players().iter().enumerate() {
         let player_id = PlayerId::from_index(seat);
         let y = 42.0 + 37.0 * seat as f32;
         if player_id == state.active_player() {
-            screen.panel([9.0, y, 307.0, 32.0], CONTROL, 6.0);
+            screen.panel([9.0, y, width - 19.0, 32.0], CONTROL, 6.0);
             screen.panel([9.0, y + 3.0, 3.0, 26.0], GOLD, 2.0);
         }
         screen.panel(
@@ -290,9 +295,21 @@ fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
             14.0,
             MUTED,
         );
+        awards::columns(&mut screen, state, player_id, UiPoint::new(322.0, y + 6.0));
     }
+    awards::footer(
+        &mut screen,
+        state,
+        UiPoint::new(17.0, height - 4.0),
+        width - 34.0,
+    );
     screen.root
 }
+
+mod awards;
+
+/// The viewport width below which the scoreboard scales down.
+const SCOREBOARD_FIT_WIDTH: f32 = 520.0;
 
 pub(super) fn win(
     ui: &mut UiArena,
