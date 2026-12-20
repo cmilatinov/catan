@@ -28,9 +28,6 @@ nalgebra-glm = "0.19.0"
 serde = { version = "1.0.189", features = ["derive"] }
 serde_json = "1.0.107"
 
-[dev-dependencies]
-# Already in the lockfile through the engine; used by the rules' serialization tests.
-serde_json = "1.0"
 
 [profile.dev.build-override]
 debug = true

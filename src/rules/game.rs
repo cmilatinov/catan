@@ -6,10 +6,12 @@
 //! [`GameState::legal_corners`], [`GameState::legal_edges`] and
 //! [`GameState::legal_city_corners`] tell a UI where the active player may place a piece;
 //! [`GameState::legal_robber_tiles`] and [`GameState::legal_steal_targets`] where the
-//! robber may go and whom it may rob.
+//! robber may go and whom it may rob; and [`GameState::trade_ratios`] what the bank takes
+//! from a player for one card.
 //!
 //! Setup placement lives here; rolling, production, building, ending a turn and victory
-//! live in the `turn` submodule, and the robber's discards, move and steal in `robber`.
+//! live in the `turn` submodule, the robber's discards, move and steal in `robber`, and
+//! bank and port trades in `trade`.
 //!
 //! The state holds the seeded generator the board was drawn from, so a seed and an action
 //! list replay a whole game.
@@ -334,6 +336,13 @@ pub enum ActionKind {
     MoveRobber { tile: TileId },
     /// Steal a random card from `victim`, who has a building next to the robber.
     Steal { victim: PlayerId },
+    /// Give the bank `count` of `give` for one `receive`. `count` must be the player's
+    /// trade ratio for `give`.
+    TradeWithBank {
+        give: Resource,
+        count: u32,
+        receive: Resource,
+    },
 }
 
 impl Action {
@@ -406,6 +415,22 @@ impl Action {
             kind: ActionKind::Steal { victim },
         }
     }
+
+    pub fn trade_with_bank(
+        player: PlayerId,
+        give: Resource,
+        count: u32,
+        receive: Resource,
+    ) -> Self {
+        Self {
+            player,
+            kind: ActionKind::TradeWithBank {
+                give,
+                count,
+                receive,
+            },
+        }
+    }
 }
 
 /// Something that happened as the result of an action, for the UI to show.
@@ -472,6 +497,13 @@ pub enum Event {
     NothingToSteal {
         tile: TileId,
     },
+    /// `player` gave the bank `count` of `gave` for one `received`.
+    BankTraded {
+        player: PlayerId,
+        gave: Resource,
+        count: u32,
+        received: Resource,
+    },
 }
 
 /// Why an action was refused. The state is unchanged.
@@ -527,6 +559,12 @@ pub enum Rejection {
     VictimNotOnRobberTile,
     /// The steal victim holds no cards.
     VictimHasNoCards,
+    /// A trade must give and receive different resources.
+    SameResourceTrade,
+    /// The bank takes exactly `ratio` cards of the resource given from this player.
+    WrongTradeRatio { ratio: u32 },
+    /// The bank has no `resource` left to give.
+    BankOut { resource: Resource },
 }
 
 impl fmt::Display for Rejection {
@@ -577,6 +615,13 @@ impl fmt::Display for Rejection {
                 write!(f, "the victim has no building next to the robber")
             }
             Rejection::VictimHasNoCards => write!(f, "the victim has no cards"),
+            Rejection::SameResourceTrade => {
+                write!(f, "a trade must give and receive different resources")
+            }
+            Rejection::WrongTradeRatio { ratio } => {
+                write!(f, "the bank takes {ratio} cards of that resource for one")
+            }
+            Rejection::BankOut { resource } => write!(f, "the bank has no {resource:?} left"),
         }
     }
 }
@@ -791,6 +836,11 @@ impl GameState {
             ActionKind::Discard { cards } => self.check_discard(player, &cards),
             ActionKind::MoveRobber { tile } => self.check_move_robber(tile),
             ActionKind::Steal { victim } => self.check_steal(player, victim),
+            ActionKind::TradeWithBank {
+                give,
+                count,
+                receive,
+            } => self.check_bank_trade(player, give, count, receive),
         }
     }
 
@@ -808,6 +858,11 @@ impl GameState {
             ActionKind::Discard { cards } => self.discard(player, &cards),
             ActionKind::MoveRobber { tile } => self.move_robber(player, tile),
             ActionKind::Steal { victim } => self.steal(player, victim),
+            ActionKind::TradeWithBank {
+                give,
+                count,
+                receive,
+            } => self.bank_trade(player, give, count, receive),
         }
     }
 
@@ -1034,7 +1089,10 @@ fn check_colours(colours: &[PlayerColour]) -> Result<(), NewGameError> {
 }
 
 mod robber;
+mod trade;
 mod turn;
+
+pub use trade::{TradeRatios, BANK_RATIO};
 
 #[cfg(test)]
 mod tests;

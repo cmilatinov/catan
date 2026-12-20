@@ -1227,3 +1227,4 @@ fn count_buildings(state: &GameState, player: PlayerId, kind: BuildingKind) -> u
 }
 
 mod robber;
+mod trade;

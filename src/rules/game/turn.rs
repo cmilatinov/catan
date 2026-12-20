@@ -160,7 +160,11 @@ impl GameState {
         self.check_cost(player, &CITY_COST)
     }
 
-    fn check_cost(&self, player: PlayerId, cost: &ResourceCounts) -> Result<(), Rejection> {
+    pub(super) fn check_cost(
+        &self,
+        player: PlayerId,
+        cost: &ResourceCounts,
+    ) -> Result<(), Rejection> {
         if !self.player(player).hand.covers(cost) {
             return Err(Rejection::CannotAfford { cost: *cost });
         }
@@ -211,7 +215,7 @@ impl GameState {
     }
 
     /// Moves `cost` from the player's hand to the bank.
-    fn pay(&mut self, player: PlayerId, cost: &ResourceCounts) {
+    pub(super) fn pay(&mut self, player: PlayerId, cost: &ResourceCounts) {
         self.players[player.index()].hand.remove_counts(cost);
         self.bank.add_counts(cost);
     }
