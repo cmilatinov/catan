@@ -19,3 +19,9 @@ on = ["commit", "validate"]
 name = "tests"
 run = ["cargo", "test"]
 on = ["validate"]
+
+[tasks]
+project_number = 5
+project_owner = "cmilatinov"
+default_repo = "cmilatinov/catan"
+default_status = "Todo"
