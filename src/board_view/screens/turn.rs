@@ -154,6 +154,8 @@ fn status(state: &GameState, build: Option<Placement>) -> String {
             format!("Rolled 7 · {waiting} · robber phase pending")
         }
         Phase::TradeResponse { .. } => "Trade offer pending".into(),
+        Phase::RoadBuilding { roads_left: 1 } => "Place a free road".into(),
+        Phase::RoadBuilding { roads_left } => format!("Place {roads_left} free roads"),
         Phase::GameOver { .. } => String::new(),
     }
 }
@@ -162,9 +164,11 @@ fn status(state: &GameState, build: Option<Placement>) -> String {
 fn rolled_this_turn(state: &GameState) -> Option<Dice> {
     match state.phase() {
         Phase::Main | Phase::Robber(_) | Phase::TradeResponse { .. } => state.last_roll(),
-        Phase::SetupForward(_) | Phase::SetupReverse(_) | Phase::Roll | Phase::GameOver { .. } => {
-            None
-        }
+        Phase::SetupForward(_)
+        | Phase::SetupReverse(_)
+        | Phase::Roll
+        | Phase::RoadBuilding { .. }
+        | Phase::GameOver { .. } => None,
     }
 }
 

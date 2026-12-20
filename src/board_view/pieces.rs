@@ -39,7 +39,8 @@ impl Placement {
     pub(super) const BUILDS: [Placement; 3] =
         [Placement::Road, Placement::Settlement, Placement::City];
 
-    /// What the active player places now, given the piece picked to build, if any.
+    /// What the active player places now, given the piece picked to build, if any: the
+    /// rules' choice in setup and while placing free roads, the player's in the main phase.
     pub(super) fn current(state: &GameState, build: Option<Placement>) -> Option<Self> {
         match state.phase() {
             Phase::SetupForward(step) | Phase::SetupReverse(step) => Some(match step {
@@ -47,6 +48,7 @@ impl Placement {
                 SetupStep::Road { .. } => Placement::Road,
             }),
             Phase::Main => build,
+            Phase::RoadBuilding { .. } => Some(Placement::Road),
             Phase::Roll
             | Phase::Robber(_)
             | Phase::TradeResponse { .. }
@@ -110,14 +112,15 @@ impl Placement {
         transform
     }
 
-    /// The action placing this piece on `spot`: a free placement in setup, a build after.
+    /// The action placing this piece on `spot`: a build in the main phase, a free
+    /// placement in setup or from a road building card.
     fn action(self, state: &GameState, spot: Spot) -> Option<Action> {
         let player = state.active_player();
-        let setup = state.phase().setup_step().is_some();
+        let free = state.phase() != Phase::Main;
         Some(match (self, spot) {
-            (Placement::Road, Spot::Edge(edge)) if setup => Action::place_road(player, edge),
+            (Placement::Road, Spot::Edge(edge)) if free => Action::place_road(player, edge),
             (Placement::Road, Spot::Edge(edge)) => Action::build_road(player, edge),
-            (Placement::Settlement, Spot::Corner(corner)) if setup => {
+            (Placement::Settlement, Spot::Corner(corner)) if free => {
                 Action::place_settlement(player, corner)
             }
             (Placement::Settlement, Spot::Corner(corner)) => {
