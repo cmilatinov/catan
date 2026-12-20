@@ -13,7 +13,9 @@ use crate::rules::{
     Action, GameState, Phase, PlayerId, Rejection, Resource, ResourceCounts, TradeOffer,
 };
 
-use super::screens::{colour_name, colour_swatch, Screen, GOLD, INK, MUTED, PANEL};
+use super::screens::{
+    colour_name, dialog_title, handover, player_label, Screen, GOLD, INK, MUTED, PANEL,
+};
 
 /// The turn panel's Trade button, which opens the offer dialog during the main phase.
 pub(super) const TRADE_OPEN: &str = "catan-trade-open";
@@ -278,7 +280,7 @@ impl TradeDialog {
                     state,
                     offer.recipient,
                     &note,
-                    TradeClick::Reveal,
+                    &TradeClick::Reveal.id(),
                 )
             }),
             Self::Responding => {
@@ -296,7 +298,7 @@ impl TradeDialog {
                     state,
                     offer.proposer,
                     &note,
-                    TradeClick::Continue,
+                    &TradeClick::Continue.id(),
                 ))
             }
         }
@@ -313,7 +315,7 @@ fn offer_view(
     let height = ROW_TOP + ROW_HEIGHT * 5.0 + 110.0;
     let mut screen = Screen::centered(ui, viewport, OFFER_WIDTH, height);
     screen.panel([0.0, 0.0, OFFER_WIDTH, height], PANEL, 18.0);
-    title(
+    dialog_title(
         &mut screen,
         state,
         proposer,
@@ -340,7 +342,7 @@ fn offer_view(
                 resource,
             );
         }
-        count(&mut screen, UiPoint::new(500.0, y), hand.get(resource));
+        screen.count(UiPoint::new(500.0, y), hand.get(resource));
     }
     let status = draft.check(state);
     let footer = ROW_TOP + ROW_HEIGHT * 5.0;
@@ -377,7 +379,7 @@ fn response_view(
     let height = ROW_TOP + ROW_HEIGHT * 5.0 + 110.0;
     let mut screen = Screen::centered(ui, viewport, OFFER_WIDTH, height);
     screen.panel([0.0, 0.0, OFFER_WIDTH, height], PANEL, 18.0);
-    title(
+    dialog_title(
         &mut screen,
         state,
         offer.proposer,
@@ -399,17 +401,9 @@ fn response_view(
             16.0,
             INK,
         );
-        count(
-            &mut screen,
-            UiPoint::new(200.0, y),
-            offer.give.get(resource),
-        );
-        count(
-            &mut screen,
-            UiPoint::new(360.0, y),
-            offer.want.get(resource),
-        );
-        count(&mut screen, UiPoint::new(500.0, y), hand.get(resource));
+        screen.count(UiPoint::new(200.0, y), offer.give.get(resource));
+        screen.count(UiPoint::new(360.0, y), offer.want.get(resource));
+        screen.count(UiPoint::new(500.0, y), hand.get(resource));
     }
     let footer = ROW_TOP + ROW_HEIGHT * 5.0;
     let accept = state.check_accept();
@@ -432,39 +426,6 @@ fn response_view(
         accept.is_ok(),
     );
     screen.root
-}
-
-/// A screen that hides every hand until `player` takes the screen.
-fn handover(
-    ui: &mut UiArena,
-    viewport: UiRect,
-    state: &GameState,
-    player: PlayerId,
-    note: &str,
-    click: TradeClick,
-) -> UiNodeHandle {
-    let mut screen = Screen::centered(ui, viewport, 460.0, 196.0);
-    screen.panel([0.0, 0.0, 460.0, 196.0], PANEL, 18.0);
-    title(
-        &mut screen,
-        state,
-        player,
-        &format!("Pass the screen to {}", player_label(player)),
-    );
-    screen.text([25.0, 76.0, 410.0, 26.0], note, 16.0, MUTED);
-    screen.button(
-        [25.0, 128.0, 410.0, 42.0],
-        &format!("I am {}", player_label(player)),
-        Some(&click.id()),
-        true,
-    );
-    screen.root
-}
-
-fn title(screen: &mut Screen<'_>, state: &GameState, player: PlayerId, text: &str) {
-    let colour = state.player(player).colour;
-    screen.panel([25.0, 32.0, 18.0, 18.0], colour_swatch(colour), 4.0);
-    screen.text([55.0, 22.0, 520.0, 38.0], text, 24.0, INK);
 }
 
 fn recipient_buttons(screen: &mut Screen<'_>, state: &GameState, draft: &OfferDraft) {
@@ -507,12 +468,8 @@ fn stepper(
         .can_add(state, side, resource)
         .then(|| click(Step::More).id());
     screen.button([at.x, at.y, 34.0, 34.0], "-", fewer.as_deref(), false);
-    count(screen, UiPoint::new(at.x + 40.0, at.y), held);
+    screen.count(UiPoint::new(at.x + 40.0, at.y), held);
     screen.button([at.x + 82.0, at.y, 34.0, 34.0], "+", more.as_deref(), false);
-}
-
-fn count(screen: &mut Screen<'_>, at: UiPoint, value: u32) {
-    screen.text([at.x, at.y + 7.0, 40.0, 24.0], value.to_string(), 17.0, INK);
 }
 
 fn rejection_message(rejection: Rejection, proposer: PlayerId) -> String {
@@ -528,10 +485,6 @@ fn rejection_message(rejection: Rejection, proposer: PlayerId) -> String {
         }
         _ => "Trading is not allowed now.".to_owned(),
     }
-}
-
-fn player_label(player: PlayerId) -> String {
-    format!("Player {}", player.index() + 1)
 }
 
 fn resource_name(resource: Resource) -> &'static str {
