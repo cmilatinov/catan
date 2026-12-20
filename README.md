@@ -22,13 +22,14 @@ toolchain or dependencies, copy them over in the same change.
 ### Building against a local calyx-rust checkout
 
 To try engine changes before they reach `main`, override the git source with a
-path for one command:
+path for one command. Override `calyx_engine` and `calyx_editor` together, so
+the editor builds against the same engine:
 
 ```
-cargo build --config 'patch."https://github.com/cmilatinov/calyx-rust".calyx_engine.path="../calyx-rust/crates/calyx_engine"'
+cargo build --config 'patch."https://github.com/cmilatinov/calyx-rust".calyx_engine.path="../calyx-rust/crates/calyx_engine"' --config 'patch."https://github.com/cmilatinov/calyx-rust".calyx_editor.path="../calyx-rust/crates/calyx_editor"'
 ```
 
-The path is relative to the current directory. The engine's other crates
+The paths are relative to the current directory. The engine's other crates
 (`calyx_engine_derive`, `calyx_shader` and so on) follow from the local
 checkout's path dependencies. Cargo rewrites `Cargo.lock` to point at the
 checkout while the override is active, so don't commit the override or that
@@ -36,13 +37,12 @@ lockfile; restore the lockfile with `git checkout Cargo.lock`.
 
 ### Editor and project assembly
 
-The editor must build the same engine source as this crate, or the project
-assembly links a different engine build than the editor (see calyx-rust
-`docs/design/project/project-assembly.md`). Today the editor is built from a
-calyx-rust checkout, so that checkout has to be at the commit `Cargo.lock`
-pins, or catan has to build with the `[patch]` override above pointing at it.
-cmilatinov/calyx-rust#711, in progress, builds the editor from this workspace
-so both use whatever engine source this crate uses.
+The editor is the `catan-editor` package in `editor/`, a member of this
+workspace. It takes `calyx_editor` from the same git source as `calyx_engine`,
+so the editor and the project assembly are built in one workspace and link
+one engine build (see calyx-rust `docs/design/project/project-assembly.md`,
+"A project outside the workspace"). A `cargo update -p calyx_engine` moves
+both, since they come from one git source.
 
 ## Build
 
@@ -52,13 +52,32 @@ cargo build
 
 ## Run
 
-In the editor (from `calyx-rust`):
+### Editor
+
+The editor finds the engine's assets in its working directory, so start it
+from a calyx-rust source tree at the commit `Cargo.lock` pins. With
+`calyx_ctl` from that tree:
 
 ```
-calyx_ctl launch --release --project ../catan
+calyx_ctl launch --project ../catan
 ```
 
-Standalone player:
+`launch` builds `catan-editor` in this workspace, then starts it with the
+calyx-rust tree as its working directory. Without `calyx_ctl`, run the editor
+with Cargo from that tree:
+
+```
+cargo run --manifest-path ../catan/Cargo.toml -p catan-editor -- ../catan
+```
+
+Cargo reads `rust-toolchain.toml` and `.cargo/config.toml` from the current
+directory, which match this repository's at the pinned commit. `cargo run -p
+catan-editor` from this directory builds the editor, but it stops with
+`scene renderer asset shaders/mesh/pbr failed to load`, since this directory
+has no engine `assets`. The source Cargo fetched for the git dependency is a
+calyx-rust tree too; the player section below shows how to find it.
+
+### Standalone player
 
 ```
 cargo build --release --bin catan-game

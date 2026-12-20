@@ -4,9 +4,10 @@ Catan is a board game built as a [Calyx](https://github.com/cmilatinov/calyx-rus
 project. The engine is a git dependency on the `main` branch of
 `https://github.com/cmilatinov/calyx-rust`, pinned to a commit by `Cargo.lock`; move
 it with `cargo update -p calyx_engine`. To build against a local calyx-rust checkout,
-use the `[patch]` override in `README.md` for the command at hand and never commit it
-or the lockfile it rewrites. Engine and editor guidance lives in that repository's
-`AGENTS.md` and `docs/`, in particular:
+use the `[patch]` override in `README.md` for the command at hand, for both
+`calyx_engine` and `calyx_editor`, and never commit it or the lockfile it rewrites.
+Engine and editor guidance lives in that repository's `AGENTS.md` and `docs/`, in
+particular:
 
 - `docs/design/project/project-assembly.md` - why this crate must build against the
   same engine checkout, toolchain and lockfile versions as the editor.
@@ -16,10 +17,19 @@ or the lockfile it rewrites. Engine and editor guidance lives in that repository
 
 `rust-toolchain.toml`, `.cargo/config.toml` and `Cargo.lock` are copied from
 `calyx-rust`. When the engine moves its toolchain or dependencies, move them here too,
-or the project assembly links a different engine build than the editor. The editor
-must build the same engine source as this crate: today that means a calyx-rust
-checkout at the pinned commit, until cmilatinov/calyx-rust#711 builds the editor from
-this workspace.
+or the project assembly links a different engine build than the editor.
+
+The editor is the `catan-editor` workspace member in `editor/`, built from this
+workspace with `calyx_editor` from the same git source as `calyx_engine`. It needs the
+engine's assets in its working directory, so start it from a calyx-rust tree at the
+pinned commit (Cargo's git checkout of it will do):
+
+- `calyx_ctl launch --project <catan>`, with `calyx_ctl` from that tree, builds and
+  starts it with remote control on; drive it as `docs/process/agent-loop.md` says.
+- `cargo run --manifest-path <catan>/Cargo.toml -p catan-editor -- <catan>` runs it
+  with Cargo.
+
+`cargo run -p catan-editor` from this directory fails to load the engine's shaders.
 
 Checks are declared in `agentic.toml`; run them with `agentic local validate`.
 
