@@ -9,7 +9,7 @@
 //!
 //! Setup placement lives here; rolling, production, building, ending a turn and victory
 //! live in the `turn` submodule, bank and port trades in the `trade` submodule, and Longest
-//! Road in the `longest_road` submodule.
+//! Road in `longest_road`, and trades between players in `player_trade`.
 //!
 //! The state holds the seeded generator the board was drawn from, so a seed and an action
 //! list replay a whole game.
@@ -265,6 +265,8 @@ pub enum Phase {
     Robber,
     /// The active player has rolled and may build, then ends the turn.
     Main,
+    /// The active player's offer is waiting for a response from its recipient.
+    TradeResponse { offer: TradeOffer },
     /// `winner` reached 10 victory points; every further action is rejected.
     GameOver { winner: PlayerId },
 }
@@ -274,7 +276,11 @@ impl Phase {
     pub fn setup_step(self) -> Option<SetupStep> {
         match self {
             Phase::SetupForward(step) | Phase::SetupReverse(step) => Some(step),
-            Phase::Roll | Phase::Robber | Phase::Main | Phase::GameOver { .. } => None,
+            Phase::Roll
+            | Phase::Robber
+            | Phase::Main
+            | Phase::TradeResponse { .. }
+            | Phase::GameOver { .. } => None,
         }
     }
 }
@@ -303,17 +309,27 @@ pub struct Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionKind {
     /// Place a settlement during setup.
-    PlaceSettlement { corner: CornerId },
+    PlaceSettlement {
+        corner: CornerId,
+    },
     /// Place a road during setup.
-    PlaceRoad { edge: EdgeId },
+    PlaceRoad {
+        edge: EdgeId,
+    },
     /// Roll the dice at the start of a turn.
     Roll,
     /// Pay for a road and build it on `edge`.
-    BuildRoad { edge: EdgeId },
+    BuildRoad {
+        edge: EdgeId,
+    },
     /// Pay for a settlement and build it on `corner`.
-    BuildSettlement { corner: CornerId },
+    BuildSettlement {
+        corner: CornerId,
+    },
     /// Pay for a city and upgrade the player's settlement on `corner` to it.
-    BuildCity { corner: CornerId },
+    BuildCity {
+        corner: CornerId,
+    },
     /// End the turn; the next player rolls.
     EndTurn,
     /// Give the bank `count` of `give` for one `receive`. `count` must be the player's
@@ -323,6 +339,14 @@ pub enum ActionKind {
         count: u32,
         receive: Resource,
     },
+    /// The active player gives `give` and asks `recipient` for `want`.
+    OfferTrade {
+        recipient: PlayerId,
+        give: ResourceCounts,
+        want: ResourceCounts,
+    },
+    AcceptTrade,
+    DeclineTrade,
 }
 
 impl Action {
@@ -390,6 +414,36 @@ impl Action {
             },
         }
     }
+
+    pub fn offer_trade(
+        player: PlayerId,
+        recipient: PlayerId,
+        give: ResourceCounts,
+        want: ResourceCounts,
+    ) -> Self {
+        Self {
+            player,
+            kind: ActionKind::OfferTrade {
+                recipient,
+                give,
+                want,
+            },
+        }
+    }
+
+    pub fn accept_trade(player: PlayerId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::AcceptTrade,
+        }
+    }
+
+    pub fn decline_trade(player: PlayerId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::DeclineTrade,
+        }
+    }
 }
 
 /// Something that happened as the result of an action, for the UI to show.
@@ -447,6 +501,15 @@ pub enum Event {
         count: u32,
         received: Resource,
     },
+    TradeOffered {
+        offer: TradeOffer,
+    },
+    TradeAccepted {
+        offer: TradeOffer,
+    },
+    TradeDeclined {
+        offer: TradeOffer,
+    },
 }
 
 /// Why an action was refused. The state is unchanged.
@@ -455,9 +518,13 @@ pub enum Rejection {
     /// The action names a player who is not in the game.
     UnknownPlayer,
     /// It is `active`'s turn, not the acting player's.
-    NotYourTurn { active: PlayerId },
+    NotYourTurn {
+        active: PlayerId,
+    },
     /// The action is not allowed in the current phase.
-    WrongPhase { phase: Phase },
+    WrongPhase {
+        phase: Phase,
+    },
     /// The corner is not on the board.
     UnknownCorner,
     /// The edge is not on the board.
@@ -465,11 +532,15 @@ pub enum Rejection {
     /// A building already stands on the corner.
     CornerOccupied,
     /// The distance rule: a building stands on a neighbouring corner.
-    TooCloseToBuilding { neighbour: CornerId },
+    TooCloseToBuilding {
+        neighbour: CornerId,
+    },
     /// A road already lies on the edge.
     EdgeOccupied,
     /// A setup road must touch the settlement placed just before it.
-    RoadNotAttached { settlement: CornerId },
+    RoadNotAttached {
+        settlement: CornerId,
+    },
     /// The player has no settlements left.
     NoSettlementsLeft,
     /// The player has no roads left.
@@ -477,7 +548,9 @@ pub enum Rejection {
     /// The player has no cities left.
     NoCitiesLeft,
     /// The player's hand does not cover `cost`.
-    CannotAfford { cost: ResourceCounts },
+    CannotAfford {
+        cost: ResourceCounts,
+    },
     /// A built road must touch the player's road or building, and may not pass through
     /// another player's building to reach the player's road.
     RoadNotConnected,
@@ -486,13 +559,32 @@ pub enum Rejection {
     /// A city must replace one of the player's own settlements.
     NotYourSettlement,
     /// The game is over; `winner` won.
-    GameOver { winner: PlayerId },
+    GameOver {
+        winner: PlayerId,
+    },
     /// A trade must give and receive different resources.
     SameResourceTrade,
     /// The bank takes exactly `ratio` cards of the resource given from this player.
-    WrongTradeRatio { ratio: u32 },
+    WrongTradeRatio {
+        ratio: u32,
+    },
     /// The bank has no `resource` left to give.
-    BankOut { resource: Resource },
+    BankOut {
+        resource: Resource,
+    },
+    /// One of the named trading players does not exist.
+    UnknownTradePartner {
+        player: PlayerId,
+    },
+    TradeWithSelf,
+    EmptyTradeSide,
+    OnlyTradeRecipientMayRespond {
+        recipient: PlayerId,
+    },
+    TradeCannotAfford {
+        player: PlayerId,
+        cost: ResourceCounts,
+    },
 }
 
 impl fmt::Display for Rejection {
@@ -539,6 +631,17 @@ impl fmt::Display for Rejection {
                 write!(f, "the bank takes {ratio} cards of that resource for one")
             }
             Rejection::BankOut { resource } => write!(f, "the bank has no {resource:?} left"),
+            Rejection::UnknownTradePartner { player } => {
+                write!(f, "no trading player {}", player.0)
+            }
+            Rejection::TradeWithSelf => write!(f, "a player must trade with another player"),
+            Rejection::EmptyTradeSide => write!(f, "each side must offer at least one card"),
+            Rejection::OnlyTradeRecipientMayRespond { recipient } => {
+                write!(f, "only player {} may respond to the trade", recipient.0)
+            }
+            Rejection::TradeCannotAfford { player, cost } => {
+                write!(f, "player {}'s hand does not cover {cost:?}", player.0)
+            }
         }
     }
 }
@@ -719,17 +822,24 @@ impl GameState {
 
     /// Applies `action`. On success the state changes and the events say how; on rejection
     /// the state is unchanged, because every rule is checked before anything changes.
-    /// Victory is checked after every accepted action.
+    /// Victory is checked for the player whose turn the action was taken on.
     pub fn apply(&mut self, action: &Action) -> Result<Vec<Event>, Rejection> {
         self.check(action)?;
+        let active = self.active;
         let mut events = self.perform(action);
-        events.extend(self.end_game_if_won(action.player));
+        events.extend(self.end_game_if_won(active));
         Ok(events)
     }
 
     /// Checks `action` against every rule without changing anything.
     fn check(&self, action: &Action) -> Result<(), Rejection> {
         self.check_game_not_over()?;
+        if action.player.index() >= self.players.len() {
+            return Err(Rejection::UnknownPlayer);
+        }
+        if let Phase::TradeResponse { offer } = self.phase {
+            return self.check_trade_response(action, offer);
+        }
         self.check_turn(action.player)?;
         let player = action.player;
         match action.kind {
@@ -745,6 +855,22 @@ impl GameState {
                 count,
                 receive,
             } => self.check_bank_trade(player, give, count, receive),
+            ActionKind::OfferTrade {
+                recipient,
+                give,
+                want,
+            } => {
+                self.check_phase(Phase::Main)?;
+                self.check_trade_offer(TradeOffer {
+                    proposer: player,
+                    recipient,
+                    give,
+                    want,
+                })
+            }
+            ActionKind::AcceptTrade | ActionKind::DeclineTrade => {
+                Err(Rejection::WrongPhase { phase: self.phase })
+            }
         }
     }
 
@@ -764,6 +890,18 @@ impl GameState {
                 count,
                 receive,
             } => self.bank_trade(player, give, count, receive),
+            ActionKind::OfferTrade {
+                recipient,
+                give,
+                want,
+            } => self.offer_trade(TradeOffer {
+                proposer: player,
+                recipient,
+                give,
+                want,
+            }),
+            ActionKind::AcceptTrade => self.resolve_trade(true),
+            ActionKind::DeclineTrade => self.resolve_trade(false),
         }
     }
 
@@ -801,9 +939,6 @@ impl GameState {
     }
 
     fn check_turn(&self, player: PlayerId) -> Result<(), Rejection> {
-        if player.index() >= self.players.len() {
-            return Err(Rejection::UnknownPlayer);
-        }
         if player != self.active {
             return Err(Rejection::NotYourTurn {
                 active: self.active,
@@ -996,10 +1131,12 @@ fn check_colours(colours: &[PlayerColour]) -> Result<(), NewGameError> {
 }
 
 mod longest_road;
+mod player_trade;
 mod trade;
 mod turn;
 
 pub use longest_road::{LONGEST_ROAD_MIN_LENGTH, LONGEST_ROAD_POINTS};
+pub use player_trade::TradeOffer;
 pub use trade::{TradeRatios, BANK_RATIO};
 
 #[cfg(test)]

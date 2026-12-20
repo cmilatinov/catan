@@ -1223,4 +1223,5 @@ fn count_buildings(state: &GameState, player: PlayerId, kind: BuildingKind) -> u
     u32::try_from(count).unwrap()
 }
 
+mod player_trade;
 mod trade;
