@@ -1,4 +1,4 @@
-//! The active player's turn panel: the dice, their hand, and the roll, build and
+//! The active player's turn panel: the dice, their hand, and the roll, build, trade and
 //! end-turn buttons.
 
 use calyx_engine::input::Input;
@@ -6,6 +6,7 @@ use calyx_engine::ui::{UiArena, UiColor, UiNodeHandle, UiRect};
 
 use crate::rules::{Dice, GameState, Phase, Resource, ResourceCounts, RobberStep, SetupStep};
 
+use super::super::bank_trade::BANK_OPEN;
 use super::super::pieces::Placement;
 use super::super::player_trade::TRADE_OPEN;
 use super::{colour_name, colour_swatch, Screen, CONTROL, DARK, INK, MUTED, PANEL};
@@ -25,7 +26,6 @@ const DIE_SIZE: f32 = 52.0;
 const DICE_X: f32 = 448.0;
 const BUTTONS_X: f32 = 584.0;
 const BUILD_WIDTH: f32 = 104.0;
-const TURN_WIDTH: f32 = 159.0;
 const BUTTON_GAP: f32 = 6.0;
 const TOP_ROW_Y: f32 = 52.0;
 const BOTTOM_ROW_Y: f32 = 116.0;
@@ -280,23 +280,21 @@ fn controls(screen: &mut Screen<'_>, state: &GameState, build: Option<Placement>
         x += BUILD_WIDTH + BUTTON_GAP;
     }
     let main = state.phase() == Phase::Main;
-    screen.button(
-        [BUTTONS_X, BOTTOM_ROW_Y, TURN_WIDTH, 40.0],
-        "Trade",
-        main.then_some(TRADE_OPEN),
-        false,
-    );
-    screen.button(
-        [
-            BUTTONS_X + TURN_WIDTH + BUTTON_GAP,
-            BOTTOM_ROW_Y,
-            TURN_WIDTH,
-            40.0,
-        ],
-        "End turn",
-        main.then_some(END_TURN),
-        false,
-    );
+    let turn_buttons = [
+        ("Trade", TRADE_OPEN),
+        ("Bank trade", BANK_OPEN),
+        ("End turn", END_TURN),
+    ];
+    let mut x = BUTTONS_X;
+    for (label, id) in turn_buttons {
+        screen.button(
+            [x, BOTTOM_ROW_Y, BUILD_WIDTH, 40.0],
+            label,
+            main.then_some(id),
+            false,
+        );
+        x += BUILD_WIDTH + BUTTON_GAP;
+    }
 }
 
 /// The build button at column `x`: enabled while the player can build `placement`, and

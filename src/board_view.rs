@@ -21,12 +21,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Terrain};
 
+mod bank_trade;
 mod pieces;
 mod player_trade;
 mod robber;
 mod screens;
 #[cfg(test)]
 mod test_games;
+use bank_trade::BankDialog;
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
 use robber::RobberFlow;
@@ -68,6 +70,7 @@ struct BoardSession {
     state: GameState,
     pieces: BoardPieces,
     trade: TradeDialog,
+    bank: BankDialog,
     robber: RobberFlow,
     root: GameObject,
     /// The piece the active player picked to build, while they place it.
@@ -79,6 +82,7 @@ impl BoardSession {
     /// is open, only its dialog takes input.
     fn update(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input) {
         self.trade.update(&mut self.state, input);
+        self.bank.update(&mut self.state, input);
         let robbing = self.robber.update(view, &mut self.state, board, input);
         if robbing || self.trading() {
             if self.build.take().is_some() {
@@ -98,6 +102,7 @@ impl BoardSession {
     /// Whether a trade dialog is open or an offer waits for its answer.
     fn trading(&self) -> bool {
         self.trade != TradeDialog::Closed
+            || self.bank != BankDialog::Closed
             || matches!(self.state.phase(), Phase::TradeResponse { .. })
     }
 
@@ -170,6 +175,7 @@ impl ComponentHud for BoardController {
                     &session.state,
                     session.build,
                     &session.trade,
+                    &session.bank,
                     session.robber.dialog(),
                 ),
             },
@@ -212,6 +218,7 @@ impl BoardController {
             state,
             pieces,
             trade: TradeDialog::default(),
+            bank: BankDialog::default(),
             robber,
             root,
             build: None,
