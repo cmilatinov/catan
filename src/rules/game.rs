@@ -1077,8 +1077,9 @@ impl GameState {
         Ok(events)
     }
 
-    /// Checks `action` against every rule without changing anything.
-    fn check(&self, action: &Action) -> Result<(), Rejection> {
+    /// Checks `action` against every rule without changing anything: [`GameState::apply`]
+    /// accepts it exactly when this returns `Ok`.
+    pub fn check(&self, action: &Action) -> Result<(), Rejection> {
         self.check_game_not_over()?;
         if action.player.index() >= self.players.len() {
             return Err(Rejection::UnknownPlayer);

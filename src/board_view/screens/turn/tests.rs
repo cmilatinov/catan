@@ -26,12 +26,15 @@ fn status_names_the_next_step() {
 }
 
 #[test]
-fn a_seven_hands_over_to_the_pending_robber_phase() {
-    let robbed = play_until(after_setup(7), |state| {
-        matches!(state.phase(), Phase::Robber(_))
+fn the_robber_move_asks_for_a_tile() {
+    let moving = play_until(after_setup(7), |state| {
+        state.phase() == Phase::Robber(RobberStep::Move)
     })
     .expect("a 7 within 500 turns");
-    assert!(status(&robbed, None).contains("robber phase pending"));
+    assert_eq!(
+        status(&moving, None),
+        "Move the robber to a highlighted tile"
+    );
 }
 
 #[test]
