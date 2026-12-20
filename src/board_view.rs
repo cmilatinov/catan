@@ -15,14 +15,16 @@ use calyx_engine::reflect::{Reflect, ReflectDefault};
 use calyx_engine::registries::Registries;
 use calyx_engine::resource::Resources;
 use calyx_engine::scene::{GameObject, Scene};
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
+use calyx_engine::ui::{PointerEvents, UiArena, UiNodeHandle, UiRect};
 use calyx_engine::utils::{ReflectTypeUuidDynamic, TypeUuid};
 use serde::{Deserialize, Serialize};
 
 use crate::rules::{GameState, Phase, PlanePoint, PortKind, Resource, Terrain};
 
+mod player_trade;
 mod screens;
 mod setup;
+use player_trade::TradeDialog;
 use screens::{Lobby, NEW_GAME};
 use setup::{pick_pointer, SetupPieces, PLACE_ACTION};
 
@@ -61,6 +63,7 @@ impl Component for BoardController {}
 struct BoardSession {
     state: GameState,
     setup: SetupPieces,
+    trade: TradeDialog,
     root: GameObject,
 }
 
@@ -83,7 +86,17 @@ impl ComponentHud for BoardController {
             None => screens::start(ui, viewport, &controller.lobby),
             Some(session) => match session.state.phase() {
                 Phase::GameOver { winner } => screens::win(ui, viewport, &session.state, winner),
-                _ => screens::scoreboard(ui, viewport, &session.state),
+                _ => {
+                    let scoreboard = screens::scoreboard(ui, viewport, &session.state);
+                    match session.trade.hud(ui, viewport, &session.state) {
+                        Some(dialog) => ui
+                            .stack()
+                            .pointer_events(ui, PointerEvents::None)
+                            .child(ui, scoreboard)
+                            .child(ui, dialog),
+                        None => scoreboard,
+                    }
+                }
             },
         })
     }
@@ -117,7 +130,12 @@ impl BoardController {
                 return Err(error);
             }
         };
-        Ok(BoardSession { state, setup, root })
+        Ok(BoardSession {
+            state,
+            setup,
+            trade: TradeDialog::default(),
+            root,
+        })
     }
 }
 
@@ -168,6 +186,14 @@ impl ComponentUpdate for BoardController {
                     ctx.scene.delete(session.root);
                 }
             }
+            return;
+        }
+        if matches!(play_phase, Some(Phase::Main | Phase::TradeResponse { .. })) {
+            this.write(ctx.scene, |controller| {
+                if let Some(session) = controller.session.as_mut() {
+                    session.trade.update(&mut session.state, input);
+                }
+            });
             return;
         }
         if play_phase.and_then(Phase::setup_step).is_none()

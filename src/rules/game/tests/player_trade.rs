@@ -253,3 +253,37 @@ fn an_open_offer_its_actions_and_its_event_round_trip_through_serde() {
         vec![Event::TradeAccepted { offer }]
     );
 }
+
+#[test]
+fn the_trade_queries_match_what_apply_accepts() {
+    let mut state = funded_trade();
+    let empty = ResourceCounts::default();
+    assert_eq!(state.check_offer(RECIPIENT, GIVE, WANT), Ok(()));
+    assert_eq!(
+        state.check_offer(RECIPIENT, GIVE, empty),
+        Err(Rejection::EmptyTradeSide)
+    );
+    assert_eq!(
+        state.check_offer(BYSTANDER, GIVE, WANT),
+        Err(Rejection::TradeCannotAfford {
+            player: BYSTANDER,
+            cost: WANT,
+        })
+    );
+    assert_eq!(
+        state.check_accept(),
+        Err(Rejection::WrongPhase { phase: Phase::Main })
+    );
+    open_trade(&mut state);
+    assert_eq!(state.check_accept(), Ok(()));
+    state.players[RECIPIENT.index()]
+        .hand
+        .remove(Resource::Brick, 1);
+    assert_eq!(
+        state.check_accept(),
+        Err(Rejection::TradeCannotAfford {
+            player: RECIPIENT,
+            cost: WANT,
+        })
+    );
+}
