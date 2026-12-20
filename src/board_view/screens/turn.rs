@@ -1,11 +1,14 @@
-//! The active player's turn panel: the dice, their hand, and the roll, build and
-//! end-turn buttons.
+//! The active player's turn panel: the dice, their hand, and the roll, build, development
+//! card and end-turn buttons.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiColor, UiNodeHandle, UiRect};
 
-use crate::rules::{Dice, GameState, Phase, Resource, ResourceCounts, RobberStep, SetupStep};
+use crate::rules::{
+    Action, Dice, GameState, Phase, Resource, ResourceCounts, RobberStep, SetupStep,
+};
 
+use super::super::development::DEVELOPMENT_OPEN;
 use super::super::pieces::Placement;
 use super::super::player_trade::TRADE_OPEN;
 use super::{colour_name, colour_swatch, Screen, CONTROL, DARK, INK, MUTED, PANEL};
@@ -15,8 +18,9 @@ const BUILD_ROAD: &str = "catan-build-road";
 const BUILD_SETTLEMENT: &str = "catan-build-settlement";
 const BUILD_CITY: &str = "catan-build-city";
 const END_TURN: &str = "catan-end-turn";
+const BUY_DEVELOPMENT: &str = "catan-buy-development";
 
-const WIDTH: f32 = 924.0;
+const WIDTH: f32 = 1050.0;
 const HEIGHT: f32 = 172.0;
 const MARGIN: f32 = 14.0;
 const CARD_WIDTH: f32 = 76.0;
@@ -26,6 +30,9 @@ const DICE_X: f32 = 448.0;
 const BUTTONS_X: f32 = 584.0;
 const BUILD_WIDTH: f32 = 104.0;
 const TURN_WIDTH: f32 = 159.0;
+/// The development card column, right of the build buttons.
+const DEVELOPMENT_X: f32 = BUTTONS_X + 3.0 * BUILD_WIDTH + 3.0 * BUTTON_GAP;
+const DEVELOPMENT_WIDTH: f32 = 120.0;
 const BUTTON_GAP: f32 = 6.0;
 const TOP_ROW_Y: f32 = 52.0;
 const BOTTOM_ROW_Y: f32 = 116.0;
@@ -35,6 +42,7 @@ const BOTTOM_ROW_Y: f32 = 116.0;
 pub(in super::super) enum TurnCommand {
     Roll,
     Build(Placement),
+    BuyDevelopmentCard,
     EndTurn,
 }
 
@@ -46,6 +54,9 @@ impl TurnCommand {
         }
         if input.hud_clicked(END_TURN) {
             return Some(Self::EndTurn);
+        }
+        if input.hud_clicked(BUY_DEVELOPMENT) {
+            return Some(Self::BuyDevelopmentCard);
         }
         Placement::BUILDS
             .into_iter()
@@ -144,14 +155,15 @@ fn status(state: &GameState, build: Option<Placement>) -> String {
             }
         }
         Phase::Robber(step) => {
+            // A knight starts at the move, so only a discard says a 7 was rolled.
             let waiting = match step {
                 RobberStep::Discard { player } => {
-                    format!("Player {} discards", player.index() + 1)
+                    format!("Rolled 7 · Player {} discards", player.index() + 1)
                 }
-                RobberStep::Move => "the robber moves".into(),
-                RobberStep::Steal { .. } => "the robber steals".into(),
+                RobberStep::Move => "The robber moves".into(),
+                RobberStep::Steal { .. } => "The robber steals".into(),
             };
-            format!("Rolled 7 · {waiting} · robber phase pending")
+            format!("{waiting} · robber phase pending")
         }
         Phase::TradeResponse { .. } => "Trade offer pending".into(),
         Phase::RoadBuilding { roads_left: 1 } => "Place a free road".into(),
@@ -292,6 +304,27 @@ fn controls(screen: &mut Screen<'_>, state: &GameState, build: Option<Placement>
         ],
         "End turn",
         main.then_some(END_TURN),
+        false,
+    );
+    development_buttons(screen, state);
+}
+
+/// Buy, enabled only when the rules accept a purchase, and the Cards button opening the
+/// active player's own cards before or after rolling.
+fn development_buttons(screen: &mut Screen<'_>, state: &GameState) {
+    let player = state.active_player();
+    let buy = state.check(&Action::buy_development_card(player)).is_ok();
+    screen.button(
+        [DEVELOPMENT_X, TOP_ROW_Y, DEVELOPMENT_WIDTH, DIE_SIZE],
+        "Buy card",
+        buy.then_some(BUY_DEVELOPMENT),
+        false,
+    );
+    let cards = matches!(state.phase(), Phase::Roll | Phase::Main);
+    screen.button(
+        [DEVELOPMENT_X, BOTTOM_ROW_Y, DEVELOPMENT_WIDTH, 40.0],
+        &format!("Cards ({})", state.development_cards(player).len()),
+        cards.then_some(DEVELOPMENT_OPEN),
         false,
     );
 }

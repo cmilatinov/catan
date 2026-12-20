@@ -1077,8 +1077,9 @@ impl GameState {
         Ok(events)
     }
 
-    /// Checks `action` against every rule without changing anything.
-    fn check(&self, action: &Action) -> Result<(), Rejection> {
+    /// Checks `action` against every rule without changing anything: [`GameState::apply`]
+    /// accepts it exactly when this returns `Ok`.
+    pub fn check(&self, action: &Action) -> Result<(), Rejection> {
         self.check_game_not_over()?;
         if action.player.index() >= self.players.len() {
             return Err(Rejection::UnknownPlayer);
@@ -1420,5 +1421,7 @@ pub use player_trade::TradeOffer;
 pub use progress::{ROAD_BUILDING_ROADS, YEAR_OF_PLENTY_CARDS};
 pub use trade::{TradeRatios, BANK_RATIO};
 
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;

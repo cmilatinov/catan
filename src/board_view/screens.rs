@@ -8,13 +8,21 @@ use calyx_engine::ui::{
     UiNodeHandle, UiRect,
 };
 
-use crate::rules::{GameState, Phase, PlayerColour, PlayerId, Seed};
+use crate::rules::{DevelopmentCard, GameState, Phase, PlayerColour, PlayerId, Seed};
 
+use super::development::DevelopmentDialog;
 use super::pieces::Placement;
 use super::player_trade::TradeDialog;
 
 mod turn;
 pub(super) use turn::TurnCommand;
+
+/// The dialogs that can cover the turn panel during play.
+#[derive(Clone, Copy)]
+pub(super) struct Dialogs<'a> {
+    pub(super) development: &'a DevelopmentDialog,
+    pub(super) trade: &'a TradeDialog,
+}
 
 pub(super) const NEW_GAME: &str = "catan-new-game";
 const THREE_PLAYERS: &str = "catan-three-players";
@@ -220,17 +228,22 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
     screen.root
 }
 
-/// The screen during play: the scoreboard, and either an open trade dialog or the active
-/// player's turn panel, so a trade never shows the proposer's hand to the recipient.
+/// The screen during play: the scoreboard, and either an open cards or trade dialog or
+/// the active player's turn panel, so a trade never shows the proposer's hand to the
+/// recipient.
 pub(super) fn play(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
     build: Option<Placement>,
-    trade: &TradeDialog,
+    dialogs: Dialogs<'_>,
 ) -> UiNodeHandle {
     let scores = scoreboard(ui, viewport, state);
-    let front = match trade.hud(ui, viewport, state) {
+    let dialog = match dialogs.development.hud(ui, viewport, state) {
+        Some(cards) => Some(cards),
+        None => dialogs.trade.hud(ui, viewport, state),
+    };
+    let front = match dialog {
         Some(dialog) => Some(dialog),
         None if matches!(state.phase(), Phase::TradeResponse { .. }) => None,
         None => Some(turn::panel(ui, viewport, state, build)),
@@ -258,13 +271,13 @@ fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
         .min(viewport.width() / 480.0)
         .min(viewport.height() / 340.0);
     let mut screen = Screen::new(ui, viewport, (14.0 * scale, 14.0 * scale), scale);
-    screen.panel([0.0, 0.0, 326.0, height], PANEL, 12.0);
+    screen.panel([0.0, 0.0, 396.0, height], PANEL, 12.0);
     screen.text([14.0, 11.0, 280.0, 26.0], "Scoreboard", 19.0, INK);
     for (seat, player) in state.players().iter().enumerate() {
         let player_id = PlayerId::from_index(seat);
         let y = 42.0 + 37.0 * seat as f32;
         if player_id == state.active_player() {
-            screen.panel([9.0, y, 307.0, 32.0], CONTROL, 6.0);
+            screen.panel([9.0, y, 377.0, 32.0], CONTROL, 6.0);
             screen.panel([9.0, y + 3.0, 3.0, 26.0], GOLD, 2.0);
         }
         screen.panel(
@@ -290,6 +303,13 @@ fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
             14.0,
             MUTED,
         );
+        // Only the count: the cards themselves stay hidden from the other players.
+        screen.text(
+            [319.0, y + 6.0, 65.0, 24.0],
+            format!("{} dev", state.development_cards(player_id).len()),
+            14.0,
+            MUTED,
+        );
     }
     screen.root
 }
@@ -301,8 +321,8 @@ pub(super) fn win(
     winner: PlayerId,
 ) -> UiNodeHandle {
     let colour = state.player(winner).colour;
-    let mut screen = Screen::centered(ui, viewport, 450.0, 191.0);
-    screen.panel([0.0, 0.0, 450.0, 191.0], PANEL, 18.0);
+    let mut screen = Screen::centered(ui, viewport, 450.0, 223.0);
+    screen.panel([0.0, 0.0, 450.0, 223.0], PANEL, 18.0);
     screen.panel([25.0, 34.0, 20.0, 20.0], colour_swatch(colour), 4.0);
     screen.text(
         [57.0, 23.0, 370.0, 42.0],
@@ -320,8 +340,28 @@ pub(super) fn win(
         18.0,
         MUTED,
     );
-    screen.button([25.0, 126.0, 400.0, 42.0], "New game", Some(NEW_GAME), true);
+    screen.text(
+        [26.0, 105.0, 400.0, 26.0],
+        victory_point_cards_note(state, winner),
+        16.0,
+        GOLD,
+    );
+    screen.button([25.0, 158.0, 400.0, 42.0], "New game", Some(NEW_GAME), true);
     screen.root
+}
+
+/// Reveals the winner's victory point cards, which stay hidden until the game ends.
+fn victory_point_cards_note(state: &GameState, winner: PlayerId) -> String {
+    let cards = state
+        .development_cards(winner)
+        .iter()
+        .filter(|held| held.card == DevelopmentCard::VictoryPoint)
+        .count();
+    match cards {
+        0 => "No victory point cards".to_owned(),
+        1 => "Including 1 victory point card".to_owned(),
+        _ => format!("Including {cards} victory point cards"),
+    }
 }
 
 fn colour_id(seat: usize, colour: PlayerColour) -> String {
@@ -479,6 +519,27 @@ impl<'a> Screen<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_win_screen_reveals_the_winners_victory_point_cards() {
+        let mut state = crate::board_view::test_games::after_setup(7);
+        let winner = PlayerId(0);
+        assert_eq!(
+            victory_point_cards_note(&state, winner),
+            "No victory point cards"
+        );
+        state.deal_development_card(winner, DevelopmentCard::VictoryPoint, 0);
+        state.deal_development_card(winner, DevelopmentCard::Knight, 0);
+        assert_eq!(
+            victory_point_cards_note(&state, winner),
+            "Including 1 victory point card"
+        );
+        state.deal_development_card(winner, DevelopmentCard::VictoryPoint, 0);
+        assert_eq!(
+            victory_point_cards_note(&state, winner),
+            "Including 2 victory point cards"
+        );
+    }
 
     #[test]
     fn selecting_a_taken_colour_does_not_change_the_seat() {
