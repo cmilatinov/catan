@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Terrain};
 
 mod bank_trade;
+mod development;
 mod pieces;
 mod player_trade;
 mod robber;
@@ -29,10 +30,11 @@ mod screens;
 #[cfg(test)]
 mod test_games;
 use bank_trade::BankDialog;
+use development::DevelopmentDialog;
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
 use robber::RobberFlow;
-use screens::{Lobby, TurnCommand, NEW_GAME};
+use screens::{Dialogs, Lobby, TurnCommand, NEW_GAME};
 
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
@@ -71,6 +73,7 @@ struct BoardSession {
     pieces: BoardPieces,
     trade: TradeDialog,
     bank: BankDialog,
+    development: DevelopmentDialog,
     robber: RobberFlow,
     root: GameObject,
     /// The piece the active player picked to build, while they place it.
@@ -78,9 +81,12 @@ struct BoardSession {
 }
 
 impl BoardSession {
-    /// Carries out a HUD command or a click on the board. While the robber is out or a trade
-    /// is open, only its dialog takes input.
+    /// Carries out a HUD command or a click on the board. While the cards dialog is open,
+    /// the robber is out or a trade is open, only that dialog takes input.
     fn update(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input) {
+        if self.update_development(view, input) {
+            return;
+        }
         self.trade.update(&mut self.state, input);
         self.bank.update(&mut self.state, input);
         let robbing = self.robber.update(view, &mut self.state, board, input);
@@ -99,6 +105,31 @@ impl BoardSession {
         }
     }
 
+    /// Passes input to the cards dialog and returns whether it took it: the dialog is open,
+    /// or a card it played changed the phase. The board highlights follow the new phase,
+    /// such as the free roads of road building.
+    fn update_development(&mut self, view: &mut BoardView<'_>, input: &Input) -> bool {
+        let phase = self.state.phase();
+        self.development.update(&mut self.state, input);
+        let changed = self.state.phase() != phase;
+        let building = self.development.is_open() && self.build.is_some();
+        if changed || building {
+            self.build = None;
+            self.refresh_hints(view);
+        }
+        changed || self.development.is_open()
+    }
+
+    fn play_screen(&self, ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
+        let dialogs = Dialogs {
+            development: &self.development,
+            trade: &self.trade,
+            bank: &self.bank,
+            robber: self.robber.dialog(),
+        };
+        screens::play(ui, viewport, &self.state, self.build, dialogs)
+    }
+
     /// Whether a trade dialog is open or an offer waits for its answer.
     fn trading(&self) -> bool {
         self.trade != TradeDialog::Closed
@@ -111,6 +142,9 @@ impl BoardSession {
         match command {
             TurnCommand::Roll => self.apply(&Action::roll(player)),
             TurnCommand::EndTurn => self.apply(&Action::end_turn(player)),
+            TurnCommand::BuyDevelopmentCard => {
+                self.apply(&Action::buy_development_card(player));
+            }
             TurnCommand::Build(placement) => self.toggle_build(placement),
         }
         self.refresh_hints(view);
@@ -169,15 +203,7 @@ impl ComponentHud for BoardController {
             None => screens::start(ui, viewport, &controller.lobby),
             Some(session) => match session.state.phase() {
                 Phase::GameOver { winner } => screens::win(ui, viewport, &session.state, winner),
-                _ => screens::play(
-                    ui,
-                    viewport,
-                    &session.state,
-                    session.build,
-                    &session.trade,
-                    &session.bank,
-                    session.robber.dialog(),
-                ),
+                _ => session.play_screen(ui, viewport),
             },
         })
     }
@@ -219,6 +245,7 @@ impl BoardController {
             pieces,
             trade: TradeDialog::default(),
             bank: BankDialog::default(),
+            development: DevelopmentDialog::default(),
             robber,
             root,
             build: None,

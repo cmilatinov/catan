@@ -1422,4 +1422,6 @@ pub use progress::{ROAD_BUILDING_ROADS, YEAR_OF_PLENTY_CARDS};
 pub use trade::{TradeRatios, BANK_RATIO};
 
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod tests;

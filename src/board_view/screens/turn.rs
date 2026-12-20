@@ -1,12 +1,15 @@
-//! The active player's turn panel: the dice, their hand, and the roll, build, trade and
-//! end-turn buttons.
+//! The active player's turn panel: the dice, their hand, and the roll, build, trade,
+//! development card and end-turn buttons.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiColor, UiNodeHandle, UiRect};
 
-use crate::rules::{Dice, GameState, Phase, Resource, ResourceCounts, RobberStep, SetupStep};
+use crate::rules::{
+    Action, Dice, GameState, Phase, Resource, ResourceCounts, RobberStep, SetupStep,
+};
 
 use super::super::bank_trade::BANK_OPEN;
+use super::super::development::DEVELOPMENT_OPEN;
 use super::super::pieces::Placement;
 use super::super::player_trade::TRADE_OPEN;
 use super::{colour_name, colour_swatch, Screen, CONTROL, DARK, INK, MUTED, PANEL};
@@ -16,8 +19,9 @@ const BUILD_ROAD: &str = "catan-build-road";
 const BUILD_SETTLEMENT: &str = "catan-build-settlement";
 const BUILD_CITY: &str = "catan-build-city";
 const END_TURN: &str = "catan-end-turn";
+const BUY_DEVELOPMENT: &str = "catan-buy-development";
 
-const WIDTH: f32 = 924.0;
+const WIDTH: f32 = 1050.0;
 const HEIGHT: f32 = 172.0;
 const MARGIN: f32 = 14.0;
 const CARD_WIDTH: f32 = 76.0;
@@ -26,6 +30,9 @@ const DIE_SIZE: f32 = 52.0;
 const DICE_X: f32 = 448.0;
 const BUTTONS_X: f32 = 584.0;
 const BUILD_WIDTH: f32 = 104.0;
+/// The development card column, right of the build buttons.
+const DEVELOPMENT_X: f32 = BUTTONS_X + 3.0 * BUILD_WIDTH + 3.0 * BUTTON_GAP;
+const DEVELOPMENT_WIDTH: f32 = 120.0;
 const BUTTON_GAP: f32 = 6.0;
 const TOP_ROW_Y: f32 = 52.0;
 const BOTTOM_ROW_Y: f32 = 116.0;
@@ -35,6 +42,7 @@ const BOTTOM_ROW_Y: f32 = 116.0;
 pub(in super::super) enum TurnCommand {
     Roll,
     Build(Placement),
+    BuyDevelopmentCard,
     EndTurn,
 }
 
@@ -46,6 +54,9 @@ impl TurnCommand {
         }
         if input.hud_clicked(END_TURN) {
             return Some(Self::EndTurn);
+        }
+        if input.hud_clicked(BUY_DEVELOPMENT) {
+            return Some(Self::BuyDevelopmentCard);
         }
         Placement::BUILDS
             .into_iter()
@@ -165,14 +176,10 @@ fn robber_status(step: RobberStep) -> String {
 
 /// The dice rolled on the current turn, once the active player has rolled.
 fn rolled_this_turn(state: &GameState) -> Option<Dice> {
-    match state.phase() {
-        Phase::Main | Phase::Robber(_) | Phase::TradeResponse { .. } => state.last_roll(),
-        Phase::SetupForward(_)
-        | Phase::SetupReverse(_)
-        | Phase::Roll
-        | Phase::RoadBuilding { .. }
-        | Phase::GameOver { .. } => None,
-    }
+    state
+        .rolled_this_turn()
+        .then(|| state.last_roll())
+        .flatten()
 }
 
 /// One card per resource with the number held. The engine HUD paints images with a
@@ -295,6 +302,27 @@ fn controls(screen: &mut Screen<'_>, state: &GameState, build: Option<Placement>
         );
         x += BUILD_WIDTH + BUTTON_GAP;
     }
+    development_buttons(screen, state);
+}
+
+/// Buy, enabled only when the rules accept a purchase, and the Cards button opening the
+/// active player's own cards before or after rolling.
+fn development_buttons(screen: &mut Screen<'_>, state: &GameState) {
+    let player = state.active_player();
+    let buy = state.check(&Action::buy_development_card(player)).is_ok();
+    screen.button(
+        [DEVELOPMENT_X, TOP_ROW_Y, DEVELOPMENT_WIDTH, DIE_SIZE],
+        "Buy card",
+        buy.then_some(BUY_DEVELOPMENT),
+        false,
+    );
+    let cards = matches!(state.phase(), Phase::Roll | Phase::Main);
+    screen.button(
+        [DEVELOPMENT_X, BOTTOM_ROW_Y, DEVELOPMENT_WIDTH, 40.0],
+        &format!("Cards ({})", state.development_cards(player).len()),
+        cards.then_some(DEVELOPMENT_OPEN),
+        false,
+    );
 }
 
 /// The build button at column `x`: enabled while the player can build `placement`, and
