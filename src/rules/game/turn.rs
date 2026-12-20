@@ -39,22 +39,38 @@ impl GameState {
     }
 
     /// Pays every building next to a tile showing `number`, unless the robber is on the
-    /// tile. When the bank cannot pay everyone owed a resource, nobody gets that resource.
+    /// tile. When the bank cannot pay everyone owed a resource, a lone owed player takes
+    /// what the bank has left of it; with two or more players owed, nobody gets it.
     fn produce(&mut self, number: u32) -> Vec<Event> {
         let grants = self.grants_for(number);
         let mut events = Vec::new();
         for resource in Resource::ALL {
-            let owed: u32 = grants
+            let owed: Vec<&Grant> = grants
                 .iter()
                 .filter(|grant| grant.resource == resource)
-                .map(|grant| grant.count)
-                .sum();
-            if owed > self.bank.get(resource) {
-                events.push(Event::BankShortage { resource, owed });
-                continue;
+                .collect();
+            events.extend(self.pay_resource(resource, &owed));
+        }
+        events
+    }
+
+    /// Pays the grants of one resource, under the bank-shortage rule.
+    fn pay_resource(&mut self, resource: Resource, owed: &[&Grant]) -> Vec<Event> {
+        let total: u32 = owed.iter().map(|grant| grant.count).sum();
+        let mut events = Vec::new();
+        if total > self.bank.get(resource) {
+            events.push(Event::BankShortage {
+                resource,
+                owed: total,
+            });
+            if !owed.iter().all(|grant| grant.player == owed[0].player) {
+                return events;
             }
-            for grant in grants.iter().filter(|grant| grant.resource == resource) {
-                events.push(self.pay_grant(grant));
+        }
+        for grant in owed {
+            let count = grant.count.min(self.bank.get(resource));
+            if count > 0 {
+                events.push(self.pay_grant(grant, count));
             }
         }
         events
@@ -85,15 +101,16 @@ impl GameState {
         grants
     }
 
-    fn pay_grant(&mut self, grant: &Grant) -> Event {
-        self.bank.remove(grant.resource, grant.count);
+    /// Moves `count` cards of the grant's resource from the bank to its player.
+    fn pay_grant(&mut self, grant: &Grant, count: u32) -> Event {
+        self.bank.remove(grant.resource, count);
         self.players[grant.player.index()]
             .hand
-            .add(grant.resource, grant.count);
+            .add(grant.resource, count);
         Event::ResourceGranted {
             player: grant.player,
             resource: grant.resource,
-            count: grant.count,
+            count,
             tile: grant.tile,
         }
     }

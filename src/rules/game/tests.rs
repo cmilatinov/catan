@@ -697,7 +697,7 @@ fn a_tile_without_the_rolled_number_or_under_the_robber_produces_nothing() {
 }
 
 #[test]
-fn when_the_bank_cannot_pay_everyone_owed_a_resource_nobody_gets_it() {
+fn when_the_bank_cannot_pay_two_players_owed_a_resource_nobody_gets_it() {
     let mut state = main_phase(15);
     let tile = centre(&state);
     let corners = state.grid().tile_corners(tile);
@@ -726,6 +726,42 @@ fn when_the_bank_cannot_pay_everyone_owed_a_resource_nobody_gets_it() {
     assert_eq!(state.bank().brick, 0);
     assert_eq!(state.player(PlayerId(0)).hand.brick, 1);
     assert_eq!(state.player(PlayerId(1)).hand.brick, 2);
+}
+
+#[test]
+fn when_the_bank_cannot_pay_a_lone_owed_player_it_pays_what_it_has_left() {
+    let mut state = main_phase(27);
+    let tile = centre(&state);
+    let corners = state.grid().tile_corners(tile);
+    put_settlement(&mut state, PlayerId(0), corners[0]);
+    put_city(&mut state, PlayerId(0), corners[3]);
+    only_numbered_tile(&mut state, tile, Terrain::Forest, 4);
+
+    // Player 0 alone is owed three wood; the bank holds two and pays both.
+    state.bank.wood = 2;
+    state.phase = Phase::Roll;
+    rig_dice(&mut state, 4);
+    let events = state.apply(&Action::roll(PlayerId(0))).unwrap();
+    assert!(events.contains(&Event::BankShortage {
+        resource: Resource::Wood,
+        owed: 3
+    }));
+    assert_eq!(
+        granted(&events),
+        vec![
+            (PlayerId(0), Resource::Wood, 1),
+            (PlayerId(0), Resource::Wood, 1),
+        ]
+    );
+    assert_eq!(state.bank().wood, 0);
+    assert_eq!(state.player(PlayerId(0)).hand.wood, 2);
+
+    // With the bank empty, the lone player gets nothing and no grant is announced.
+    state.phase = Phase::Roll;
+    rig_dice(&mut state, 4);
+    let events = state.apply(&Action::roll(PlayerId(0))).unwrap();
+    assert!(granted(&events).is_empty());
+    assert_eq!(state.player(PlayerId(0)).hand.wood, 2);
 }
 
 #[test]
