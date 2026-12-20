@@ -231,7 +231,7 @@ impl GameState {
         }]
     }
 
-    /// Ends the game when `player`, who just acted, holds 10 or more victory points.
+    /// Ends the game when `player`, whose turn the action was taken on, holds 10 or more points.
     pub(super) fn end_game_if_won(&mut self, player: PlayerId) -> Option<Event> {
         let points = self.victory_points(player);
         if points < POINTS_TO_WIN {

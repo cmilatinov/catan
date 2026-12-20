@@ -10,7 +10,7 @@ pub use board::{Board, Port, PortKind, Resource, Terrain, Tile};
 pub use game::{
     Action, ActionKind, Building, BuildingKind, Dice, Event, GameState, NewGameError, Phase,
     Pieces, Player, PlayerColour, PlayerId, Rejection, ResourceCounts, RobberStep, SetupStep,
-    TradeRatios,
+    TradeOffer, TradeRatios,
 };
 pub use hex::{Axial, CornerId, EdgeId, HexGrid, PlanePoint, TileId};
 pub use rng::{Rng, Seed};
