@@ -1,4 +1,4 @@
-//! Start, score and win screens for the hot-seat game.
+//! Start, score, turn and win screens for the hot-seat game.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,6 +9,11 @@ use calyx_engine::ui::{
 };
 
 use crate::rules::{GameState, PlayerColour, PlayerId, Seed};
+
+use super::pieces::Placement;
+
+mod turn;
+pub(super) use turn::TurnCommand;
 
 pub(super) const NEW_GAME: &str = "catan-new-game";
 const THREE_PLAYERS: &str = "catan-three-players";
@@ -214,7 +219,29 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
     screen.root
 }
 
-pub(super) fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
+/// The screen during play: the scoreboard and the active player's turn panel.
+pub(super) fn play(
+    ui: &mut UiArena,
+    viewport: UiRect,
+    state: &GameState,
+    build: Option<Placement>,
+) -> UiNodeHandle {
+    let scores = scoreboard(ui, viewport, state);
+    let turn = turn::panel(ui, viewport, state, build);
+    ui.stack()
+        .width(ui, UiLength::Px(viewport.width()))
+        .height(ui, UiLength::Px(viewport.height()))
+        .pointer_events(ui, PointerEvents::None)
+        .child(ui, scores)
+        .child(ui, turn)
+}
+
+/// Whether the pointer is over a play-screen panel that takes clicks.
+pub(super) fn pointer_on_hud(input: &Input) -> bool {
+    turn::pointer_on_panel(input)
+}
+
+fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
     let height = 49.0 + 37.0 * state.players().len() as f32;
     let scale = 1.0_f32
         .min(viewport.width() / 480.0)

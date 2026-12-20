@@ -19,12 +19,14 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
 use calyx_engine::utils::{ReflectTypeUuidDynamic, TypeUuid};
 use serde::{Deserialize, Serialize};
 
-use crate::rules::{GameState, Phase, PlanePoint, PortKind, Resource, Terrain};
+use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Terrain};
 
+mod pieces;
 mod screens;
-mod setup;
-use screens::{Lobby, NEW_GAME};
-use setup::{pick_pointer, SetupPieces, PLACE_ACTION};
+#[cfg(test)]
+mod test_games;
+use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
+use screens::{Lobby, TurnCommand, NEW_GAME};
 
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
@@ -60,8 +62,66 @@ impl Component for BoardController {}
 
 struct BoardSession {
     state: GameState,
-    setup: SetupPieces,
+    pieces: BoardPieces,
     root: GameObject,
+    /// The piece the active player picked to build, while they place it.
+    build: Option<Placement>,
+}
+
+impl BoardSession {
+    /// Carries out a HUD command or a click on the board.
+    fn update(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input) {
+        if let Some(command) = TurnCommand::clicked(input) {
+            self.run(view, command);
+        } else if input.action(PLACE_ACTION).just_pressed() && !screens::pointer_on_hud(input) {
+            if let Some(point) = pick_pointer(view.scene, board, input) {
+                self.place_at(view, point);
+            }
+        }
+    }
+
+    fn run(&mut self, view: &mut BoardView<'_>, command: TurnCommand) {
+        let player = self.state.active_player();
+        match command {
+            TurnCommand::Roll => self.apply(&Action::roll(player)),
+            TurnCommand::EndTurn => self.apply(&Action::end_turn(player)),
+            TurnCommand::Build(placement) => self.toggle_build(placement),
+        }
+        self.refresh_hints(view);
+    }
+
+    fn apply(&mut self, action: &Action) {
+        self.build = None;
+        if let Err(rejection) = self.state.apply(action) {
+            eprintln!("Catan refused {action:?}: {rejection:?}");
+        }
+    }
+
+    fn toggle_build(&mut self, placement: Placement) {
+        self.build = if self.build == Some(placement) || !placement.can_build(&self.state) {
+            None
+        } else {
+            Some(placement)
+        };
+    }
+
+    fn place_at(&mut self, view: &mut BoardView<'_>, point: PlanePoint) {
+        let Some(placement) = Placement::current(&self.state, self.build) else {
+            return;
+        };
+        if self
+            .pieces
+            .place_at(view, &mut self.state, placement, point)
+        {
+            self.build = None;
+            self.refresh_hints(view);
+        }
+    }
+
+    fn refresh_hints(&mut self, view: &mut BoardView<'_>) {
+        let placement = Placement::current(&self.state, self.build);
+        self.pieces.refresh_hints(view, &self.state, placement);
+    }
 }
 
 impl ComponentStart for BoardController {
@@ -83,7 +143,7 @@ impl ComponentHud for BoardController {
             None => screens::start(ui, viewport, &controller.lobby),
             Some(session) => match session.state.phase() {
                 Phase::GameOver { winner } => screens::win(ui, viewport, &session.state, winner),
-                _ => screens::scoreboard(ui, viewport, &session.state),
+                _ => screens::play(ui, viewport, &session.state, session.build),
             },
         })
     }
@@ -107,17 +167,22 @@ impl BoardController {
             registries: ctx.registries,
             root,
         };
-        let setup = match view
+        let pieces = match view
             .spawn(&state)
-            .and_then(|()| SetupPieces::new(&mut view, &state))
+            .and_then(|()| BoardPieces::new(&mut view, &state))
         {
-            Ok(setup) => setup,
+            Ok(pieces) => pieces,
             Err(error) => {
                 view.scene.delete(root);
                 return Err(error);
             }
         };
-        Ok(BoardSession { state, setup, root })
+        Ok(BoardSession {
+            state,
+            pieces,
+            root,
+            build: None,
+        })
     }
 }
 
@@ -170,14 +235,6 @@ impl ComponentUpdate for BoardController {
             }
             return;
         }
-        if play_phase.and_then(Phase::setup_step).is_none()
-            || !input.action(PLACE_ACTION).just_pressed()
-        {
-            return;
-        }
-        let Some(point) = pick_pointer(ctx.scene, ctx.game_object, input) else {
-            return;
-        };
         let Some(mut session) = this
             .write(ctx.scene, |controller| controller.session.take())
             .flatten()
@@ -189,7 +246,7 @@ impl ComponentUpdate for BoardController {
             registries: ctx.registries,
             root: session.root,
         };
-        session.setup.place_at(&mut view, &mut session.state, point);
+        session.update(&mut view, ctx.game_object, input);
         this.write(view.scene, |controller| controller.session = Some(session));
     }
 }
@@ -281,7 +338,7 @@ impl BoardView<'_> {
         name: String,
         transform: Transform,
         material: AssetRef<Material>,
-    ) {
+    ) -> GameObject {
         let object = self.scene.create(
             Some(ComponentID {
                 name,
@@ -301,6 +358,7 @@ impl BoardView<'_> {
                 ..Default::default()
             },
         );
+        object
     }
 
     fn material(

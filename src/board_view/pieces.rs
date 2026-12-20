@@ -1,0 +1,358 @@
+//! Pick points on the tabletop, highlight where the rules allow a piece, and show the
+//! pieces the rules placed.
+
+use std::collections::BTreeMap;
+
+use calyx_engine::assets::material::Material;
+use calyx_engine::assets::mesh::Mesh;
+use calyx_engine::assets::AssetRef;
+use calyx_engine::component::ComponentID;
+use calyx_engine::input::Input;
+use calyx_engine::math::Transform;
+use calyx_engine::render::Ray;
+use calyx_engine::scene::{GameObject, Scene};
+use nalgebra::UnitQuaternion;
+use nalgebra_glm::vec2;
+
+use crate::rules::{
+    Action, CornerId, EdgeId, Event, GameState, HexGrid, Phase, PlanePoint, PlayerColour, PlayerId,
+    SetupStep,
+};
+
+use super::{model_transform, BoardView, ViewResult, TILE_RADIUS, TILE_TOP};
+
+pub(super) const PLACE_ACTION: &str = "place_piece";
+const PICK_RADIUS: f32 = TILE_RADIUS * 0.25;
+const SETTLEMENT_SCALE: f32 = TILE_RADIUS * 0.078;
+const CITY_SCALE: f32 = TILE_RADIUS * 0.060;
+
+/// The piece the active player is placing: in setup the rules decide it, in the main
+/// phase the player picks it with a build button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Placement {
+    Road,
+    Settlement,
+    City,
+}
+
+impl Placement {
+    pub(super) const BUILDS: [Placement; 3] =
+        [Placement::Road, Placement::Settlement, Placement::City];
+
+    /// What the active player places now, given the piece picked to build, if any.
+    pub(super) fn current(state: &GameState, build: Option<Placement>) -> Option<Self> {
+        match state.phase() {
+            Phase::SetupForward(step) | Phase::SetupReverse(step) => Some(match step {
+                SetupStep::Settlement => Placement::Settlement,
+                SetupStep::Road { .. } => Placement::Road,
+            }),
+            Phase::Main => build,
+            Phase::Roll
+            | Phase::Robber(_)
+            | Phase::TradeResponse { .. }
+            | Phase::GameOver { .. } => None,
+        }
+    }
+
+    /// Where the rules let the active player place this piece now. Outside setup this
+    /// is empty unless the player can also pay for the piece and has one left.
+    pub(super) fn legal_spots(self, state: &GameState) -> Vec<Spot> {
+        match self {
+            Placement::Road => state.legal_edges().into_iter().map(Spot::Edge).collect(),
+            Placement::Settlement => state
+                .legal_corners()
+                .into_iter()
+                .map(Spot::Corner)
+                .collect(),
+            Placement::City => state
+                .legal_city_corners()
+                .into_iter()
+                .map(Spot::Corner)
+                .collect(),
+        }
+    }
+
+    /// Whether the active player may build this piece now.
+    pub(super) fn can_build(self, state: &GameState) -> bool {
+        state.phase() == Phase::Main && !self.legal_spots(state).is_empty()
+    }
+
+    /// The spot under `point`, if `point` is close enough to one.
+    fn pick(self, grid: &HexGrid, point: PlanePoint) -> Option<Spot> {
+        let spot = match self {
+            Placement::Road => Spot::Edge(grid.nearest_edge(point, TILE_RADIUS)),
+            Placement::Settlement | Placement::City => {
+                Spot::Corner(grid.nearest_corner(point, TILE_RADIUS))
+            }
+        };
+        (spot.position(grid).distance_squared(point) <= PICK_RADIUS.powi(2)).then_some(spot)
+    }
+
+    /// The action placing this piece on `spot`: a free placement in setup, a build after.
+    fn action(self, state: &GameState, spot: Spot) -> Option<Action> {
+        let player = state.active_player();
+        let setup = state.phase().setup_step().is_some();
+        Some(match (self, spot) {
+            (Placement::Road, Spot::Edge(edge)) if setup => Action::place_road(player, edge),
+            (Placement::Road, Spot::Edge(edge)) => Action::build_road(player, edge),
+            (Placement::Settlement, Spot::Corner(corner)) if setup => {
+                Action::place_settlement(player, corner)
+            }
+            (Placement::Settlement, Spot::Corner(corner)) => {
+                Action::build_settlement(player, corner)
+            }
+            (Placement::City, Spot::Corner(corner)) => Action::build_city(player, corner),
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Spot {
+    Corner(CornerId),
+    Edge(EdgeId),
+}
+
+impl Spot {
+    fn index(self) -> usize {
+        match self {
+            Self::Corner(corner) => corner.index(),
+            Self::Edge(edge) => edge.index(),
+        }
+    }
+
+    fn position(self, grid: &HexGrid) -> PlanePoint {
+        match self {
+            Self::Corner(corner) => grid.corner_position(corner, TILE_RADIUS),
+            Self::Edge(edge) => grid.edge_position(edge, TILE_RADIUS),
+        }
+    }
+
+    fn piece_transform(self, grid: &HexGrid, corner_scale: f32) -> Transform {
+        let mut transform = model_transform(self.position(grid), TILE_TOP, corner_scale);
+        if let Self::Edge(edge) = self {
+            transform.rotation = edge_rotation(grid, edge);
+            // The source road runs along X and is 1.2 metres long.
+            transform.scale.fill(TILE_RADIUS * 0.83 / 1.2);
+        }
+        transform
+    }
+
+    fn hint_transform(self, grid: &HexGrid) -> Transform {
+        let mut transform = model_transform(self.position(grid), TILE_TOP, TILE_RADIUS * 0.18);
+        if let Self::Edge(edge) = self {
+            transform.rotation = edge_rotation(grid, edge);
+            transform.scale.x = TILE_RADIUS * 0.50;
+            transform.scale.y = TILE_RADIUS * 0.045;
+            transform.scale.z = TILE_RADIUS * 0.15;
+        }
+        transform.position.y += transform.scale.y * 0.50 + 0.014;
+        transform
+    }
+}
+
+fn edge_rotation(grid: &HexGrid, edge: EdgeId) -> UnitQuaternion<f32> {
+    let [a, b] = grid
+        .edge_corners(edge)
+        .map(|id| grid.corner_position(id, TILE_RADIUS));
+    UnitQuaternion::from_euler_angles(0.0, (a.z - b.z).atan2(b.x - a.x), 0.0)
+}
+
+pub(super) fn pick_pointer(scene: &Scene, board: GameObject, input: &Input) -> Option<PlanePoint> {
+    let rect = input.surface_rect()?;
+    let cursor = input.pointer_pos()?;
+    if !rect.contains(cursor) || rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return None;
+    }
+    let (object, camera) = scene.main_camera()?;
+    let ray = camera.camera(rect.aspect_ratio()).screen_ray(
+        &scene.world_transform(object),
+        vec2(cursor.x - rect.min.x, cursor.y - rect.min.y),
+        vec2(rect.width(), rect.height()),
+    )?;
+    plane_hit(ray, scene.world_transform(board))
+}
+
+fn plane_hit(ray: Ray, board: Transform) -> Option<PlanePoint> {
+    let origin = board.inverse_transform_position(&ray.origin);
+    let direction = board.inverse_transform_direction(&ray.direction);
+    if direction.y >= -f32::EPSILON {
+        return None;
+    }
+    let distance = (TILE_TOP - origin.y) / direction.y;
+    if !distance.is_finite() || distance < 0.0 {
+        return None;
+    }
+    let point = origin + direction * distance;
+    Some(PlanePoint::new(point.x, point.z))
+}
+
+struct PlayerMaterials {
+    piece: AssetRef<Material>,
+    hint: AssetRef<Material>,
+}
+
+/// The pieces on the board and the highlights of where the next one may go.
+pub(super) struct BoardPieces {
+    settlement: AssetRef<Mesh>,
+    city: AssetRef<Mesh>,
+    road: AssetRef<Mesh>,
+    corner_hint: AssetRef<Mesh>,
+    edge_hint: AssetRef<Mesh>,
+    materials: Vec<PlayerMaterials>,
+    /// The settlement or city object on each corner that has one.
+    buildings: BTreeMap<CornerId, GameObject>,
+    hints: Option<GameObject>,
+}
+
+impl BoardPieces {
+    pub(super) fn new(view: &mut BoardView<'_>, state: &GameState) -> ViewResult<Self> {
+        let assets = view.registries.assets();
+        let mut pieces = Self {
+            settlement: Some(assets.load("models/settlement")?).into(),
+            city: Some(assets.load("models/city")?).into(),
+            road: Some(assets.load("models/road")?).into(),
+            corner_hint: Some(assets.cylinder()?).into(),
+            edge_hint: Some(assets.cube()?).into(),
+            materials: state
+                .players()
+                .iter()
+                .map(|player| {
+                    let (texture, tint) = colour_style(player.colour);
+                    Ok(PlayerMaterials {
+                        piece: view.material(texture, Some(texture), [1.0; 4])?,
+                        hint: view.material(&format!("setup_hint_{texture}"), None, tint)?,
+                    })
+                })
+                .collect::<ViewResult<_>>()?,
+            buildings: BTreeMap::new(),
+            hints: None,
+        };
+        pieces.refresh_hints(view, state, Placement::current(state, None));
+        Ok(pieces)
+    }
+
+    /// Places `placement` on the spot under `point` when the rules allow it, and returns
+    /// whether a piece was placed.
+    pub(super) fn place_at(
+        &mut self,
+        view: &mut BoardView<'_>,
+        state: &mut GameState,
+        placement: Placement,
+        point: PlanePoint,
+    ) -> bool {
+        let Some(action) = placement
+            .pick(state.grid(), point)
+            .and_then(|spot| placement.action(state, spot))
+        else {
+            return false;
+        };
+        let Ok(events) = state.apply(&action) else {
+            return false;
+        };
+        self.show(view, state.grid(), &events);
+        true
+    }
+
+    /// Adds the pieces `events` placed to the board; a city replaces its settlement.
+    fn show(&mut self, view: &mut BoardView<'_>, grid: &HexGrid, events: &[Event]) {
+        for event in events {
+            match *event {
+                Event::SettlementPlaced { player, corner } => {
+                    self.show_building(view, grid, player, corner, false);
+                }
+                Event::CityPlaced { player, corner } => {
+                    self.show_building(view, grid, player, corner, true);
+                }
+                Event::RoadPlaced { player, edge } => {
+                    view.place(
+                        self.road.clone(),
+                        format!("Road {}", edge.index() + 1),
+                        Spot::Edge(edge).piece_transform(grid, 1.0),
+                        self.materials[player.index()].piece.clone(),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn show_building(
+        &mut self,
+        view: &mut BoardView<'_>,
+        grid: &HexGrid,
+        player: PlayerId,
+        corner: CornerId,
+        city: bool,
+    ) {
+        if let Some(previous) = self.buildings.remove(&corner) {
+            view.scene.delete(previous);
+        }
+        let (mesh, kind, scale) = if city {
+            (&self.city, "City", CITY_SCALE)
+        } else {
+            (&self.settlement, "Settlement", SETTLEMENT_SCALE)
+        };
+        let object = view.place(
+            mesh.clone(),
+            format!("{kind} {}", corner.index() + 1),
+            Spot::Corner(corner).piece_transform(grid, scale),
+            self.materials[player.index()].piece.clone(),
+        );
+        self.buildings.insert(corner, object);
+    }
+
+    /// Highlights the legal spots for `placement`, or nothing without one.
+    pub(super) fn refresh_hints(
+        &mut self,
+        view: &mut BoardView<'_>,
+        state: &GameState,
+        placement: Option<Placement>,
+    ) {
+        if let Some(previous) = self.hints.take() {
+            view.scene.delete(previous);
+        }
+        let Some(placement) = placement else {
+            return;
+        };
+        let (mesh, name) = match placement {
+            Placement::Road => (&self.edge_hint, "Legal edge"),
+            Placement::Settlement | Placement::City => (&self.corner_hint, "Legal corner"),
+        };
+        let root = view.scene.create(
+            Some(ComponentID {
+                name: "Placement choices".into(),
+                ..Default::default()
+            }),
+            Some(view.root),
+        );
+        let mut hints = BoardView {
+            scene: view.scene,
+            registries: view.registries,
+            root,
+        };
+        let material = &self.materials[state.active_player().index()].hint;
+        for spot in placement.legal_spots(state) {
+            hints.place(
+                mesh.clone(),
+                format!("{name} {}", spot.index() + 1),
+                spot.hint_transform(state.grid()),
+                material.clone(),
+            );
+        }
+        self.hints = Some(root);
+    }
+}
+
+fn colour_style(colour: PlayerColour) -> (&'static str, [f32; 4]) {
+    match colour {
+        PlayerColour::Red => ("color_red", [1.0, 0.11, 0.12, 1.0]),
+        PlayerColour::Blue => ("color_blue", [0.16, 0.46, 1.0, 1.0]),
+        PlayerColour::Green => ("color_green", [0.26, 0.93, 0.13, 1.0]),
+        PlayerColour::Orange => ("color_orange", [1.0, 0.43, 0.04, 1.0]),
+        PlayerColour::Purple => ("color_purple", [0.72, 0.25, 1.0, 1.0]),
+    }
+}
+
+#[cfg(test)]
+mod tests;
