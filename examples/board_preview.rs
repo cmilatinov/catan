@@ -16,13 +16,22 @@
 //! target. The preview rings the robber's tile and notes the last robber's discards, move
 //! and steal. With a robber count it stops right after that many robber moves and steals,
 //! before the player builds.
+//!
+//! Players also buy development cards when they can pay and no building is affordable,
+//! and play a random playable card half the time one is playable, before or after the
+//! roll: a knight runs the robber, road building places its free roads on random legal
+//! edges, year of plenty takes random cards the bank holds and monopoly names a random
+//! resource. The preview lists each player's development cards and knights, marks the
+//! Largest Army holder and logs the last card plays.
 
 use std::fmt::Write as _;
 
 use catan::rules::board::is_red_number;
+use catan::rules::game::DEVELOPMENT_COST;
 use catan::rules::{
-    Action, Board, BuildingKind, Event, GameState, HexGrid, Phase, PlanePoint, PlayerColour,
-    PlayerId, PortKind, Resource, ResourceCounts, Rng, RobberStep, Seed, SetupStep, Terrain,
+    Action, Board, BuildingKind, DevelopmentCard, Event, GameState, HexGrid, Phase, PlanePoint,
+    PlayerColour, PlayerId, PortKind, Resource, ResourceCounts, Rng, RobberStep, Seed, SetupStep,
+    Terrain,
 };
 
 const SIZE: f32 = 1200.0;
@@ -70,6 +79,8 @@ struct Summary {
     last_robber: Vec<Event>,
     /// Every bank trade, oldest first.
     trades: Vec<Trade>,
+    /// Every development card played, oldest first.
+    plays: Vec<CardPlay>,
 }
 
 /// Plays a whole setup of random legal placements, the picks drawn from `seed`.
@@ -95,6 +106,13 @@ fn play_turns(state: &mut GameState, turns: u32, robbers: Option<u32>, picks: &m
     while summary.turns < turns && !matches!(state.phase(), Phase::GameOver { .. }) {
         summary.turns += 1;
         let player = state.active_player();
+        if picks.below(2) == 0 {
+            play_card(state, picks, &mut summary);
+        }
+        // A card played before the roll can only leave the roll phase by winning.
+        if matches!(state.phase(), Phase::GameOver { .. }) {
+            break;
+        }
         state
             .apply(&Action::roll(player))
             .expect("the roll is legal");
@@ -107,6 +125,9 @@ fn play_turns(state: &mut GameState, turns: u32, robbers: Option<u32>, picks: &m
         }
         let mut trades = 0;
         while state.phase() == Phase::Main {
+            if picks.below(4) == 0 && play_card(state, picks, &mut summary) {
+                continue;
+            }
             let action = main_action(state, picks, &mut trades);
             let events = state.apply(&action).expect("a legal action is accepted");
             summary.trades.extend(
@@ -117,6 +138,45 @@ fn play_turns(state: &mut GameState, turns: u32, robbers: Option<u32>, picks: &m
         }
     }
     summary
+}
+
+/// Plays a random playable development card, if there is one, and everything it starts:
+/// the robber for a knight, the free roads for road building. Returns whether it played.
+fn play_card(state: &mut GameState, picks: &mut Rng, summary: &mut Summary) -> bool {
+    let playable = state.playable_development_cards();
+    if playable.is_empty() {
+        return false;
+    }
+    let player = state.active_player();
+    let action = match pick(&playable, picks) {
+        DevelopmentCard::Knight => Action::play_knight(player),
+        DevelopmentCard::RoadBuilding => Action::play_road_building(player),
+        DevelopmentCard::YearOfPlenty => Action::play_year_of_plenty(
+            player,
+            random_cards(state.bank(), state.year_of_plenty_count(), picks),
+        ),
+        DevelopmentCard::Monopoly => Action::play_monopoly(player, pick(&Resource::ALL, picks)),
+        DevelopmentCard::VictoryPoint => unreachable!("victory points are never playable"),
+    };
+    let mut events = state.apply(&action).expect("a playable card is accepted");
+    if matches!(state.phase(), Phase::Robber(_)) {
+        summary.last_robber = play_robber(state, picks);
+        summary.robbers += 1;
+        events.extend(summary.last_robber.iter().copied());
+    }
+    while let Phase::RoadBuilding { .. } = state.phase() {
+        let edge = pick(&state.legal_edges(), picks);
+        let placed = state
+            .apply(&Action::place_road(player, edge))
+            .expect("a legal free road is accepted");
+        events.extend(placed);
+    }
+    summary.plays.push(CardPlay {
+        turn: summary.turns,
+        player,
+        events,
+    });
+    true
 }
 
 /// Plays the robber after a 7 with random legal choices. Returns its events.
@@ -146,9 +206,18 @@ fn play_robber(state: &mut GameState, picks: &mut Rng) -> Vec<Event> {
 
 /// The cards `player` owes, drawn one at a time at random from their hand.
 fn random_discard(state: &GameState, player: PlayerId, picks: &mut Rng) -> ResourceCounts {
-    let mut hand = state.player(player).hand;
+    random_cards(
+        &state.player(player).hand,
+        state.cards_to_discard(player),
+        picks,
+    )
+}
+
+/// `count` cards drawn one at a time at random from `cards`.
+fn random_cards(cards: &ResourceCounts, count: u32, picks: &mut Rng) -> ResourceCounts {
+    let mut hand = *cards;
     let mut chosen = ResourceCounts::default();
-    for _ in 0..state.cards_to_discard(player) {
+    for _ in 0..count {
         let held: Vec<Resource> = Resource::ALL
             .into_iter()
             .filter(|&resource| hand.get(resource) > 0)
@@ -164,16 +233,21 @@ fn random_discard(state: &GameState, player: PlayerId, picks: &mut Rng) -> Resou
 const TRADES_PER_TURN: u32 = 3;
 
 /// A random legal main-phase action: a city if one can be built, else a settlement, else
-/// (half the time) a road, else a bank trade if one is legal, else the end of the turn.
+/// a development card if the player can pay and the deck has one, else (half the time) a
+/// road, else a bank trade if one is legal, else the end of the turn.
 fn main_action(state: &GameState, picks: &mut Rng, trades: &mut u32) -> Action {
     let player = state.active_player();
     let cities = state.legal_city_corners();
     let corners = state.legal_corners();
     let edges = state.legal_edges();
+    let can_buy = state.development_cards_remaining() > 0
+        && state.player(player).hand.covers(&DEVELOPMENT_COST);
     if !cities.is_empty() {
         Action::build_city(player, pick(&cities, picks))
     } else if !corners.is_empty() {
         Action::build_settlement(player, pick(&corners, picks))
+    } else if can_buy {
+        Action::buy_development_card(player)
     } else if !edges.is_empty() && picks.below(2) == 0 {
         Action::build_road(player, pick(&edges, picks))
     } else if let Some(trade) = trade_action(state).filter(|_| *trades < TRADES_PER_TURN) {
@@ -232,6 +306,48 @@ impl Trade {
             }),
             _ => None,
         }
+    }
+}
+
+/// One development card play and what followed from it, for the log.
+struct CardPlay {
+    turn: u32,
+    player: PlayerId,
+    events: Vec<Event>,
+}
+
+impl CardPlay {
+    /// The play in a few words, like "monopoly on wheat, took 5".
+    fn describe(&self) -> String {
+        let roads = self
+            .events
+            .iter()
+            .filter(|e| matches!(e, Event::RoadPlaced { .. }))
+            .count();
+        let taken: u32 = self
+            .events
+            .iter()
+            .map(|e| match e {
+                Event::MonopolyCardsTaken { count, .. } => *count,
+                _ => 0,
+            })
+            .sum();
+        for event in &self.events {
+            match event {
+                Event::KnightPlayed { .. } => return "knight".to_string(),
+                Event::RoadBuildingPlayed { .. } => {
+                    return format!("road building, {roads} free roads");
+                }
+                Event::YearOfPlentyPlayed { cards, .. } => {
+                    return format!("year of plenty, {}", card_list(cards));
+                }
+                Event::MonopolyPlayed { resource, .. } => {
+                    return format!("monopoly on {}, took {taken}", resource_name(*resource));
+                }
+                _ => {}
+            }
+        }
+        "unknown card".to_string()
     }
 }
 
@@ -413,6 +529,7 @@ fn render(
         render_robber_note(&mut s, state, summary);
         render_players(&mut s, state);
         render_trades(&mut s, state, &summary.trades);
+        render_card_plays(&mut s, state, &summary.plays);
     }
 
     let _ = writeln!(s, "</svg>");
@@ -587,24 +704,90 @@ fn render_players(s: &mut String, state: &GameState) {
             y - 20.0,
             player_colour(player.colour)
         );
-        let award = if state.longest_road_holder() == Some(id) {
-            ", Longest Road"
-        } else {
-            ""
-        };
+        let mut awards = String::new();
+        if state.longest_road_holder() == Some(id) {
+            awards.push_str(", Longest Road");
+        }
+        if state.largest_army_holder() == Some(id) {
+            awards.push_str(", Largest Army");
+        }
         let _ = writeln!(
             s,
-            r##"<text x="64" y="{y}" font-size="22" fill="#fff">Player {} ({:?}), {} VP, road {}{award}: {hand}</text>"##,
+            r##"<text x="64" y="{y}" font-size="20" fill="#fff">Player {} ({:?}), {} VP, road {}{awards}: {hand}</text>"##,
             seat + 1,
             player.colour,
-            state.victory_points(id),
+            state.total_victory_points(id),
             state.road_length(id)
         );
         let _ = writeln!(
             s,
-            r##"<text x="64" y="{}" font-size="16" fill="#dfeaf5">Trades for 1: {}</text>"##,
+            r##"<text x="64" y="{}" font-size="16" fill="#dfeaf5">Trades for 1: {}. Cards: {}, {} knights played</text>"##,
             y + 22.0,
-            ratio_label(state, id)
+            ratio_label(state, id),
+            development_hand(state, id),
+            state.knights_played(id)
+        );
+    }
+}
+
+/// The player's unplayed development cards, like "2 knight, 1 monopoly", or "none".
+fn development_hand(state: &GameState, player: PlayerId) -> String {
+    let kinds = [
+        (DevelopmentCard::Knight, "knight"),
+        (DevelopmentCard::VictoryPoint, "victory point"),
+        (DevelopmentCard::RoadBuilding, "road building"),
+        (DevelopmentCard::YearOfPlenty, "year of plenty"),
+        (DevelopmentCard::Monopoly, "monopoly"),
+    ];
+    let held = state.development_cards(player);
+    let listed: Vec<String> = kinds
+        .into_iter()
+        .filter_map(|(card, name)| {
+            let count = held.iter().filter(|h| h.card == card).count();
+            (count > 0).then(|| format!("{count} {name}"))
+        })
+        .collect();
+    if listed.is_empty() {
+        "none".to_string()
+    } else {
+        listed.join(", ")
+    }
+}
+
+/// The most card plays the log at the top left shows.
+const CARD_LOG_LENGTH: usize = 6;
+
+/// The last development card plays, newest last, under the status at the top left.
+fn render_card_plays(s: &mut String, state: &GameState, plays: &[CardPlay]) {
+    let top = 150.0;
+    let shown = &plays[plays.len().saturating_sub(CARD_LOG_LENGTH)..];
+    panel(s, 15.0, top, 330.0, 44.0 + shown.len().max(1) as f32 * 24.0);
+    let _ = writeln!(
+        s,
+        r##"<text x="30" y="{}" font-size="19" fill="#fff" font-weight="600">Card plays ({} in all)</text>"##,
+        top + 28.0,
+        plays.len()
+    );
+    if shown.is_empty() {
+        let _ = writeln!(
+            s,
+            r##"<text x="30" y="{}" font-size="16" fill="#fff">none yet</text>"##,
+            top + 54.0
+        );
+    }
+    for (row, play) in shown.iter().enumerate() {
+        let y = top + 54.0 + row as f32 * 24.0;
+        let colour = player_colour(state.player(play.player).colour);
+        let _ = writeln!(
+            s,
+            r##"<circle cx="37" cy="{}" r="7" fill="{colour}" stroke="#111" stroke-width="2"/>"##,
+            y - 5.0
+        );
+        let _ = writeln!(
+            s,
+            r##"<text x="52" y="{y}" font-size="16" fill="#fff">Turn {}: {}</text>"##,
+            play.turn,
+            play.describe()
         );
     }
 }

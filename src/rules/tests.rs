@@ -6,6 +6,19 @@ const SOURCES: &[(&str, &str)] = &[
     ("rules/board/tests.rs", include_str!("board/tests.rs")),
     ("rules/game.rs", include_str!("game.rs")),
     (
+        "rules/game/development.rs",
+        include_str!("game/development.rs"),
+    ),
+    (
+        "rules/game/tests/development_cards.rs",
+        include_str!("game/tests/development_cards.rs"),
+    ),
+    ("rules/game/progress.rs", include_str!("game/progress.rs")),
+    (
+        "rules/game/tests/progress_cards.rs",
+        include_str!("game/tests/progress_cards.rs"),
+    ),
+    (
         "rules/game/longest_road.rs",
         include_str!("game/longest_road.rs"),
     ),

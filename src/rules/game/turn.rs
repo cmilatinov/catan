@@ -117,12 +117,18 @@ impl GameState {
 
     pub(super) fn check_build_road(&self, player: PlayerId, edge: EdgeId) -> Result<(), Rejection> {
         self.check_phase(Phase::Main)?;
+        self.check_road_site(player, edge)?;
+        self.check_cost(player, &ROAD_COST)
+    }
+
+    /// A road after setup goes on a free edge connected to the player's network, from
+    /// the player's remaining pieces.
+    pub(super) fn check_road_site(&self, player: PlayerId, edge: EdgeId) -> Result<(), Rejection> {
         self.check_free_edge(edge)?;
         if !self.road_connects(player, edge) {
             return Err(Rejection::RoadNotConnected);
         }
-        self.check_road_left(player)?;
-        self.check_cost(player, &ROAD_COST)
+        self.check_road_left(player)
     }
 
     pub(super) fn check_build_settlement(

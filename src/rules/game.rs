@@ -6,13 +6,15 @@
 //! [`GameState::legal_corners`], [`GameState::legal_edges`] and
 //! [`GameState::legal_city_corners`] tell a UI where the active player may place a piece;
 //! [`GameState::legal_robber_tiles`] and [`GameState::legal_steal_targets`] where the
-//! robber may go and whom it may rob; and [`GameState::trade_ratios`] what the bank takes
-//! from a player for one card.
+//! robber may go and whom it may rob; [`GameState::trade_ratios`] what the bank takes
+//! from a player for one card; and [`GameState::playable_development_cards`] which cards
+//! the active player may play.
 //!
 //! Setup placement lives here; rolling, production, building, ending a turn and victory
 //! live in the `turn` submodule, the robber's discards, move and steal in `robber`, bank
-//! and port trades in `trade`, Longest Road in `longest_road`, and trades between players
-//! in `player_trade`.
+//! and port trades in `trade`, Longest Road in `longest_road`, trades between players
+//! in `player_trade`, the deck, card timing and knights in `development`, and road
+//! building, year of plenty and monopoly in `progress`.
 //!
 //! The state holds the seeded generator the board was drawn from, so a seed and an action
 //! list replay a whole game.
@@ -273,6 +275,9 @@ pub enum Phase {
     Main,
     /// The active player's offer is waiting for a response from its recipient.
     TradeResponse { offer: TradeOffer },
+    /// The active player places `roads_left` free roads from a road building card, then
+    /// returns to rolling or the main phase. It ends early when no road can be placed.
+    RoadBuilding { roads_left: u32 },
     /// `winner` reached 10 victory points; every further action is rejected.
     GameOver { winner: PlayerId },
 }
@@ -286,6 +291,7 @@ impl Phase {
             | Phase::Robber(_)
             | Phase::Main
             | Phase::TradeResponse { .. }
+            | Phase::RoadBuilding { .. }
             | Phase::GameOver { .. } => None,
         }
     }
@@ -331,7 +337,7 @@ pub enum ActionKind {
     PlaceSettlement {
         corner: CornerId,
     },
-    /// Place a road during setup.
+    /// Place a free road: during setup, or while playing road building.
     PlaceRoad {
         edge: EdgeId,
     },
@@ -355,6 +361,16 @@ pub enum ActionKind {
     BuyDevelopmentCard,
     /// Play an eligible knight before rolling or during the main phase.
     PlayKnight,
+    /// Play road building: place up to two free roads next.
+    PlayRoadBuilding,
+    /// Play year of plenty: take `cards` from the bank, two or what the bank has left.
+    PlayYearOfPlenty {
+        cards: ResourceCounts,
+    },
+    /// Play monopoly: every other player gives the player all their `resource`.
+    PlayMonopoly {
+        resource: Resource,
+    },
     /// Discard `cards` after a 7: half the player's hand, rounded down.
     Discard {
         cards: ResourceCounts,
@@ -396,6 +412,27 @@ impl Action {
         Self {
             player,
             kind: ActionKind::PlayKnight,
+        }
+    }
+
+    pub fn play_road_building(player: PlayerId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::PlayRoadBuilding,
+        }
+    }
+
+    pub fn play_year_of_plenty(player: PlayerId, cards: ResourceCounts) -> Self {
+        Self {
+            player,
+            kind: ActionKind::PlayYearOfPlenty { cards },
+        }
+    }
+
+    pub fn play_monopoly(player: PlayerId, resource: Resource) -> Self {
+        Self {
+            player,
+            kind: ActionKind::PlayMonopoly { resource },
         }
     }
 
@@ -529,6 +566,27 @@ pub enum Event {
     LargestArmyChanged {
         holder: PlayerId,
     },
+    /// Free roads follow as [`Event::RoadPlaced`] while the phase is road building.
+    RoadBuildingPlayed {
+        player: PlayerId,
+    },
+    /// `player` took `cards` from the bank.
+    YearOfPlentyPlayed {
+        player: PlayerId,
+        cards: ResourceCounts,
+    },
+    /// One [`Event::MonopolyCardsTaken`] follows for each player who held `resource`.
+    MonopolyPlayed {
+        player: PlayerId,
+        resource: Resource,
+    },
+    /// `victim` gave `player` all `count` of their `resource`.
+    MonopolyCardsTaken {
+        player: PlayerId,
+        victim: PlayerId,
+        resource: Resource,
+        count: u32,
+    },
     SettlementPlaced {
         player: PlayerId,
         corner: CornerId,
@@ -623,6 +681,10 @@ pub enum Rejection {
         card: DevelopmentCard,
     },
     DevelopmentCardAlreadyPlayed,
+    /// Year of plenty takes exactly `required` cards: two, or what the bank has left.
+    WrongYearOfPlentyCount {
+        required: u32,
+    },
     /// The action names a player who is not in the game.
     UnknownPlayer,
     /// `active` acts now, not the player who sent the action: the active player, or the
@@ -722,6 +784,9 @@ impl fmt::Display for Rejection {
             }
             Rejection::DevelopmentCardAlreadyPlayed => {
                 write!(f, "a development card was already played this turn")
+            }
+            Rejection::WrongYearOfPlentyCount { required } => {
+                write!(f, "year of plenty takes exactly {required} cards")
             }
             Rejection::UnknownPlayer => write!(f, "no such player"),
             Rejection::NotYourTurn { active } => write!(f, "it is player {}'s turn", active.0),
@@ -845,8 +910,9 @@ pub struct GameState {
     played_development_card: bool,
     #[serde(default)]
     largest_army_holder: Option<PlayerId>,
-    #[serde(default)]
-    robber_resume: RobberResume,
+    /// The phase to return to after a card or a 7 interrupted the turn.
+    #[serde(default, alias = "robber_resume")]
+    resume_phase: ResumePhase,
 }
 
 impl GameState {
@@ -887,7 +953,7 @@ impl GameState {
             turn_number: 0,
             played_development_card: false,
             largest_army_holder: None,
-            robber_resume: RobberResume::default(),
+            resume_phase: ResumePhase::default(),
         })
     }
 
@@ -966,8 +1032,9 @@ impl GameState {
             .collect()
     }
 
-    /// The edges where the active player may place a road now: during setup, or in the
-    /// main phase where the player can also pay for one.
+    /// The edges where the active player may place a road now: during setup, while
+    /// placing free roads from road building, or in the main phase where the player can
+    /// also pay for one.
     pub fn legal_edges(&self) -> Vec<EdgeId> {
         self.grid
             .edges()
@@ -1023,14 +1090,24 @@ impl GameState {
         let player = action.player;
         match action.kind {
             ActionKind::PlaceSettlement { corner } => self.check_setup_settlement(player, corner),
-            ActionKind::PlaceRoad { edge } => self.check_setup_road(player, edge),
+            ActionKind::PlaceRoad { edge } => match self.phase {
+                Phase::RoadBuilding { .. } => self.check_free_road(player, edge),
+                _ => self.check_setup_road(player, edge),
+            },
             ActionKind::Roll => self.check_phase(Phase::Roll),
             ActionKind::BuildRoad { edge } => self.check_build_road(player, edge),
             ActionKind::BuildSettlement { corner } => self.check_build_settlement(player, corner),
             ActionKind::BuildCity { corner } => self.check_build_city(player, corner),
             ActionKind::EndTurn => self.check_phase(Phase::Main),
             ActionKind::BuyDevelopmentCard => self.check_buy_development(player),
-            ActionKind::PlayKnight => self.check_play_knight(player),
+            ActionKind::PlayKnight => self.check_play_card(player, DevelopmentCard::Knight),
+            ActionKind::PlayRoadBuilding => {
+                self.check_play_card(player, DevelopmentCard::RoadBuilding)
+            }
+            ActionKind::PlayYearOfPlenty { cards } => self.check_year_of_plenty(player, &cards),
+            ActionKind::PlayMonopoly { .. } => {
+                self.check_play_card(player, DevelopmentCard::Monopoly)
+            }
             ActionKind::Discard { cards } => self.check_discard(player, &cards),
             ActionKind::MoveRobber { tile } => self.check_move_robber(tile),
             ActionKind::Steal { victim } => self.check_steal(player, victim),
@@ -1063,7 +1140,10 @@ impl GameState {
         let player = action.player;
         match action.kind {
             ActionKind::PlaceSettlement { corner } => self.place_setup_settlement(player, corner),
-            ActionKind::PlaceRoad { edge } => self.place_setup_road(player, edge),
+            ActionKind::PlaceRoad { edge } => match self.phase {
+                Phase::RoadBuilding { .. } => self.place_free_road(player, edge),
+                _ => self.place_setup_road(player, edge),
+            },
             ActionKind::Roll => self.roll(player),
             ActionKind::BuildRoad { edge } => self.build_road(player, edge),
             ActionKind::BuildSettlement { corner } => self.build_settlement(player, corner),
@@ -1071,6 +1151,9 @@ impl GameState {
             ActionKind::EndTurn => self.end_turn(),
             ActionKind::BuyDevelopmentCard => self.buy_development(player),
             ActionKind::PlayKnight => self.play_knight(player),
+            ActionKind::PlayRoadBuilding => self.play_road_building(player),
+            ActionKind::PlayYearOfPlenty { cards } => self.play_year_of_plenty(player, &cards),
+            ActionKind::PlayMonopoly { resource } => self.play_monopoly(player, resource),
             ActionKind::Discard { cards } => self.discard(player, &cards),
             ActionKind::MoveRobber { tile } => self.move_robber(player, tile),
             ActionKind::Steal { victim } => self.steal(player, victim),
@@ -1104,7 +1187,8 @@ impl GameState {
         }
     }
 
-    /// The road action that fits the phase: building in the main phase, placing otherwise.
+    /// The road action that fits the phase: building in the main phase, placing otherwise,
+    /// which covers setup and road building.
     fn road_action(&self, edge: EdgeId) -> Action {
         if self.phase == Phase::Main {
             Action::build_road(self.active, edge)
@@ -1321,17 +1405,19 @@ fn check_colours(colours: &[PlayerColour]) -> Result<(), NewGameError> {
 mod development;
 mod longest_road;
 mod player_trade;
+mod progress;
 mod robber;
 mod trade;
 mod turn;
 
+use development::ResumePhase;
 pub use development::{
     DevelopmentCard, HeldDevelopmentCard, DEVELOPMENT_COST, LARGEST_ARMY_MIN_KNIGHTS,
     LARGEST_ARMY_POINTS,
 };
 pub use longest_road::{LONGEST_ROAD_MIN_LENGTH, LONGEST_ROAD_POINTS};
 pub use player_trade::TradeOffer;
-use robber::RobberResume;
+pub use progress::{ROAD_BUILDING_ROADS, YEAR_OF_PLENTY_CARDS};
 pub use trade::{TradeRatios, BANK_RATIO};
 
 #[cfg(test)]
