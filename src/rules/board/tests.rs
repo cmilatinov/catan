@@ -25,7 +25,7 @@ fn boards_have_the_standard_terrain() {
 #[test]
 fn every_token_is_placed_once_and_none_on_the_desert() {
     for board in boards() {
-        let mut tokens: Vec<u8> = Vec::new();
+        let mut tokens: Vec<u32> = Vec::new();
         for tile in &board.tiles {
             match (tile.terrain, tile.token) {
                 (Terrain::Desert, token) => assert_eq!(token, None),

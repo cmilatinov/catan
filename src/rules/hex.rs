@@ -66,29 +66,47 @@ impl std::ops::Add for Axial {
 
 /// A tile of the board, an index into [`HexGrid::tiles`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct TileId(pub u8);
+pub struct TileId(pub u32);
 
 /// A corner of the board, where settlements and cities go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct CornerId(pub u8);
+pub struct CornerId(pub u32);
 
 /// An edge of the board, where roads and ports go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct EdgeId(pub u8);
+pub struct EdgeId(pub u32);
 
 impl TileId {
+    /// The id at `index` in the grid's tables.
+    pub fn from_index(index: usize) -> Self {
+        Self(u32::try_from(index).expect("ids fit in u32"))
+    }
+
+    /// The position of this id in the grid's tables.
     pub fn index(self) -> usize {
         self.0 as usize
     }
 }
 
 impl CornerId {
+    /// The id at `index` in the grid's tables.
+    pub fn from_index(index: usize) -> Self {
+        Self(u32::try_from(index).expect("ids fit in u32"))
+    }
+
+    /// The position of this id in the grid's tables.
     pub fn index(self) -> usize {
         self.0 as usize
     }
 }
 
 impl EdgeId {
+    /// The id at `index` in the grid's tables.
+    pub fn from_index(index: usize) -> Self {
+        Self(u32::try_from(index).expect("ids fit in u32"))
+    }
+
+    /// The position of this id in the grid's tables.
     pub fn index(self) -> usize {
         self.0 as usize
     }
@@ -157,7 +175,7 @@ impl HexGrid {
     /// A hexagonal board of every tile within `radius` steps of the centre tile.
     ///
     /// # Panics
-    /// If `radius` is negative or the board has more than 256 corners or edges.
+    /// If `radius` is negative.
     pub fn new(radius: i32) -> Self {
         assert!(radius >= 0, "board radius must not be negative");
 
@@ -174,7 +192,7 @@ impl HexGrid {
         let tile_ids: HashMap<Axial, TileId> = tiles
             .iter()
             .enumerate()
-            .map(|(i, &coord)| (coord, TileId(i as u8)))
+            .map(|(i, &coord)| (coord, TileId::from_index(i)))
             .collect();
 
         // Corners and edges are numbered in lattice order, so ids depend only on position.
@@ -194,21 +212,17 @@ impl HexGrid {
                 edge_set.insert(edge_key(a, b), (a.min(b), a.max(b)));
             }
         }
-        assert!(
-            corner_set.len() <= 256 && edge_set.len() <= 256,
-            "board too large for u8 ids"
-        );
 
         let corners: Vec<Lattice> = corner_set.into_iter().collect();
         let corner_ids: HashMap<Lattice, CornerId> = corners
             .iter()
             .enumerate()
-            .map(|(i, &key)| (key, CornerId(i as u8)))
+            .map(|(i, &key)| (key, CornerId::from_index(i)))
             .collect();
         let edge_ids: HashMap<Lattice, EdgeId> = edge_set
             .keys()
             .enumerate()
-            .map(|(i, &key)| (key, EdgeId(i as u8)))
+            .map(|(i, &key)| (key, EdgeId::from_index(i)))
             .collect();
         let edges: Vec<[CornerId; 2]> = edge_set
             .values()
@@ -223,7 +237,7 @@ impl HexGrid {
         let mut tile_neighbors = Vec::with_capacity(tiles.len());
 
         for (i, &coord) in tiles.iter().enumerate() {
-            let tile = TileId(i as u8);
+            let tile = TileId::from_index(i);
             let keys = corner_keys(coord);
             let these_corners = keys.map(|key| corner_ids[&key]);
             let these_edges: [EdgeId; 6] =
@@ -244,8 +258,8 @@ impl HexGrid {
             );
         }
         for (i, [a, b]) in edges.iter().enumerate() {
-            corner_edges[a.index()].push(EdgeId(i as u8));
-            corner_edges[b.index()].push(EdgeId(i as u8));
+            corner_edges[a.index()].push(EdgeId::from_index(i));
+            corner_edges[b.index()].push(EdgeId::from_index(i));
         }
 
         Self {
@@ -280,15 +294,15 @@ impl HexGrid {
     }
 
     pub fn tiles(&self) -> impl Iterator<Item = TileId> {
-        (0..self.tiles.len()).map(|i| TileId(i as u8))
+        (0..self.tiles.len()).map(TileId::from_index)
     }
 
     pub fn corners(&self) -> impl Iterator<Item = CornerId> {
-        (0..self.corners.len()).map(|i| CornerId(i as u8))
+        (0..self.corners.len()).map(CornerId::from_index)
     }
 
     pub fn edges(&self) -> impl Iterator<Item = EdgeId> {
-        (0..self.edges.len()).map(|i| EdgeId(i as u8))
+        (0..self.edges.len()).map(EdgeId::from_index)
     }
 
     /// The axial coordinate of a tile.

@@ -70,13 +70,13 @@ pub const STANDARD_TERRAIN: [(Terrain, usize); 6] = [
 ];
 
 /// The number tokens of the standard board, before shuffling.
-pub const STANDARD_TOKENS: [u8; 18] = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+pub const STANDARD_TOKENS: [u32; 18] = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
 
 /// The number of ports on the standard board.
 pub const PORT_COUNT: usize = 9;
 
 /// Whether a token is a red number, 6 or 8, which may not touch another red number.
-pub fn is_red_number(token: u8) -> bool {
+pub fn is_red_number(token: u32) -> bool {
     token == 6 || token == 8
 }
 
@@ -91,7 +91,7 @@ pub enum PortKind {
 
 impl PortKind {
     /// How many cards the port takes for one.
-    pub fn ratio(self) -> u8 {
+    pub fn ratio(self) -> u32 {
         match self {
             PortKind::Generic => 3,
             PortKind::Special(_) => 2,
@@ -111,7 +111,7 @@ pub struct Port {
 pub struct Tile {
     pub terrain: Terrain,
     /// The number token, 2 to 12; the desert has none.
-    pub token: Option<u8>,
+    pub token: Option<u32>,
 }
 
 /// A generated board. Tile, corner and edge ids are those of [`HexGrid::standard`].
@@ -154,7 +154,7 @@ impl Board {
             let mut tokens = STANDARD_TOKENS;
             rng.shuffle(&mut tokens);
             let mut draw = tokens.into_iter();
-            let placed: Vec<Option<u8>> = terrain
+            let placed: Vec<Option<u32>> = terrain
                 .iter()
                 .map(|&t| (t != Terrain::Desert).then(|| draw.next().unwrap()))
                 .collect();
@@ -185,7 +185,7 @@ impl Board {
     }
 }
 
-fn red_numbers_apart(grid: &HexGrid, tokens: &[Option<u8>]) -> bool {
+fn red_numbers_apart(grid: &HexGrid, tokens: &[Option<u32>]) -> bool {
     let red = |tile: TileId| tokens[tile.index()].is_some_and(is_red_number);
     grid.tiles()
         .filter(|&tile| red(tile))

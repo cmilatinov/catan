@@ -29,17 +29,18 @@ fn neighbours(grid: &HexGrid, corner: CornerId) -> Vec<CornerId> {
 /// legal road.
 fn play_step(state: &mut GameState, picks: &mut Rng) -> Vec<Event> {
     let player = state.active_player();
-    let action = match state.phase() {
-        Phase::SetupForward(SetupStep::Settlement) | Phase::SetupReverse(SetupStep::Settlement) => {
-            let corners = state.legal_corners();
-            Action::place_settlement(player, corners[picks.below(corners.len() as u32) as usize])
-        }
-        _ => {
-            let edges = state.legal_edges();
-            Action::place_road(player, edges[picks.below(edges.len() as u32) as usize])
-        }
+    let action = if state.phase().setup_step() == Some(SetupStep::Settlement) {
+        Action::place_settlement(player, pick(&state.legal_corners(), picks))
+    } else {
+        Action::place_road(player, pick(&state.legal_edges(), picks))
     };
     state.apply(&action).expect("a legal action is accepted")
+}
+
+/// A random item of `items`.
+fn pick<T: Copy>(items: &[T], picks: &mut Rng) -> T {
+    let count = u32::try_from(items.len()).unwrap();
+    items[picks.below(count) as usize]
 }
 
 /// Plays the whole setup with random legal placements.
@@ -375,20 +376,16 @@ fn the_desert_produces_nothing_for_a_second_settlement() {
     let mut picks = Rng::new(Seed(9));
     while state.phase() != Phase::SetupReverse(SetupStep::Settlement) {
         let player = state.active_player();
-        let action = match state.phase() {
-            Phase::SetupForward(SetupStep::Settlement) => {
-                let blocked = neighbours(state.grid(), corner);
-                let c = state
-                    .legal_corners()
-                    .into_iter()
-                    .find(|c| *c != corner && !blocked.contains(c))
-                    .unwrap();
-                Action::place_settlement(player, c)
-            }
-            _ => {
-                let edges = state.legal_edges();
-                Action::place_road(player, edges[picks.below(edges.len() as u32) as usize])
-            }
+        let action = if state.phase().setup_step() == Some(SetupStep::Settlement) {
+            let blocked = neighbours(state.grid(), corner);
+            let away = state
+                .legal_corners()
+                .into_iter()
+                .find(|c| *c != corner && !blocked.contains(c))
+                .unwrap();
+            Action::place_settlement(player, away)
+        } else {
+            Action::place_road(player, pick(&state.legal_edges(), &mut picks))
         };
         state.apply(&action).unwrap();
     }

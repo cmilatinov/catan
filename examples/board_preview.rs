@@ -45,23 +45,20 @@ fn play_setup(colours: &[PlayerColour], seed: u64) -> GameState {
     let mut picks = Rng::new(Seed(seed.wrapping_add(1)));
     while state.phase() != Phase::Roll {
         let player = state.active_player();
-        let action = match state.phase() {
-            Phase::SetupForward(SetupStep::Settlement)
-            | Phase::SetupReverse(SetupStep::Settlement) => {
-                let corners = state.legal_corners();
-                Action::place_settlement(
-                    player,
-                    corners[picks.below(corners.len() as u32) as usize],
-                )
-            }
-            _ => {
-                let edges = state.legal_edges();
-                Action::place_road(player, edges[picks.below(edges.len() as u32) as usize])
-            }
+        let action = if state.phase().setup_step() == Some(SetupStep::Settlement) {
+            Action::place_settlement(player, pick(&state.legal_corners(), &mut picks))
+        } else {
+            Action::place_road(player, pick(&state.legal_edges(), &mut picks))
         };
         state.apply(&action).expect("a legal placement is accepted");
     }
     state
+}
+
+/// A random item of `items`.
+fn pick<T: Copy>(items: &[T], picks: &mut Rng) -> T {
+    let count = u32::try_from(items.len()).expect("few enough items");
+    items[picks.below(count) as usize]
 }
 
 fn player_colour(colour: PlayerColour) -> &'static str {
@@ -100,8 +97,8 @@ fn resource_name(resource: Resource) -> &'static str {
     }
 }
 
-fn pips(token: u8) -> u8 {
-    6 - (7 - token as i32).unsigned_abs() as u8
+fn pips(token: u32) -> u32 {
+    6 - (7 - token as i32).unsigned_abs()
 }
 
 fn render(grid: &HexGrid, board: &Board, seed: u64, state: Option<&GameState>) -> String {
