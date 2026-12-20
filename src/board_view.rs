@@ -5,9 +5,9 @@ use calyx_engine::assets::mesh::Mesh;
 use calyx_engine::assets::texture::Texture;
 use calyx_engine::assets::{AssetHandle, AssetRef};
 use calyx_engine::component::{
-    Component, ComponentEventContext, ComponentID, ComponentMesh, ComponentStart,
-    ComponentTransform, ComponentUpdate, HookTarget, ReflectComponent, ReflectComponentStart,
-    ReflectComponentUpdate,
+    Component, ComponentEventContext, ComponentHud, ComponentID, ComponentMesh,
+    ComponentReadContext, ComponentStart, ComponentTransform, ComponentUpdate, HookTarget,
+    ReflectComponent, ReflectComponentHud, ReflectComponentStart, ReflectComponentUpdate,
 };
 use calyx_engine::input::Input;
 use calyx_engine::math::Transform;
@@ -15,17 +15,18 @@ use calyx_engine::reflect::{Reflect, ReflectDefault};
 use calyx_engine::registries::Registries;
 use calyx_engine::resource::Resources;
 use calyx_engine::scene::{GameObject, Scene};
+use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
 use calyx_engine::utils::{ReflectTypeUuidDynamic, TypeUuid};
 use serde::{Deserialize, Serialize};
 
-use crate::rules::{GameState, PlanePoint, PlayerColour, PortKind, Resource, Seed, Terrain};
+use crate::rules::{GameState, Phase, PlanePoint, PortKind, Resource, Terrain};
 
+mod screens;
 mod setup;
+use screens::{Lobby, NEW_GAME};
 use setup::{pick_pointer, SetupPieces, PLACE_ACTION};
 
 const TILE_RADIUS: f32 = 1.25;
-const PREVIEW_PLAYERS: [PlayerColour; 3] =
-    [PlayerColour::Red, PlayerColour::Blue, PlayerColour::Green];
 // The original tile model extends 0.06951 units below its top face.
 const TILE_TOP: f32 = TILE_RADIUS * 0.06951;
 const TOKEN_SCALE: f32 = TILE_RADIUS * 0.29;
@@ -33,12 +34,23 @@ const TOKEN_Y: f32 = TILE_TOP + TOKEN_SCALE * 0.088366;
 
 #[derive(Default, TypeUuid, Serialize, Deserialize, Component, Reflect)]
 #[uuid = "aeb54437-9032-4ff8-98b0-d4a674058b31"]
-#[reflect(Default, TypeUuidDynamic, Component, ComponentStart, ComponentUpdate)]
+#[reflect(
+    Default,
+    TypeUuidDynamic,
+    Component,
+    ComponentStart,
+    ComponentUpdate,
+    ComponentHud
+)]
 #[reflect_attr(name = "Board Controller")]
 #[serde(default)]
 pub struct BoardController {
-    /// Set before entering play mode to reproduce or change the deal.
-    seed: u64,
+    /// Optional initial seed shown in the new-game screen.
+    #[reflect_skip]
+    seed: Option<u64>,
+    #[serde(skip)]
+    #[reflect_skip]
+    lobby: Lobby,
     #[serde(skip)]
     #[reflect_skip]
     session: Option<BoardSession>,
@@ -54,11 +66,35 @@ struct BoardSession {
 
 impl ComponentStart for BoardController {
     fn start(this: HookTarget<Self>, ctx: ComponentEventContext) {
-        let Some(seed) = this.read(ctx.scene, |controller| controller.seed) else {
-            return;
-        };
-        let state = GameState::new(&PREVIEW_PLAYERS, Seed(seed))
-            .expect("three distinct default player colours");
+        this.write(ctx.scene, |controller| {
+            controller.lobby = Lobby::new(controller.seed)
+        });
+    }
+}
+
+impl ComponentHud for BoardController {
+    fn build_hud(
+        this: HookTarget<Self>,
+        ctx: ComponentReadContext,
+        ui: &mut UiArena,
+        viewport: UiRect,
+    ) -> Option<UiNodeHandle> {
+        this.read(ctx.scene, |controller| match &controller.session {
+            None => screens::start(ui, viewport, &controller.lobby),
+            Some(session) => match session.state.phase() {
+                Phase::GameOver { winner } => screens::win(ui, viewport, &session.state, winner),
+                _ => screens::scoreboard(ui, viewport, &session.state),
+            },
+        })
+    }
+}
+
+impl BoardController {
+    fn spawn_session(
+        ctx: &mut ComponentEventContext<'_>,
+        lobby: &Lobby,
+    ) -> ViewResult<BoardSession> {
+        let state = GameState::new(lobby.colours(), lobby.game_seed())?;
         let root = ctx.scene.create(
             Some(ComponentID {
                 name: "Generated board".into(),
@@ -71,31 +107,72 @@ impl ComponentStart for BoardController {
             registries: ctx.registries,
             root,
         };
-        match view
+        let setup = match view
             .spawn(&state)
             .and_then(|()| SetupPieces::new(&mut view, &state))
         {
-            Ok(setup) => {
-                this.write(view.scene, |controller| {
-                    controller.session = Some(BoardSession { state, setup, root });
-                });
-            }
+            Ok(setup) => setup,
             Err(error) => {
                 view.scene.delete(root);
-                eprintln!("Catan board could not be created: {error}");
+                return Err(error);
             }
-        }
+        };
+        Ok(BoardSession { state, setup, root })
     }
 }
 
 impl ComponentUpdate for BoardController {
     fn update(
         this: HookTarget<Self>,
-        ctx: ComponentEventContext,
+        mut ctx: ComponentEventContext,
         _resources: &mut Resources,
         input: &Input,
     ) {
-        if !input.action(PLACE_ACTION).just_pressed() {
+        let Some(play_phase) = this.read(ctx.scene, |controller| {
+            controller
+                .session
+                .as_ref()
+                .map(|session| session.state.phase())
+        }) else {
+            return;
+        };
+        if play_phase.is_none() {
+            let Some(lobby) = this.write(ctx.scene, |controller| {
+                controller.lobby.update(input);
+                controller.lobby
+            }) else {
+                return;
+            };
+            if input.hud_clicked(NEW_GAME) {
+                match Self::spawn_session(&mut ctx, &lobby) {
+                    Ok(session) => {
+                        this.write(ctx.scene, |controller| controller.session = Some(session));
+                    }
+                    Err(error) => {
+                        this.write(ctx.scene, |controller| controller.lobby.start_failed = true);
+                        eprintln!("Catan board could not be created: {error}");
+                    }
+                }
+            }
+            return;
+        }
+        if matches!(play_phase, Some(Phase::GameOver { .. })) {
+            if input.hud_clicked(NEW_GAME) {
+                let session = this
+                    .write(ctx.scene, |controller| {
+                        controller.lobby.start_failed = false;
+                        controller.session.take()
+                    })
+                    .flatten();
+                if let Some(session) = session {
+                    ctx.scene.delete(session.root);
+                }
+            }
+            return;
+        }
+        if play_phase.and_then(Phase::setup_step).is_none()
+            || !input.action(PLACE_ACTION).just_pressed()
+        {
             return;
         }
         let Some(point) = pick_pointer(ctx.scene, ctx.game_object, input) else {
