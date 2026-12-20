@@ -1,0 +1,28 @@
+[package]
+name = "catan"
+version = "0.1.0"
+edition = "2021"
+
+# Calyx project: a standalone crate, not part of the engine workspace.
+[workspace]
+
+[lib]
+name = "catan"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "catan-game"
+path = "src/game.rs"
+
+[dependencies]
+# Must be the same engine checkout the editor is built from, so the project
+# assembly links the editor's engine build (see calyx-rust
+# docs/design/project/project-assembly.md).
+calyx_engine = { path = "../calyx-rust/crates/calyx_engine" }
+eframe = { version = "0.31.1", features = ["wgpu", "persistence"] }
+inventory = "0.3.12"
+serde = { version = "1.0.189", features = ["derive"] }
+
+[profile.dev.build-override]
+debug = true
