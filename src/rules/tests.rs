@@ -1,9 +1,11 @@
 //! The rules stay free of the engine, so they build and test without it.
 
-const SOURCES: [(&str, &str); 7] = [
+const SOURCES: [(&str, &str); 9] = [
     ("rules.rs", include_str!("../rules.rs")),
     ("rules/board.rs", include_str!("board.rs")),
     ("rules/board/tests.rs", include_str!("board/tests.rs")),
+    ("rules/game.rs", include_str!("game.rs")),
+    ("rules/game/tests.rs", include_str!("game/tests.rs")),
     ("rules/hex.rs", include_str!("hex.rs")),
     ("rules/hex/tests.rs", include_str!("hex/tests.rs")),
     ("rules/rng.rs", include_str!("rng.rs")),

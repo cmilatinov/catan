@@ -2,10 +2,15 @@
 //! and networked play can reuse them.
 
 pub mod board;
+pub mod game;
 pub mod hex;
 pub mod rng;
 
 pub use board::{Board, Port, PortKind, Resource, Terrain, Tile};
+pub use game::{
+    Action, ActionKind, Building, BuildingKind, Event, GameState, NewGameError, Phase, Pieces,
+    Player, PlayerColour, PlayerId, Rejection, ResourceCounts, SetupStep,
+};
 pub use hex::{Axial, CornerId, EdgeId, HexGrid, PlanePoint, TileId};
 pub use rng::{Rng, Seed};
 

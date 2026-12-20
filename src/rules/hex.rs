@@ -133,7 +133,7 @@ fn lattice_point(lattice: Lattice, tile_radius: f32) -> PlanePoint {
 }
 
 /// The tiles, corners and edges of a hexagonal board and how they touch.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HexGrid {
     radius: i32,
     tiles: Vec<Axial>,

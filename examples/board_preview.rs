@@ -1,11 +1,17 @@
 //! Writes an SVG preview of a generated board, for checking board generation by eye.
 //!
-//! `cargo run --example board_preview -- <seed> [out.svg]`
+//! `cargo run --example board_preview -- <seed> [out.svg] [players]`
+//!
+//! With a player count (3 or 4), it also replays a setup of random legal placements, drawn
+//! from the seed, and draws the settlements, roads and starting hands in player colours.
 
 use std::fmt::Write as _;
 
 use catan::rules::board::is_red_number;
-use catan::rules::{Board, HexGrid, PlanePoint, PortKind, Resource, Seed, Terrain};
+use catan::rules::{
+    Action, Board, GameState, HexGrid, Phase, PlanePoint, PlayerColour, PortKind, Resource, Rng,
+    Seed, SetupStep, Terrain,
+};
 
 const SIZE: f32 = 1200.0;
 const SCALE: f32 = 105.0;
@@ -17,11 +23,55 @@ fn main() {
         .map(|s| s.parse().expect("the seed is a u64"))
         .unwrap_or(0);
     let out = args.next().unwrap_or_else(|| format!("board-{seed}.svg"));
+    let players: Option<usize> = args
+        .next()
+        .map(|s| s.parse().expect("the player count is 3 or 4"));
 
     let grid = HexGrid::standard();
-    let board = Board::from_seed(Seed(seed));
-    std::fs::write(&out, render(&grid, &board, seed)).expect("write the svg");
+    let svg = match players {
+        None => render(&grid, &Board::from_seed(Seed(seed)), seed, None),
+        Some(count) => {
+            let state = play_setup(&PlayerColour::ALL[..count], seed);
+            render(&grid, state.board(), seed, Some(&state))
+        }
+    };
+    std::fs::write(&out, svg).expect("write the svg");
     println!("{out}");
+}
+
+/// Plays a whole setup of random legal placements, the picks drawn from `seed`.
+fn play_setup(colours: &[PlayerColour], seed: u64) -> GameState {
+    let mut state = GameState::new(colours, Seed(seed)).expect("a valid new game");
+    let mut picks = Rng::new(Seed(seed.wrapping_add(1)));
+    while state.phase() != Phase::Roll {
+        let player = state.active_player();
+        let action = match state.phase() {
+            Phase::SetupForward(SetupStep::Settlement)
+            | Phase::SetupReverse(SetupStep::Settlement) => {
+                let corners = state.legal_corners();
+                Action::place_settlement(
+                    player,
+                    corners[picks.below(corners.len() as u32) as usize],
+                )
+            }
+            _ => {
+                let edges = state.legal_edges();
+                Action::place_road(player, edges[picks.below(edges.len() as u32) as usize])
+            }
+        };
+        state.apply(&action).expect("a legal placement is accepted");
+    }
+    state
+}
+
+fn player_colour(colour: PlayerColour) -> &'static str {
+    match colour {
+        PlayerColour::Red => "#d32f2f",
+        PlayerColour::Blue => "#1e63d6",
+        PlayerColour::Green => "#1b8a3a",
+        PlayerColour::Orange => "#f57c00",
+        PlayerColour::Purple => "#7b3fb5",
+    }
 }
 
 /// Table plane to SVG: `+z` points up the image.
@@ -54,7 +104,7 @@ fn pips(token: u8) -> u8 {
     6 - (7 - token as i32).unsigned_abs() as u8
 }
 
-fn render(grid: &HexGrid, board: &Board, seed: u64) -> String {
+fn render(grid: &HexGrid, board: &Board, seed: u64, state: Option<&GameState>) -> String {
     let mut s = String::new();
     let _ = writeln!(
         s,
@@ -170,6 +220,75 @@ fn render(grid: &HexGrid, board: &Board, seed: u64) -> String {
         }
     }
 
+    if let Some(state) = state {
+        render_pieces(&mut s, grid, state);
+    }
+
     let _ = writeln!(s, "</svg>");
     s
+}
+
+/// Roads, settlements and each player's hand after setup.
+fn render_pieces(s: &mut String, grid: &HexGrid, state: &GameState) {
+    for edge in grid.edges() {
+        let Some(owner) = state.road(edge) else {
+            continue;
+        };
+        let colour = player_colour(state.player(owner).colour);
+        let [a, b] = grid
+            .edge_corners(edge)
+            .map(|c| svg(grid.corner_position(c, 1.0)));
+        // Shorten the road so the settlement at its end stays visible.
+        let (ax, ay) = (a.0 + (b.0 - a.0) * 0.18, a.1 + (b.1 - a.1) * 0.18);
+        let (bx, by) = (b.0 + (a.0 - b.0) * 0.18, b.1 + (a.1 - b.1) * 0.18);
+        let _ = writeln!(
+            s,
+            r##"<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" stroke="#111" stroke-width="16" stroke-linecap="round"/>"##
+        );
+        let _ = writeln!(
+            s,
+            r##"<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" stroke="{colour}" stroke-width="10" stroke-linecap="round"/>"##
+        );
+    }
+    for corner in grid.corners() {
+        let Some(building) = state.building(corner) else {
+            continue;
+        };
+        let colour = player_colour(state.player(building.owner).colour);
+        let (x, y) = svg(grid.corner_position(corner, 1.0));
+        let _ = writeln!(
+            s,
+            r##"<polygon transform="translate({x},{y})" points="-14,14 14,14 14,-4 0,-18 -14,-4" fill="{colour}" stroke="#111" stroke-width="3" stroke-linejoin="round"/>"##
+        );
+    }
+
+    let _ = writeln!(
+        s,
+        r##"<text x="30" y="95" font-size="22" fill="#fff">Setup done, player 1 to roll</text>"##
+    );
+    for (i, player) in state.players().iter().enumerate() {
+        let y = 1200.0 - 30.0 - (state.players().len() - 1 - i) as f32 * 36.0;
+        let hand: Vec<String> = Resource::ALL
+            .into_iter()
+            .filter(|&r| player.hand.get(r) > 0)
+            .map(|r| format!("{} {}", player.hand.get(r), resource_name(r)))
+            .collect();
+        let _ = writeln!(
+            s,
+            r##"<rect x="30" y="{}" width="24" height="24" fill="{}" stroke="#111" stroke-width="2"/>"##,
+            y - 20.0,
+            player_colour(player.colour)
+        );
+        let _ = writeln!(
+            s,
+            r##"<text x="64" y="{y}" font-size="22" fill="#fff">Player {} ({:?}): {}</text>"##,
+            i + 1,
+            player.colour,
+            if hand.is_empty() {
+                "no cards".to_string()
+            } else {
+                hand.join(", ")
+            }
+        );
+    }
 }
