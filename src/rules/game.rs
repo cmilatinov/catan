@@ -3,8 +3,11 @@
 //! [`GameState::apply`] is the single entry point. It checks an [`Action`] against the
 //! rules, then either changes the state and returns what happened as [`Event`]s, or returns
 //! a [`Rejection`] naming the broken rule and leaves the state as it was. The queries
-//! [`GameState::legal_corners`] and [`GameState::legal_edges`] tell a UI where the active
-//! player may place a piece.
+//! [`GameState::legal_corners`], [`GameState::legal_edges`] and
+//! [`GameState::legal_city_corners`] tell a UI where the active player may place a piece.
+//!
+//! Setup placement lives here; rolling, production, building, ending a turn and victory
+//! live in the `turn` submodule.
 //!
 //! The state holds the seeded generator the board was drawn from, so a seed and an action
 //! list replay a whole game.
@@ -30,6 +33,32 @@ pub const SETTLEMENTS_PER_PLAYER: u32 = 5;
 pub const CITIES_PER_PLAYER: u32 = 4;
 /// Cards of each resource the bank starts with.
 pub const BANK_PER_RESOURCE: u32 = 19;
+/// The victory points that win the game.
+pub const POINTS_TO_WIN: u32 = 10;
+/// A road costs a brick and a wood.
+pub const ROAD_COST: ResourceCounts = ResourceCounts {
+    brick: 1,
+    wood: 1,
+    sheep: 0,
+    wheat: 0,
+    stone: 0,
+};
+/// A settlement costs a brick, a wood, a sheep and a wheat.
+pub const SETTLEMENT_COST: ResourceCounts = ResourceCounts {
+    brick: 1,
+    wood: 1,
+    sheep: 1,
+    wheat: 1,
+    stone: 0,
+};
+/// A city costs two wheat and three stone.
+pub const CITY_COST: ResourceCounts = ResourceCounts {
+    brick: 0,
+    wood: 0,
+    sheep: 0,
+    wheat: 2,
+    stone: 3,
+};
 
 /// A player, by seat. Seat order is turn order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -119,6 +148,27 @@ impl ResourceCounts {
         self.brick + self.wood + self.sheep + self.wheat + self.stone
     }
 
+    /// Whether there are at least as many cards of every resource as `cost` asks for.
+    pub fn covers(&self, cost: &ResourceCounts) -> bool {
+        Resource::ALL
+            .into_iter()
+            .all(|resource| self.get(resource) >= cost.get(resource))
+    }
+
+    pub fn add_counts(&mut self, counts: &ResourceCounts) {
+        for resource in Resource::ALL {
+            self.add(resource, counts.get(resource));
+        }
+    }
+
+    /// # Panics
+    /// If these counts do not cover `counts`.
+    pub fn remove_counts(&mut self, counts: &ResourceCounts) {
+        for resource in Resource::ALL {
+            self.remove(resource, counts.get(resource));
+        }
+    }
+
     fn count_mut(&mut self, resource: Resource) -> &mut u32 {
         match resource {
             Resource::Brick => &mut self.brick,
@@ -164,6 +214,24 @@ pub enum BuildingKind {
     City,
 }
 
+impl BuildingKind {
+    /// The victory points the building is worth.
+    pub fn victory_points(self) -> u32 {
+        match self {
+            BuildingKind::Settlement => 1,
+            BuildingKind::City => 2,
+        }
+    }
+
+    /// The cards each adjacent producing tile pays the building.
+    pub fn production(self) -> u32 {
+        match self {
+            BuildingKind::Settlement => 1,
+            BuildingKind::City => 2,
+        }
+    }
+}
+
 /// A building on a corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Building {
@@ -181,7 +249,7 @@ pub enum SetupStep {
     },
 }
 
-/// Where the game is. Later rules add the robber, main and game-over phases.
+/// Where the game is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Phase {
     /// The first round of setup, in turn order.
@@ -190,15 +258,35 @@ pub enum Phase {
     SetupReverse(SetupStep),
     /// The active player rolls the dice.
     Roll,
+    /// The active player rolled a 7. The robber rules (discards, moving the robber and
+    /// stealing) take the game on from here; until they land, no action leaves this phase.
+    Robber,
+    /// The active player has rolled and may build, then ends the turn.
+    Main,
+    /// `winner` reached 10 victory points; every further action is rejected.
+    GameOver { winner: PlayerId },
 }
 
 impl Phase {
-    /// The setup step, or `None` once setup is over.
+    /// The setup step, or `None` outside setup.
     pub fn setup_step(self) -> Option<SetupStep> {
         match self {
             Phase::SetupForward(step) | Phase::SetupReverse(step) => Some(step),
-            Phase::Roll => None,
+            Phase::Roll | Phase::Robber | Phase::Main | Phase::GameOver { .. } => None,
         }
+    }
+}
+
+/// The two dice of one roll, each 1 to 6.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dice {
+    pub first: u32,
+    pub second: u32,
+}
+
+impl Dice {
+    pub fn total(self) -> u32 {
+        self.first + self.second
     }
 }
 
@@ -216,6 +304,16 @@ pub enum ActionKind {
     PlaceSettlement { corner: CornerId },
     /// Place a road during setup.
     PlaceRoad { edge: EdgeId },
+    /// Roll the dice at the start of a turn.
+    Roll,
+    /// Pay for a road and build it on `edge`.
+    BuildRoad { edge: EdgeId },
+    /// Pay for a settlement and build it on `corner`.
+    BuildSettlement { corner: CornerId },
+    /// Pay for a city and upgrade the player's settlement on `corner` to it.
+    BuildCity { corner: CornerId },
+    /// End the turn; the next player rolls.
+    EndTurn,
 }
 
 impl Action {
@@ -232,6 +330,41 @@ impl Action {
             kind: ActionKind::PlaceRoad { edge },
         }
     }
+
+    pub fn roll(player: PlayerId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::Roll,
+        }
+    }
+
+    pub fn build_road(player: PlayerId, edge: EdgeId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::BuildRoad { edge },
+        }
+    }
+
+    pub fn build_settlement(player: PlayerId, corner: CornerId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::BuildSettlement { corner },
+        }
+    }
+
+    pub fn build_city(player: PlayerId, corner: CornerId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::BuildCity { corner },
+        }
+    }
+
+    pub fn end_turn(player: PlayerId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::EndTurn,
+        }
+    }
 }
 
 /// Something that happened as the result of an action, for the UI to show.
@@ -245,16 +378,38 @@ pub enum Event {
         player: PlayerId,
         edge: EdgeId,
     },
-    /// The bank paid `player` one `resource` for the tile `tile`.
+    /// The settlement on `corner` became a city.
+    CityPlaced {
+        player: PlayerId,
+        corner: CornerId,
+    },
+    /// The bank paid `player` `count` of `resource` for the tile `tile`.
     ResourceGranted {
         player: PlayerId,
         resource: Resource,
+        count: u32,
         tile: TileId,
+    },
+    /// `player` rolled `dice`.
+    DiceRolled {
+        player: PlayerId,
+        dice: Dice,
+    },
+    /// The bank held fewer `resource` than the `owed` cards a roll produced, so nobody got
+    /// any.
+    BankShortage {
+        resource: Resource,
+        owed: u32,
     },
     /// `player` is now the active player, in `phase`.
     TurnStarted {
         player: PlayerId,
         phase: Phase,
+    },
+    /// `player` reached `points` victory points and won.
+    GameWon {
+        player: PlayerId,
+        points: u32,
     },
 }
 
@@ -283,6 +438,19 @@ pub enum Rejection {
     NoSettlementsLeft,
     /// The player has no roads left.
     NoRoadsLeft,
+    /// The player has no cities left.
+    NoCitiesLeft,
+    /// The player's hand does not cover `cost`.
+    CannotAfford { cost: ResourceCounts },
+    /// A built road must touch the player's road or building, and may not pass through
+    /// another player's building to reach the player's road.
+    RoadNotConnected,
+    /// A built settlement must stand at the end of one of the player's roads.
+    SettlementNotConnected,
+    /// A city must replace one of the player's own settlements.
+    NotYourSettlement,
+    /// The game is over; `winner` won.
+    GameOver { winner: PlayerId },
 }
 
 impl fmt::Display for Rejection {
@@ -307,6 +475,21 @@ impl fmt::Display for Rejection {
             ),
             Rejection::NoSettlementsLeft => write!(f, "no settlements left"),
             Rejection::NoRoadsLeft => write!(f, "no roads left"),
+            Rejection::NoCitiesLeft => write!(f, "no cities left"),
+            Rejection::CannotAfford { cost } => write!(f, "the hand does not cover {cost:?}"),
+            Rejection::RoadNotConnected => {
+                write!(f, "the road must connect to the player's road or building")
+            }
+            Rejection::SettlementNotConnected => {
+                write!(
+                    f,
+                    "the settlement must stand at the end of the player's road"
+                )
+            }
+            Rejection::NotYourSettlement => {
+                write!(f, "a city must replace one of the player's settlements")
+            }
+            Rejection::GameOver { winner } => write!(f, "player {} has won", winner.0),
         }
     }
 }
@@ -354,6 +537,8 @@ pub struct GameState {
     roads: BTreeMap<EdgeId, PlayerId>,
     phase: Phase,
     active: PlayerId,
+    /// The most recent roll, if anyone has rolled yet.
+    last_roll: Option<Dice>,
 }
 
 impl GameState {
@@ -385,6 +570,7 @@ impl GameState {
             roads: BTreeMap::new(),
             phase: Phase::SetupForward(SetupStep::Settlement),
             active: PlayerId(0),
+            last_roll: None,
         })
     }
 
@@ -436,35 +622,117 @@ impl GameState {
         self.roads.get(&edge).copied()
     }
 
-    /// The corners where the active player may place a settlement now.
+    /// The most recent roll, if anyone has rolled yet.
+    pub fn last_roll(&self) -> Option<Dice> {
+        self.last_roll
+    }
+
+    /// The victory points `player` holds: one per settlement, two per city.
+    pub fn victory_points(&self, player: PlayerId) -> u32 {
+        self.buildings
+            .values()
+            .filter(|building| building.owner == player)
+            .map(|building| building.kind.victory_points())
+            .sum()
+    }
+
+    /// The corners where the active player may place a settlement now: during setup, or
+    /// in the main phase where the player can also pay for one.
     pub fn legal_corners(&self) -> Vec<CornerId> {
         self.grid
             .corners()
-            .filter(|&corner| self.check_settlement(self.active, corner).is_ok())
+            .filter(|&corner| self.check(&self.settlement_action(corner)).is_ok())
             .collect()
     }
 
-    /// The edges where the active player may place a road now.
+    /// The edges where the active player may place a road now: during setup, or in the
+    /// main phase where the player can also pay for one.
     pub fn legal_edges(&self) -> Vec<EdgeId> {
         self.grid
             .edges()
-            .filter(|&edge| self.check_road(self.active, edge).is_ok())
+            .filter(|&edge| self.check(&self.road_action(edge)).is_ok())
+            .collect()
+    }
+
+    /// The corners where the active player may build a city now.
+    pub fn legal_city_corners(&self) -> Vec<CornerId> {
+        self.grid
+            .corners()
+            .filter(|&corner| self.check(&Action::build_city(self.active, corner)).is_ok())
             .collect()
     }
 
     /// Applies `action`. On success the state changes and the events say how; on rejection
     /// the state is unchanged, because every rule is checked before anything changes.
+    /// Victory is checked after every accepted action.
     pub fn apply(&mut self, action: &Action) -> Result<Vec<Event>, Rejection> {
+        self.check(action)?;
+        let mut events = self.perform(action);
+        events.extend(self.end_game_if_won(action.player));
+        Ok(events)
+    }
+
+    /// Checks `action` against every rule without changing anything.
+    fn check(&self, action: &Action) -> Result<(), Rejection> {
+        self.check_game_not_over()?;
+        self.check_turn(action.player)?;
+        let player = action.player;
         match action.kind {
-            ActionKind::PlaceSettlement { corner } => {
-                self.check_settlement(action.player, corner)?;
-                Ok(self.place_settlement(action.player, corner))
-            }
-            ActionKind::PlaceRoad { edge } => {
-                self.check_road(action.player, edge)?;
-                Ok(self.place_road(action.player, edge))
-            }
+            ActionKind::PlaceSettlement { corner } => self.check_setup_settlement(player, corner),
+            ActionKind::PlaceRoad { edge } => self.check_setup_road(player, edge),
+            ActionKind::Roll => self.check_phase(Phase::Roll),
+            ActionKind::BuildRoad { edge } => self.check_build_road(player, edge),
+            ActionKind::BuildSettlement { corner } => self.check_build_settlement(player, corner),
+            ActionKind::BuildCity { corner } => self.check_build_city(player, corner),
+            ActionKind::EndTurn => self.check_phase(Phase::Main),
         }
+    }
+
+    /// Carries out a checked action.
+    fn perform(&mut self, action: &Action) -> Vec<Event> {
+        let player = action.player;
+        match action.kind {
+            ActionKind::PlaceSettlement { corner } => self.place_setup_settlement(player, corner),
+            ActionKind::PlaceRoad { edge } => self.place_setup_road(player, edge),
+            ActionKind::Roll => self.roll(player),
+            ActionKind::BuildRoad { edge } => self.build_road(player, edge),
+            ActionKind::BuildSettlement { corner } => self.build_settlement(player, corner),
+            ActionKind::BuildCity { corner } => self.build_city(player, corner),
+            ActionKind::EndTurn => self.end_turn(),
+        }
+    }
+
+    /// The settlement action that fits the phase: building in the main phase, placing
+    /// otherwise.
+    fn settlement_action(&self, corner: CornerId) -> Action {
+        if self.phase == Phase::Main {
+            Action::build_settlement(self.active, corner)
+        } else {
+            Action::place_settlement(self.active, corner)
+        }
+    }
+
+    /// The road action that fits the phase: building in the main phase, placing otherwise.
+    fn road_action(&self, edge: EdgeId) -> Action {
+        if self.phase == Phase::Main {
+            Action::build_road(self.active, edge)
+        } else {
+            Action::place_road(self.active, edge)
+        }
+    }
+
+    fn check_game_not_over(&self) -> Result<(), Rejection> {
+        match self.phase {
+            Phase::GameOver { winner } => Err(Rejection::GameOver { winner }),
+            _ => Ok(()),
+        }
+    }
+
+    fn check_phase(&self, phase: Phase) -> Result<(), Rejection> {
+        if self.phase != phase {
+            return Err(Rejection::WrongPhase { phase: self.phase });
+        }
+        Ok(())
     }
 
     fn check_turn(&self, player: PlayerId) -> Result<(), Rejection> {
@@ -479,11 +747,27 @@ impl GameState {
         Ok(())
     }
 
-    fn check_settlement(&self, player: PlayerId, corner: CornerId) -> Result<(), Rejection> {
-        self.check_turn(player)?;
+    fn check_setup_settlement(&self, player: PlayerId, corner: CornerId) -> Result<(), Rejection> {
         if self.phase.setup_step() != Some(SetupStep::Settlement) {
             return Err(Rejection::WrongPhase { phase: self.phase });
         }
+        self.check_settlement_site(corner)?;
+        self.check_settlement_left(player)
+    }
+
+    fn check_setup_road(&self, player: PlayerId, edge: EdgeId) -> Result<(), Rejection> {
+        let Some(SetupStep::Road { settlement }) = self.phase.setup_step() else {
+            return Err(Rejection::WrongPhase { phase: self.phase });
+        };
+        self.check_free_edge(edge)?;
+        if !self.grid.edge_corners(edge).contains(&settlement) {
+            return Err(Rejection::RoadNotAttached { settlement });
+        }
+        self.check_road_left(player)
+    }
+
+    /// A settlement may go on a corner of the board with no building on it or next to it.
+    fn check_settlement_site(&self, corner: CornerId) -> Result<(), Rejection> {
         if corner.index() >= self.grid.corner_count() {
             return Err(Rejection::UnknownCorner);
         }
@@ -495,26 +779,28 @@ impl GameState {
                 return Err(Rejection::TooCloseToBuilding { neighbour });
             }
         }
-        if self.player(player).pieces.settlements == 0 {
-            return Err(Rejection::NoSettlementsLeft);
-        }
         Ok(())
     }
 
-    fn check_road(&self, player: PlayerId, edge: EdgeId) -> Result<(), Rejection> {
-        self.check_turn(player)?;
-        let Some(SetupStep::Road { settlement }) = self.phase.setup_step() else {
-            return Err(Rejection::WrongPhase { phase: self.phase });
-        };
+    /// A road may go on an edge of the board with no road on it.
+    fn check_free_edge(&self, edge: EdgeId) -> Result<(), Rejection> {
         if edge.index() >= self.grid.edge_count() {
             return Err(Rejection::UnknownEdge);
         }
         if self.roads.contains_key(&edge) {
             return Err(Rejection::EdgeOccupied);
         }
-        if !self.grid.edge_corners(edge).contains(&settlement) {
-            return Err(Rejection::RoadNotAttached { settlement });
+        Ok(())
+    }
+
+    fn check_settlement_left(&self, player: PlayerId) -> Result<(), Rejection> {
+        if self.player(player).pieces.settlements == 0 {
+            return Err(Rejection::NoSettlementsLeft);
         }
+        Ok(())
+    }
+
+    fn check_road_left(&self, player: PlayerId) -> Result<(), Rejection> {
         if self.player(player).pieces.roads == 0 {
             return Err(Rejection::NoRoadsLeft);
         }
@@ -522,15 +808,8 @@ impl GameState {
     }
 
     /// Places a checked setup settlement; the player places a road touching it next.
-    fn place_settlement(&mut self, player: PlayerId, corner: CornerId) -> Vec<Event> {
-        let building = Building {
-            owner: player,
-            kind: BuildingKind::Settlement,
-        };
-        self.buildings.insert(corner, building);
-        self.players[player.index()].pieces.settlements -= 1;
-        let mut events = vec![Event::SettlementPlaced { player, corner }];
-
+    fn place_setup_settlement(&mut self, player: PlayerId, corner: CornerId) -> Vec<Event> {
+        let mut events = self.place_settlement(player, corner);
         let road_step = SetupStep::Road { settlement: corner };
         match self.phase {
             Phase::SetupForward(_) => {
@@ -540,23 +819,38 @@ impl GameState {
                 events.extend(self.pay_second_settlement(player, corner));
                 self.phase = Phase::SetupReverse(road_step);
             }
-            Phase::Roll => unreachable!("settlements are only placed during setup"),
+            _ => unreachable!("setup settlements are only placed during setup"),
         }
         events
     }
 
     /// Places a checked setup road, which ends the player's setup turn.
+    fn place_setup_road(&mut self, player: PlayerId, edge: EdgeId) -> Vec<Event> {
+        let mut events = self.place_road(player, edge);
+        self.pass_setup_turn();
+        events.push(Event::TurnStarted {
+            player: self.active,
+            phase: self.phase,
+        });
+        events
+    }
+
+    /// Puts one of `player`'s settlements on `corner`.
+    fn place_settlement(&mut self, player: PlayerId, corner: CornerId) -> Vec<Event> {
+        let building = Building {
+            owner: player,
+            kind: BuildingKind::Settlement,
+        };
+        self.buildings.insert(corner, building);
+        self.players[player.index()].pieces.settlements -= 1;
+        vec![Event::SettlementPlaced { player, corner }]
+    }
+
+    /// Puts one of `player`'s roads on `edge`.
     fn place_road(&mut self, player: PlayerId, edge: EdgeId) -> Vec<Event> {
         self.roads.insert(edge, player);
         self.players[player.index()].pieces.roads -= 1;
-        self.pass_setup_turn();
-        vec![
-            Event::RoadPlaced { player, edge },
-            Event::TurnStarted {
-                player: self.active,
-                phase: self.phase,
-            },
-        ]
+        vec![Event::RoadPlaced { player, edge }]
     }
 
     /// Pays one resource from each producing tile around a second setup settlement.
@@ -573,6 +867,7 @@ impl GameState {
             events.push(Event::ResourceGranted {
                 player,
                 resource,
+                count: 1,
                 tile,
             });
         }
@@ -602,7 +897,7 @@ impl GameState {
                     self.phase = Phase::SetupReverse(SetupStep::Settlement);
                 }
             }
-            Phase::Roll => unreachable!("roads are only placed during setup here"),
+            _ => unreachable!("setup turns only pass during setup"),
         }
     }
 
@@ -629,6 +924,8 @@ fn check_colours(colours: &[PlayerColour]) -> Result<(), NewGameError> {
     }
     Ok(())
 }
+
+mod turn;
 
 #[cfg(test)]
 mod tests;

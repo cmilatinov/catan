@@ -1,16 +1,23 @@
 //! Writes an SVG preview of a generated board, for checking board generation by eye.
 //!
-//! `cargo run --example board_preview -- <seed> [out.svg] [players]`
+//! `cargo run --example board_preview -- <seed> [out.svg] [players] [turns]`
 //!
 //! With a player count (3 or 4), it also replays a setup of random legal placements, drawn
-//! from the seed, and draws the settlements, roads and starting hands in player colours.
+//! from the seed, and draws the settlements, roads and hands in player colours. With a turn
+//! count, it then plays up to that many turns of random legal actions (a roll, then
+//! cities, settlements and roads while the player can pay, then the end of the turn) and
+//! draws the last roll, every hand and the victory points, and the winner if there is one.
+//!
+//! The robber rules are not written yet, so a 7 would stop the game in the robber phase.
+//! The preview skips that phase by editing the serialized state, and the game goes on as if
+//! the robber had been dealt with.
 
 use std::fmt::Write as _;
 
 use catan::rules::board::is_red_number;
 use catan::rules::{
-    Action, Board, GameState, HexGrid, Phase, PlanePoint, PlayerColour, PortKind, Resource, Rng,
-    Seed, SetupStep, Terrain,
+    Action, Board, BuildingKind, GameState, HexGrid, Phase, PlanePoint, PlayerColour, PlayerId,
+    PortKind, Resource, Rng, Seed, SetupStep, Terrain,
 };
 
 const SIZE: f32 = 1200.0;
@@ -26,17 +33,30 @@ fn main() {
     let players: Option<usize> = args
         .next()
         .map(|s| s.parse().expect("the player count is 3 or 4"));
+    let turns: u32 = args
+        .next()
+        .map(|s| s.parse().expect("the turn count is a u32"))
+        .unwrap_or(0);
 
     let grid = HexGrid::standard();
     let svg = match players {
         None => render(&grid, &Board::from_seed(Seed(seed)), seed, None),
         Some(count) => {
-            let state = play_setup(&PlayerColour::ALL[..count], seed);
-            render(&grid, state.board(), seed, Some(&state))
+            let mut state = play_setup(&PlayerColour::ALL[..count], seed);
+            let mut picks = Rng::new(Seed(seed.wrapping_add(2)));
+            let played = play_turns(&mut state, turns, &mut picks);
+            let summary = Summary { turns: played };
+            render(&grid, state.board(), seed, Some((&state, summary)))
         }
     };
     std::fs::write(&out, svg).expect("write the svg");
     println!("{out}");
+}
+
+/// What the preview played, for the caption.
+#[derive(Clone, Copy)]
+struct Summary {
+    turns: u32,
 }
 
 /// Plays a whole setup of random legal placements, the picks drawn from `seed`.
@@ -53,6 +73,53 @@ fn play_setup(colours: &[PlayerColour], seed: u64) -> GameState {
         state.apply(&action).expect("a legal placement is accepted");
     }
     state
+}
+
+/// Plays up to `turns` turns of random legal actions, or until someone wins. Returns the
+/// number of turns started.
+fn play_turns(state: &mut GameState, turns: u32, picks: &mut Rng) -> u32 {
+    let mut played = 0;
+    while played < turns && !matches!(state.phase(), Phase::GameOver { .. }) {
+        played += 1;
+        let player = state.active_player();
+        state
+            .apply(&Action::roll(player))
+            .expect("the roll is legal");
+        if state.phase() == Phase::Robber {
+            skip_robber(state);
+        }
+        while state.phase() == Phase::Main {
+            let action = main_action(state, picks);
+            state.apply(&action).expect("a legal action is accepted");
+        }
+    }
+    played
+}
+
+/// A random legal main-phase action: a city if one can be built, else a settlement, else
+/// (half the time) a road, else the end of the turn.
+fn main_action(state: &GameState, picks: &mut Rng) -> Action {
+    let player = state.active_player();
+    let cities = state.legal_city_corners();
+    let corners = state.legal_corners();
+    let edges = state.legal_edges();
+    if !cities.is_empty() {
+        Action::build_city(player, pick(&cities, picks))
+    } else if !corners.is_empty() {
+        Action::build_settlement(player, pick(&corners, picks))
+    } else if !edges.is_empty() && picks.below(2) == 0 {
+        Action::build_road(player, pick(&edges, picks))
+    } else {
+        Action::end_turn(player)
+    }
+}
+
+/// Moves a game stopped in the robber phase on to the main phase. The robber rules come in
+/// a later change; until then only the serialized state can leave the phase.
+fn skip_robber(state: &mut GameState) {
+    let mut value = serde_json::to_value(&*state).expect("the state serializes");
+    value["phase"] = serde_json::to_value(Phase::Main).expect("the phase serializes");
+    *state = serde_json::from_value(value).expect("the edited state deserializes");
 }
 
 /// A random item of `items`.
@@ -101,7 +168,7 @@ fn pips(token: u32) -> u32 {
     6 - (7 - token as i32).unsigned_abs()
 }
 
-fn render(grid: &HexGrid, board: &Board, seed: u64, state: Option<&GameState>) -> String {
+fn render(grid: &HexGrid, board: &Board, seed: u64, game: Option<(&GameState, Summary)>) -> String {
     let mut s = String::new();
     let _ = writeln!(
         s,
@@ -217,16 +284,18 @@ fn render(grid: &HexGrid, board: &Board, seed: u64, state: Option<&GameState>) -
         }
     }
 
-    if let Some(state) = state {
-        render_pieces(&mut s, grid, state);
+    if let Some((state, summary)) = game {
+        render_roads(&mut s, grid, state);
+        render_buildings(&mut s, grid, state);
+        render_status(&mut s, state, summary);
+        render_players(&mut s, state);
     }
 
     let _ = writeln!(s, "</svg>");
     s
 }
 
-/// Roads, settlements and each player's hand after setup.
-fn render_pieces(s: &mut String, grid: &HexGrid, state: &GameState) {
+fn render_roads(s: &mut String, grid: &HexGrid, state: &GameState) {
     for edge in grid.edges() {
         let Some(owner) = state.road(edge) else {
             continue;
@@ -235,7 +304,7 @@ fn render_pieces(s: &mut String, grid: &HexGrid, state: &GameState) {
         let [a, b] = grid
             .edge_corners(edge)
             .map(|c| svg(grid.corner_position(c, 1.0)));
-        // Shorten the road so the settlement at its end stays visible.
+        // Shorten the road so the building at its end stays visible.
         let (ax, ay) = (a.0 + (b.0 - a.0) * 0.18, a.1 + (b.1 - a.1) * 0.18);
         let (bx, by) = (b.0 + (a.0 - b.0) * 0.18, b.1 + (a.1 - b.1) * 0.18);
         let _ = writeln!(
@@ -247,29 +316,71 @@ fn render_pieces(s: &mut String, grid: &HexGrid, state: &GameState) {
             r##"<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" stroke="{colour}" stroke-width="10" stroke-linecap="round"/>"##
         );
     }
+}
+
+/// Settlements as small houses, cities as a larger house with a tower.
+fn render_buildings(s: &mut String, grid: &HexGrid, state: &GameState) {
     for corner in grid.corners() {
         let Some(building) = state.building(corner) else {
             continue;
         };
         let colour = player_colour(state.player(building.owner).colour);
         let (x, y) = svg(grid.corner_position(corner, 1.0));
+        let points = match building.kind {
+            BuildingKind::Settlement => "-14,14 14,14 14,-4 0,-18 -14,-4",
+            BuildingKind::City => "-22,16 22,16 22,-6 6,-6 6,-14 -6,-26 -22,-14",
+        };
         let _ = writeln!(
             s,
-            r##"<polygon transform="translate({x},{y})" points="-14,14 14,14 14,-4 0,-18 -14,-4" fill="{colour}" stroke="#111" stroke-width="3" stroke-linejoin="round"/>"##
+            r##"<polygon transform="translate({x},{y})" points="{points}" fill="{colour}" stroke="#111" stroke-width="3" stroke-linejoin="round"/>"##
         );
     }
+}
 
+/// The phase, the turns played and the last roll, under the seed.
+fn render_status(s: &mut String, state: &GameState, summary: Summary) {
+    let status = match state.phase() {
+        Phase::GameOver { winner } => format!(
+            "Player {} ({:?}) wins with {} points",
+            winner.0 + 1,
+            state.player(winner).colour,
+            state.victory_points(winner)
+        ),
+        _ if summary.turns == 0 => "Setup done, player 1 to roll".to_string(),
+        _ => format!("Player {} to play", state.active_player().0 + 1),
+    };
     let _ = writeln!(
         s,
-        r##"<text x="30" y="95" font-size="22" fill="#fff">Setup done, player 1 to roll</text>"##
+        r##"<text x="30" y="95" font-size="24" fill="#fff" font-weight="600">{status}</text>"##
     );
-    for (i, player) in state.players().iter().enumerate() {
-        let y = 1200.0 - 30.0 - (state.players().len() - 1 - i) as f32 * 36.0;
+    if let Some(dice) = state.last_roll() {
+        let _ = writeln!(
+            s,
+            r##"<text x="30" y="130" font-size="22" fill="#fff">Turn {}, last roll {} + {} = {}</text>"##,
+            summary.turns,
+            dice.first,
+            dice.second,
+            dice.total()
+        );
+    }
+}
+
+/// Each player's victory points and hand, at the bottom left.
+fn render_players(s: &mut String, state: &GameState) {
+    let count = state.players().len();
+    for (seat, player) in state.players().iter().enumerate() {
+        let id = PlayerId::from_index(seat);
+        let y = SIZE - 30.0 - (count - 1 - seat) as f32 * 36.0;
         let hand: Vec<String> = Resource::ALL
             .into_iter()
             .filter(|&r| player.hand.get(r) > 0)
             .map(|r| format!("{} {}", player.hand.get(r), resource_name(r)))
             .collect();
+        let hand = if hand.is_empty() {
+            "no cards".to_string()
+        } else {
+            hand.join(", ")
+        };
         let _ = writeln!(
             s,
             r##"<rect x="30" y="{}" width="24" height="24" fill="{}" stroke="#111" stroke-width="2"/>"##,
@@ -278,14 +389,10 @@ fn render_pieces(s: &mut String, grid: &HexGrid, state: &GameState) {
         );
         let _ = writeln!(
             s,
-            r##"<text x="64" y="{y}" font-size="22" fill="#fff">Player {} ({:?}): {}</text>"##,
-            i + 1,
+            r##"<text x="64" y="{y}" font-size="22" fill="#fff">Player {} ({:?}), {} VP: {hand}</text>"##,
+            seat + 1,
             player.colour,
-            if hand.is_empty() {
-                "no cards".to_string()
-            } else {
-                hand.join(", ")
-            }
+            state.victory_points(id)
         );
     }
 }
