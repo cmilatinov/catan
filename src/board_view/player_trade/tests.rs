@@ -141,9 +141,10 @@ fn an_accepted_offer_hands_over_and_swaps_both_hands() {
         TradeDialog::PassBack { accepted: true, .. }
     ));
     assert_eq!(dialog.shown_hand(&state), None);
-    let [proposer, recipient] = [PROPOSER, RECIPIENT].map(|player| state.player(player).hand);
-    let [proposer_before, recipient_before] =
-        [PROPOSER, RECIPIENT].map(|player| before.player(player).hand);
+    let proposer = state.player(PROPOSER).hand;
+    let recipient = state.player(RECIPIENT).hand;
+    let proposer_before = before.player(PROPOSER).hand;
+    let recipient_before = before.player(RECIPIENT).hand;
     assert_eq!(proposer.get(give) + 1, proposer_before.get(give));
     assert_eq!(proposer.get(want), proposer_before.get(want) + 1);
     assert_eq!(recipient.get(give), recipient_before.get(give) + 1);

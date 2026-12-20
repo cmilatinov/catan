@@ -6,7 +6,7 @@
 //! [`GameState::apply`], so the dialog allows only what the rules accept.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
+use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 
 use crate::rules::game::BANK_PER_RESOURCE;
 use crate::rules::{
@@ -340,7 +340,7 @@ fn offer_view(
         &format!("{} offers a trade", player_label(proposer)),
     );
     recipient_buttons(&mut screen, state, draft);
-    headers(&mut screen, ["You give", "You want", "Your hand"]);
+    headers(&mut screen, "You give", "You want");
     let hand = state.player(proposer).hand;
     for (row, resource) in Resource::ALL.into_iter().enumerate() {
         let y = ROW_TOP + ROW_HEIGHT * row as f32;
@@ -351,9 +351,16 @@ fn offer_view(
             INK,
         );
         for (x, side) in [(160.0, Side::Give), (320.0, Side::Want)] {
-            stepper(&mut screen, state, draft, [x, y], side, resource);
+            stepper(
+                &mut screen,
+                state,
+                draft,
+                UiPoint::new(x, y),
+                side,
+                resource,
+            );
         }
-        count(&mut screen, [500.0, y], hand.get(resource));
+        count(&mut screen, UiPoint::new(500.0, y), hand.get(resource));
     }
     let status = draft.check(state);
     let footer = ROW_TOP + ROW_HEIGHT * 5.0;
@@ -402,7 +409,7 @@ fn response_view(
         16.0,
         MUTED,
     );
-    headers(&mut screen, ["You get", "You give", "Your hand"]);
+    headers(&mut screen, "You get", "You give");
     let hand = state.player(recipient).hand;
     for (row, resource) in Resource::ALL.into_iter().enumerate() {
         let y = ROW_TOP + ROW_HEIGHT * row as f32;
@@ -412,9 +419,17 @@ fn response_view(
             16.0,
             INK,
         );
-        count(&mut screen, [200.0, y], offer.give.get(resource));
-        count(&mut screen, [360.0, y], offer.want.get(resource));
-        count(&mut screen, [500.0, y], hand.get(resource));
+        count(
+            &mut screen,
+            UiPoint::new(200.0, y),
+            offer.give.get(resource),
+        );
+        count(
+            &mut screen,
+            UiPoint::new(360.0, y),
+            offer.want.get(resource),
+        );
+        count(&mut screen, UiPoint::new(500.0, y), hand.get(resource));
     }
     let footer = ROW_TOP + ROW_HEIGHT * 5.0;
     let accept = state.check_accept();
@@ -486,18 +501,18 @@ fn recipient_buttons(screen: &mut Screen<'_>, state: &GameState, draft: &OfferDr
     }
 }
 
-fn headers(screen: &mut Screen<'_>, [first, second, third]: [&str; 3]) {
+fn headers(screen: &mut Screen<'_>, left: &str, middle: &str) {
     screen.text([25.0, 124.0, 120.0, 24.0], "Resource", 14.0, MUTED);
-    screen.text([160.0, 124.0, 120.0, 24.0], first, 14.0, MUTED);
-    screen.text([320.0, 124.0, 120.0, 24.0], second, 14.0, MUTED);
-    screen.text([480.0, 124.0, 100.0, 24.0], third, 14.0, MUTED);
+    screen.text([160.0, 124.0, 120.0, 24.0], left, 14.0, MUTED);
+    screen.text([320.0, 124.0, 120.0, 24.0], middle, 14.0, MUTED);
+    screen.text([480.0, 124.0, 100.0, 24.0], "Your hand", 14.0, MUTED);
 }
 
 fn stepper(
     screen: &mut Screen<'_>,
     state: &GameState,
     draft: &OfferDraft,
-    [x, y]: [f32; 2],
+    at: UiPoint,
     side: Side,
     resource: Resource,
 ) {
@@ -511,13 +526,13 @@ fn stepper(
     let more = draft
         .can_add(state, side, resource)
         .then(|| click(Step::More).id());
-    screen.button([x, y, 34.0, 34.0], "-", fewer.as_deref(), false);
-    count(screen, [x + 40.0, y], held);
-    screen.button([x + 82.0, y, 34.0, 34.0], "+", more.as_deref(), false);
+    screen.button([at.x, at.y, 34.0, 34.0], "-", fewer.as_deref(), false);
+    count(screen, UiPoint::new(at.x + 40.0, at.y), held);
+    screen.button([at.x + 82.0, at.y, 34.0, 34.0], "+", more.as_deref(), false);
 }
 
-fn count(screen: &mut Screen<'_>, [x, y]: [f32; 2], value: u32) {
-    screen.text([x, y + 7.0, 40.0, 24.0], value.to_string(), 17.0, INK);
+fn count(screen: &mut Screen<'_>, at: UiPoint, value: u32) {
+    screen.text([at.x, at.y + 7.0, 40.0, 24.0], value.to_string(), 17.0, INK);
 }
 
 fn rejection_message(rejection: Rejection, proposer: PlayerId) -> String {
