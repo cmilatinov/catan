@@ -821,6 +821,7 @@ dependencies = [
 [[package]]
 name = "calyx_engine"
 version = "0.1.0"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#29067233fab1cd7f902c3250c95ae39dee45b23e"
 dependencies = [
  "approx",
  "bimap",
@@ -881,6 +882,7 @@ dependencies = [
 [[package]]
 name = "calyx_engine_derive"
 version = "0.1.0"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#29067233fab1cd7f902c3250c95ae39dee45b23e"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -893,6 +895,7 @@ dependencies = [
 [[package]]
 name = "calyx_engine_feature_pins"
 version = "0.1.0"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#29067233fab1cd7f902c3250c95ae39dee45b23e"
 dependencies = [
  "bytemuck",
  "ecolor",
@@ -934,6 +937,7 @@ dependencies = [
 [[package]]
 name = "calyx_project"
 version = "0.1.0"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#29067233fab1cd7f902c3250c95ae39dee45b23e"
 dependencies = [
  "chrono",
  "serde",
@@ -945,6 +949,7 @@ dependencies = [
 [[package]]
 name = "calyx_shader"
 version = "0.1.0"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#29067233fab1cd7f902c3250c95ae39dee45b23e"
 dependencies = [
  "regex",
  "thiserror 2.0.18",

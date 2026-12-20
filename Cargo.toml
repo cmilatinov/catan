@@ -16,10 +16,15 @@ name = "catan-game"
 path = "src/game.rs"
 
 [dependencies]
-# Must be the same engine checkout the editor is built from, so the project
+# The engine comes from calyx-rust's main branch; Cargo.lock pins the commit.
+# Move it to the latest main with `cargo update -p calyx_engine`, and copy
+# calyx-rust's rust-toolchain.toml, .cargo/config.toml and Cargo.lock versions
+# at that commit along with it. To build against a local calyx-rust checkout,
+# add the [patch] override shown in README.md; don't commit it.
+# The editor must build the same engine source as this crate, so the project
 # assembly links the editor's engine build (see calyx-rust
 # docs/design/project/project-assembly.md).
-calyx_engine = { path = "../calyx-rust/crates/calyx_engine" }
+calyx_engine = { git = "https://github.com/cmilatinov/calyx-rust", branch = "main" }
 eframe = { version = "0.31.1", features = ["wgpu", "persistence"] }
 egui = "0.31.1"
 inventory = "0.3.12"
