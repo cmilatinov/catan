@@ -39,6 +39,10 @@ const SOURCES: &[(&str, &str)] = &[
         "rules/game/tests/robber.rs",
         include_str!("game/tests/robber.rs"),
     ),
+    (
+        "rules/game/test_support.rs",
+        include_str!("game/test_support.rs"),
+    ),
     ("rules/game/tests.rs", include_str!("game/tests.rs")),
     ("rules/game/trade.rs", include_str!("game/trade.rs")),
     (

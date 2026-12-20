@@ -10,6 +10,7 @@ use calyx_engine::ui::{
 
 use crate::rules::{DevelopmentCard, GameState, Phase, PlayerColour, PlayerId, Seed};
 
+use super::bank_trade::BankDialog;
 use super::development::DevelopmentDialog;
 use super::pieces::Placement;
 use super::player_trade::TradeDialog;
@@ -23,6 +24,7 @@ pub(super) use turn::{resource_name, TurnCommand};
 pub(super) struct Dialogs<'a> {
     pub(super) development: &'a DevelopmentDialog,
     pub(super) trade: &'a TradeDialog,
+    pub(super) bank: &'a BankDialog,
     pub(super) robber: &'a RobberDialog,
 }
 
@@ -230,7 +232,7 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
     screen.root
 }
 
-/// The screen during play: the scoreboard, and either an open cards, robber or trade
+/// The screen during play: the scoreboard, and either an open cards, robber, trade or bank
 /// dialog or the active player's turn panel, so a dialog never shows one player's hand or
 /// cards to another.
 pub(super) fn play(
@@ -245,7 +247,8 @@ pub(super) fn play(
         .development
         .hud(ui, viewport, state)
         .or_else(|| dialogs.robber.hud(ui, viewport, state))
-        .or_else(|| dialogs.trade.hud(ui, viewport, state));
+        .or_else(|| dialogs.trade.hud(ui, viewport, state))
+        .or_else(|| dialogs.bank.hud(ui, viewport, state));
     let front = match dialog {
         Some(dialog) => Some(dialog),
         None if matches!(state.phase(), Phase::TradeResponse { .. }) => None,

@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Terrain};
 
+mod bank_trade;
 mod development;
 mod pieces;
 mod player_trade;
@@ -28,6 +29,7 @@ mod robber;
 mod screens;
 #[cfg(test)]
 mod test_games;
+use bank_trade::BankDialog;
 use development::DevelopmentDialog;
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
@@ -70,6 +72,7 @@ struct BoardSession {
     state: GameState,
     pieces: BoardPieces,
     trade: TradeDialog,
+    bank: BankDialog,
     development: DevelopmentDialog,
     robber: RobberFlow,
     root: GameObject,
@@ -85,6 +88,7 @@ impl BoardSession {
             return;
         }
         self.trade.update(&mut self.state, input);
+        self.bank.update(&mut self.state, input);
         let robbing = self.robber.update(view, &mut self.state, board, input);
         if robbing || self.trading() {
             if self.build.take().is_some() {
@@ -120,6 +124,7 @@ impl BoardSession {
         let dialogs = Dialogs {
             development: &self.development,
             trade: &self.trade,
+            bank: &self.bank,
             robber: self.robber.dialog(),
         };
         screens::play(ui, viewport, &self.state, self.build, dialogs)
@@ -128,6 +133,7 @@ impl BoardSession {
     /// Whether a trade dialog is open or an offer waits for its answer.
     fn trading(&self) -> bool {
         self.trade != TradeDialog::Closed
+            || self.bank != BankDialog::Closed
             || matches!(self.state.phase(), Phase::TradeResponse { .. })
     }
 
@@ -238,6 +244,7 @@ impl BoardController {
             state,
             pieces,
             trade: TradeDialog::default(),
+            bank: BankDialog::default(),
             development: DevelopmentDialog::default(),
             robber,
             root,
