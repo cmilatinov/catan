@@ -13,7 +13,13 @@ use super::development::DevelopmentDialog;
 use super::pieces::Placement;
 use super::player_trade::TradeDialog;
 use super::robber::RobberDialog;
+use super::style::{
+    self, radius, TextStyle, CAPTION, CELL, COLUMN, CONTROL, CONTROL_DISABLED, CONTROL_EDGE,
+    CONTROL_HOVER, DARK, DISPLAY, GOLD, HEADING, HIGHLIGHT, INK, LABEL, LABEL_DISABLED, MUTED,
+    NOTE, SUBTITLE, TITLE,
+};
 
+mod awards;
 mod turn;
 pub(super) use turn::{resource_name, TurnCommand};
 
@@ -30,12 +36,7 @@ pub(super) const NEW_GAME: &str = "catan-new-game";
 const THREE_PLAYERS: &str = "catan-three-players";
 const FOUR_PLAYERS: &str = "catan-four-players";
 
-pub(super) const INK: UiColor = UiColor::rgba(246, 239, 219, 255);
-pub(super) const MUTED: UiColor = UiColor::rgba(191, 187, 167, 255);
-pub(super) const PANEL: UiColor = UiColor::rgba(37, 38, 29, 248);
-const CONTROL: UiColor = UiColor::rgba(67, 66, 49, 255);
-pub(super) const GOLD: UiColor = UiColor::rgba(246, 199, 101, 255);
-const DARK: UiColor = UiColor::rgba(41, 32, 18, 255);
+pub(super) use super::style::colour_swatch;
 
 #[derive(Clone, Copy)]
 pub(super) struct Lobby {
@@ -107,8 +108,8 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
     let footer_y = 124.0 + 44.0 * lobby.seats as f32;
     let height = footer_y + 61.0;
     let mut screen = Screen::centered(ui, viewport, 550.0, height);
-    screen.panel([0.0, 0.0, 550.0, height], PANEL, 18.0);
-    screen.text([25.0, 23.0, 280.0, 38.0], "Players", 26.0, INK);
+    screen.frame(550.0, height);
+    screen.text([25.0, 23.0, 280.0, 38.0], "Players", TITLE);
     screen.button(
         [367.0, 23.0, 72.0, 35.0],
         "3",
@@ -121,14 +122,17 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
         Some(FOUR_PLAYERS),
         lobby.seats == 4,
     );
-    screen.text([25.0, 76.0, 480.0, 28.0], "Player colours", 17.0, MUTED);
+    screen.text(
+        [25.0, 76.0, 480.0, 28.0],
+        "Player colours",
+        LABEL.coloured(MUTED),
+    );
     for (seat, &selected) in lobby.colours().iter().enumerate() {
         let y = 107.0 + 44.0 * seat as f32;
         screen.text(
             [25.0, y + 6.0, 105.0, 24.0],
             format!("Player {}", seat + 1),
-            17.0,
-            INK,
+            LABEL,
         );
         for (index, colour) in PlayerColour::ALL.into_iter().enumerate() {
             let rect = [133.0 + 78.0 * index as f32, y, 71.0, 35.0];
@@ -141,7 +145,7 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
                 selected == colour,
             );
             let cue = colour_swatch(colour).with_alpha(if available { 1.0 } else { 0.30 });
-            screen.panel([rect[0] + 7.0, rect[1] + 29.0, 57.0, 2.0], cue, 1.0);
+            screen.panel([rect[0] + 7.0, rect[1] + 29.0, 57.0, 2.0], cue, radius::PIP);
         }
     }
     screen.button(
@@ -154,8 +158,7 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
         screen.text(
             [25.0, footer_y + 43.0, 495.0, 18.0],
             "Could not start the game.",
-            13.0,
-            INK,
+            CAPTION.coloured(INK),
         );
     }
     screen.root
@@ -207,48 +210,40 @@ fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
         .min(viewport.height() / 340.0);
     let mut screen = Screen::new(ui, viewport, (14.0 * scale, 14.0 * scale), scale);
     let width = 326.0 + DEVELOPMENT_COLUMN_WIDTH + awards::COLUMNS_WIDTH;
-    screen.panel(
-        [0.0, 0.0, width, height + awards::FOOTER_HEIGHT],
-        PANEL,
-        12.0,
-    );
-    screen.text([14.0, 11.0, 280.0, 26.0], "Scoreboard", 19.0, INK);
+    screen.frame(width, height + awards::FOOTER_HEIGHT);
+    screen.text([14.0, 11.0, 280.0, 26.0], "Scoreboard", HEADING);
     for (seat, player) in state.players().iter().enumerate() {
         let player_id = PlayerId::from_index(seat);
         let y = 42.0 + 37.0 * seat as f32;
         if player_id == state.active_player() {
-            screen.panel([9.0, y, width - 19.0, 32.0], CONTROL, 6.0);
-            screen.panel([9.0, y + 3.0, 3.0, 26.0], GOLD, 2.0);
+            screen.panel([9.0, y, width - 19.0, 32.0], CONTROL, radius::CONTROL);
+            screen.panel([9.0, y + 3.0, 3.0, 26.0], GOLD, radius::PIP);
         }
         screen.panel(
             [17.0, y + 10.0, 12.0, 12.0],
             colour_swatch(player.colour),
-            3.0,
+            radius::SWATCH,
         );
         screen.text(
             [37.0, y + 6.0, 146.0, 24.0],
             format!("{} · {}", player.name, colour_name(player.colour)),
-            14.0,
-            INK,
+            CELL,
         );
         screen.text(
             [192.0, y + 6.0, 55.0, 24.0],
             format!("{} pts", state.victory_points(player_id)),
-            14.0,
-            INK,
+            CELL,
         );
         screen.text(
             [249.0, y + 6.0, 65.0, 24.0],
             format!("{} cards", player.hand.total()),
-            14.0,
-            MUTED,
+            COLUMN,
         );
         // Only the count: the cards themselves stay hidden from the other players.
         screen.text(
             [319.0, y + 6.0, DEVELOPMENT_COLUMN_WIDTH - 5.0, 24.0],
             format!("{} dev", state.development_cards(player_id).len()),
-            14.0,
-            MUTED,
+            COLUMN,
         );
         let awards_x = 322.0 + DEVELOPMENT_COLUMN_WIDTH;
         awards::columns(
@@ -267,8 +262,6 @@ fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
     screen.root
 }
 
-mod awards;
-
 /// The viewport width below which the scoreboard scales down.
 const SCOREBOARD_FIT_WIDTH: f32 = 590.0;
 /// The scoreboard column with each player's development card count.
@@ -282,13 +275,16 @@ pub(super) fn win(
 ) -> UiNodeHandle {
     let colour = state.player(winner).colour;
     let mut screen = Screen::centered(ui, viewport, 450.0, 223.0);
-    screen.panel([0.0, 0.0, 450.0, 223.0], PANEL, 18.0);
-    screen.panel([25.0, 34.0, 20.0, 20.0], colour_swatch(colour), 4.0);
+    screen.frame(450.0, 223.0);
+    screen.panel(
+        [25.0, 34.0, 20.0, 20.0],
+        colour_swatch(colour),
+        radius::SWATCH,
+    );
     screen.text(
         [57.0, 23.0, 370.0, 42.0],
         format!("Player {} wins", winner.index() + 1),
-        28.0,
-        INK,
+        DISPLAY,
     );
     screen.text(
         [26.0, 75.0, 380.0, 28.0],
@@ -297,14 +293,12 @@ pub(super) fn win(
             colour_name(colour),
             state.total_victory_points(winner)
         ),
-        18.0,
-        MUTED,
+        SUBTITLE,
     );
     screen.text(
         [26.0, 105.0, 400.0, 26.0],
         victory_point_cards_note(state, winner),
-        16.0,
-        GOLD,
+        HIGHLIGHT,
     );
     screen.button([25.0, 158.0, 400.0, 42.0], "New game", Some(NEW_GAME), true);
     screen.root
@@ -334,14 +328,14 @@ pub(super) fn handover(
     id: &str,
 ) -> UiNodeHandle {
     let mut screen = Screen::centered(ui, viewport, 460.0, 196.0);
-    screen.panel([0.0, 0.0, 460.0, 196.0], PANEL, 18.0);
+    screen.frame(460.0, 196.0);
     dialog_title(
         &mut screen,
         state,
         player,
         &format!("Pass the screen to {}", player_label(player)),
     );
-    screen.text([25.0, 76.0, 410.0, 26.0], note, 16.0, MUTED);
+    screen.text([25.0, 76.0, 410.0, 26.0], note, NOTE);
     screen.button(
         [25.0, 128.0, 410.0, 42.0],
         &format!("I am {}", player_label(player)),
@@ -359,8 +353,12 @@ pub(super) fn dialog_title(
     text: &str,
 ) {
     let colour = state.player(player).colour;
-    screen.panel([25.0, 32.0, 18.0, 18.0], colour_swatch(colour), 4.0);
-    screen.text([55.0, 22.0, 520.0, 38.0], text, 24.0, INK);
+    screen.panel(
+        [25.0, 32.0, 18.0, 18.0],
+        colour_swatch(colour),
+        radius::SWATCH,
+    );
+    screen.text([55.0, 22.0, 520.0, 38.0], text, TITLE);
 }
 
 pub(super) fn player_label(player: PlayerId) -> String {
@@ -378,16 +376,6 @@ pub(super) fn colour_name(colour: PlayerColour) -> &'static str {
         PlayerColour::Green => "Green",
         PlayerColour::Orange => "Orange",
         PlayerColour::Purple => "Purple",
-    }
-}
-
-pub(super) fn colour_swatch(colour: PlayerColour) -> UiColor {
-    match colour {
-        PlayerColour::Red => UiColor::rgba(241, 95, 86, 255),
-        PlayerColour::Blue => UiColor::rgba(99, 162, 249, 255),
-        PlayerColour::Green => UiColor::rgba(140, 211, 111, 255),
-        PlayerColour::Orange => UiColor::rgba(247, 154, 69, 255),
-        PlayerColour::Purple => UiColor::rgba(192, 137, 245, 255),
     }
 }
 
@@ -445,6 +433,30 @@ impl<'a> Screen<'a> {
         self.root.child(self.ui, node);
     }
 
+    /// The panel behind a whole screen or dialog of `width` by `height`: dark and
+    /// translucent, edged in gold, with a gold accent bar along its top.
+    pub(super) fn frame(&mut self, width: f32, height: f32) {
+        let node = self.ui.sized_box();
+        self.place(
+            node,
+            [0.0, 0.0, width, height],
+            StylePatch {
+                background: Some(style::PANEL),
+                border: Some(Border::solid(style::PANEL_EDGE, style::EDGE_WIDTH)),
+                radius: Some(CornerRadius::all(radius::PANEL * self.scale)),
+                pointer_events: Some(PointerEvents::None),
+                ..Default::default()
+            },
+        );
+        let accent = [
+            radius::PANEL * 2.0,
+            0.0,
+            width - radius::PANEL * 4.0,
+            style::ACCENT_HEIGHT,
+        ];
+        self.panel(accent, GOLD, radius::PIP);
+    }
+
     pub(super) fn panel(&mut self, rect: [f32; 4], colour: UiColor, radius: f32) {
         let node = self.ui.sized_box();
         self.place(
@@ -459,20 +471,14 @@ impl<'a> Screen<'a> {
         );
     }
 
-    pub(super) fn text(
-        &mut self,
-        rect: [f32; 4],
-        text: impl Into<String>,
-        size: f32,
-        colour: UiColor,
-    ) {
+    pub(super) fn text(&mut self, rect: [f32; 4], text: impl Into<String>, style: TextStyle) {
         let node = self.ui.text(text);
         self.place(
             node,
             rect,
             StylePatch {
-                text_color: Some(colour),
-                font_size: Some(size * self.scale),
+                text_color: Some(style.colour),
+                font_size: Some(style.size * self.scale),
                 pointer_events: Some(PointerEvents::None),
                 ..Default::default()
             },
@@ -481,34 +487,29 @@ impl<'a> Screen<'a> {
 
     /// A card count in a dialog row whose top left is `at`.
     pub(super) fn count(&mut self, at: UiPoint, value: u32) {
-        self.text([at.x, at.y + 7.0, 40.0, 24.0], value.to_string(), 17.0, INK);
+        self.text([at.x, at.y + 7.0, 40.0, 24.0], value.to_string(), LABEL);
     }
 
+    /// A button with `label`. It takes clicks as `id`, or is drawn disabled without one,
+    /// and is filled gold while `selected`.
     pub(super) fn button(&mut self, rect: [f32; 4], label: &str, id: Option<&str>, selected: bool) {
         let mut node = self.ui.button(label);
         if let Some(id) = id {
-            node = node.id(self.ui, id).hover_style(
-                self.ui,
-                StylePatch {
-                    border: Some(Border::solid(INK, self.scale)),
-                    ..Default::default()
-                },
-            );
+            node = node
+                .id(self.ui, id)
+                .hover_style(self.ui, hover_style(selected));
         }
-        let (background, foreground) = match (selected, id.is_some()) {
-            (true, _) => (GOLD, DARK),
-            (false, true) => (CONTROL, INK),
-            (false, false) => (CONTROL.with_alpha(0.5), MUTED.with_alpha(0.55)),
-        };
+        let look = ButtonLook::of(selected, id.is_some());
         self.place(
             node,
             rect,
             StylePatch {
-                background: Some(background),
-                text_color: Some(foreground),
-                font_size: Some(15.0 * self.scale),
-                radius: Some(CornerRadius::all(7.0 * self.scale)),
-                padding: Some(EdgeInsets::all(8.0 * self.scale)),
+                background: Some(look.background),
+                text_color: Some(look.label),
+                border: Some(Border::solid(look.edge, style::EDGE_WIDTH)),
+                font_size: Some(style::BUTTON_TEXT_SIZE * self.scale),
+                radius: Some(CornerRadius::all(radius::CONTROL * self.scale)),
+                padding: Some(EdgeInsets::all(style::BUTTON_PADDING * self.scale)),
                 pointer_events: Some(if id.is_some() {
                     PointerEvents::Auto
                 } else {
@@ -517,6 +518,47 @@ impl<'a> Screen<'a> {
                 ..Default::default()
             },
         );
+    }
+}
+
+/// Under the pointer, an enabled button lights up and its edge turns gold.
+fn hover_style(selected: bool) -> StylePatch {
+    StylePatch {
+        background: (!selected).then_some(CONTROL_HOVER),
+        border: Some(Border::solid(
+            if selected { INK } else { GOLD },
+            style::EDGE_WIDTH,
+        )),
+        ..Default::default()
+    }
+}
+
+/// The colours of a button in one of its states.
+struct ButtonLook {
+    background: UiColor,
+    label: UiColor,
+    edge: UiColor,
+}
+
+impl ButtonLook {
+    fn of(selected: bool, enabled: bool) -> Self {
+        match (selected, enabled) {
+            (true, _) => Self {
+                background: GOLD,
+                label: DARK,
+                edge: GOLD,
+            },
+            (false, true) => Self {
+                background: CONTROL,
+                label: INK,
+                edge: CONTROL_EDGE,
+            },
+            (false, false) => Self {
+                background: CONTROL_DISABLED,
+                label: LABEL_DISABLED,
+                edge: UiColor::TRANSPARENT,
+            },
+        }
     }
 }
 

@@ -24,6 +24,7 @@ mod player_trade;
 mod randomness;
 mod robber;
 mod screens;
+mod style;
 #[cfg(test)]
 mod test_games;
 use bank_trade::BankDialog;

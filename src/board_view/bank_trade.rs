@@ -12,7 +12,8 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 use crate::rules::game::BANK_RATIO;
 use crate::rules::{Action, GameState, Phase, Rejection, Resource};
 
-use super::screens::{dialog_title, player_label, resource_name, Screen, GOLD, INK, MUTED, PANEL};
+use super::screens::{dialog_title, player_label, resource_name, Screen};
+use super::style::{BODY, COLUMN, GOLD, INK, MESSAGE, MUTED, STATUS};
 
 /// The turn panel's Bank trade button, which opens the dialog during the main phase.
 pub(super) const BANK_OPEN: &str = "catan-bank-open";
@@ -167,7 +168,7 @@ fn dialog_view(
     draft: &BankDraft,
 ) -> UiNodeHandle {
     let mut screen = Screen::centered(ui, viewport, WIDTH, HEIGHT);
-    screen.panel([0.0, 0.0, WIDTH, HEIGHT], PANEL, 18.0);
+    screen.frame(WIDTH, HEIGHT);
     let player = state.active_player();
     let title = format!("{} trades with the bank", player_label(player));
     dialog_title(&mut screen, state, player, &title);
@@ -182,12 +183,12 @@ fn dialog_view(
 
 fn headers(screen: &mut Screen<'_>) {
     let y = ROW_TOP - 32.0;
-    screen.text([25.0, y, 110.0, 24.0], "Resource", 14.0, MUTED);
-    screen.text([135.0, y, 100.0, 24.0], "Ratio", 14.0, MUTED);
-    screen.text([240.0, y, 90.0, 24.0], "Your hand", 14.0, MUTED);
-    screen.text([335.0, y, 80.0, 24.0], "Give", 14.0, MUTED);
-    screen.text([425.0, y, 80.0, 24.0], "Receive", 14.0, MUTED);
-    screen.text([520.0, y, 60.0, 24.0], "Bank", 14.0, MUTED);
+    screen.text([25.0, y, 110.0, 24.0], "Resource", COLUMN);
+    screen.text([135.0, y, 100.0, 24.0], "Ratio", COLUMN);
+    screen.text([240.0, y, 90.0, 24.0], "Your hand", COLUMN);
+    screen.text([335.0, y, 80.0, 24.0], "Give", COLUMN);
+    screen.text([425.0, y, 80.0, 24.0], "Receive", COLUMN);
+    screen.text([520.0, y, 60.0, 24.0], "Bank", COLUMN);
 }
 
 fn resource_row(
@@ -200,17 +201,11 @@ fn resource_row(
     let ratio = state.trade_ratios(state.active_player()).get(resource);
     let hand = state.player(state.active_player()).hand.get(resource);
     let ratio_colour = if ratio < BANK_RATIO { GOLD } else { INK };
-    screen.text(
-        [25.0, y + 8.0, 110.0, 24.0],
-        resource_name(resource),
-        16.0,
-        INK,
-    );
+    screen.text([25.0, y + 8.0, 110.0, 24.0], resource_name(resource), BODY);
     screen.text(
         [135.0, y + 8.0, 100.0, 24.0],
         ratio_label(ratio),
-        16.0,
-        ratio_colour,
+        BODY.coloured(ratio_colour),
     );
     screen.count(UiPoint::new(255.0, y), hand);
     pick(
@@ -252,10 +247,14 @@ fn footer(screen: &mut Screen<'_>, state: &GameState, draft: &BankDraft) {
         _ => "Choose a resource to give and one to receive.".to_owned(),
     };
     let colour = if allowed { GOLD } else { MUTED };
-    screen.text([25.0, FOOTER_TOP + 6.0, 550.0, 24.0], message, 15.0, colour);
+    screen.text(
+        [25.0, FOOTER_TOP + 6.0, 550.0, 24.0],
+        message,
+        STATUS.coloured(colour),
+    );
     if let Some(last) = draft.last {
         let done = trade_message("Traded", last);
-        screen.text([25.0, FOOTER_TOP + 34.0, 550.0, 24.0], done, 15.0, INK);
+        screen.text([25.0, FOOTER_TOP + 34.0, 550.0, 24.0], done, MESSAGE);
     }
     let buttons = FOOTER_TOP + 72.0;
     let close = BankClick::Close.id();

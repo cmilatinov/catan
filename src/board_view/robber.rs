@@ -22,9 +22,9 @@ use crate::rules::{
 
 use super::pieces::{pick_pointer, PLACE_ACTION};
 use super::screens::{
-    self, colour_name, dialog_title, handover, player_label, resource_name, Screen, GOLD, INK,
-    MUTED, PANEL,
+    self, colour_name, dialog_title, handover, player_label, resource_name, Screen,
 };
+use super::style::{radius, BODY, COLUMN, HIGHLIGHT, NOTE, STATUS};
 use super::{model_transform, BoardView, ViewResult, TILE_RADIUS, TILE_TOP};
 
 const DISCARD_WIDTH: f32 = 520.0;
@@ -309,19 +309,19 @@ fn discard_view(
     let footer = ROW_TOP + ROW_HEIGHT * Resource::ALL.len() as f32;
     let height = footer + 110.0;
     let mut screen = Screen::centered(ui, viewport, DISCARD_WIDTH, height);
-    screen.panel([0.0, 0.0, DISCARD_WIDTH, height], PANEL, 18.0);
+    screen.frame(DISCARD_WIDTH, height);
     let title = format!("{} discards {owed} cards", player_label(player));
     dialog_title(&mut screen, state, player, &title);
     let note = format!("Rolled 7 · showing the hand of {}", player_label(player));
-    screen.text([25.0, 72.0, 470.0, 26.0], note, 16.0, MUTED);
-    screen.text([25.0, 116.0, 120.0, 24.0], "Resource", 14.0, MUTED);
-    screen.text([190.0, 116.0, 100.0, 24.0], "In hand", 14.0, MUTED);
-    screen.text([330.0, 116.0, 100.0, 24.0], "Discard", 14.0, MUTED);
+    screen.text([25.0, 72.0, 470.0, 26.0], note, NOTE);
+    screen.text([25.0, 116.0, 120.0, 24.0], "Resource", COLUMN);
+    screen.text([190.0, 116.0, 100.0, 24.0], "In hand", COLUMN);
+    screen.text([330.0, 116.0, 100.0, 24.0], "Discard", COLUMN);
     let hand = state.player(player).hand;
     for (row, resource) in Resource::ALL.into_iter().enumerate() {
         let y = ROW_TOP + ROW_HEIGHT * row as f32;
         let name = resource_name(resource);
-        screen.text([25.0, y + 8.0, 120.0, 24.0], name, 16.0, INK);
+        screen.text([25.0, y + 8.0, 120.0, 24.0], name, BODY);
         screen.count(UiPoint::new(205.0, y), hand.get(resource));
         stepper(
             &mut screen,
@@ -333,7 +333,7 @@ fn discard_view(
         );
     }
     let chosen = format!("Chosen {} of {owed}", cards.total());
-    screen.text([25.0, footer + 6.0, 470.0, 24.0], chosen, 15.0, MUTED);
+    screen.text([25.0, footer + 6.0, 470.0, 24.0], chosen, STATUS);
     let confirm = state.check(&Action::discard(player, *cards)).is_ok();
     let id = confirm.then(|| RobberClick::Confirm.id());
     let rect = [25.0, footer + 44.0, DISCARD_WIDTH - 50.0, 42.0];
@@ -362,12 +362,12 @@ fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
     let victims = state.legal_steal_targets();
     let height = VICTIM_TOP + VICTIM_HEIGHT * victims.len() as f32 + 14.0;
     let mut screen = Screen::centered(ui, viewport, STEAL_WIDTH, height);
-    screen.panel([0.0, 0.0, STEAL_WIDTH, height], PANEL, 18.0);
+    screen.frame(STEAL_WIDTH, height);
     let thief = state.active_player();
     let title = format!("{} steals a card", player_label(thief));
     dialog_title(&mut screen, state, thief, &title);
     let note = "Pick a player with a building next to the robber.";
-    screen.text([25.0, 72.0, 410.0, 26.0], note, 16.0, MUTED);
+    screen.text([25.0, 72.0, 410.0, 26.0], note, NOTE);
     for (slot, victim) in victims.into_iter().enumerate() {
         let player = state.player(victim);
         let label = format!(
@@ -379,7 +379,7 @@ fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
         let y = VICTIM_TOP + VICTIM_HEIGHT * slot as f32;
         let id = RobberClick::Victim(victim).id();
         let swatch = screens::colour_swatch(player.colour);
-        screen.panel([25.0, y + 13.0, 14.0, 14.0], swatch, 3.0);
+        screen.panel([25.0, y + 13.0, 14.0, 14.0], swatch, radius::SWATCH);
         let rect = [49.0, y, STEAL_WIDTH - 74.0, 40.0];
         screen.button(rect, &label, Some(&id), false);
     }
@@ -412,9 +412,9 @@ fn outcome_view(
         ),
     };
     let mut screen = Screen::centered(ui, viewport, STEAL_WIDTH, 196.0);
-    screen.panel([0.0, 0.0, STEAL_WIDTH, 196.0], PANEL, 18.0);
+    screen.frame(STEAL_WIDTH, 196.0);
     dialog_title(&mut screen, state, active, &title);
-    screen.text([25.0, 76.0, 410.0, 26.0], note, 16.0, GOLD);
+    screen.text([25.0, 76.0, 410.0, 26.0], note, HIGHLIGHT);
     let id = RobberClick::Continue.id();
     screen.button([25.0, 128.0, 410.0, 42.0], "Continue", Some(&id), true);
     screen.root

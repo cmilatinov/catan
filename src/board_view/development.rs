@@ -8,14 +8,18 @@
 //! players only ever see a card count, on the scoreboard.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{UiArena, UiColor, UiNodeHandle, UiPoint, UiRect};
+use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 
 use crate::rules::game::DEVELOPMENT_COST;
 use crate::rules::{
     Action, DevelopmentCard, Event, GameState, Phase, PlayerId, Rejection, Resource, ResourceCounts,
 };
 
-use super::screens::{dialog_title, player_label, resource_name, Screen, GOLD, INK, MUTED, PANEL};
+use super::screens::{dialog_title, player_label, resource_name, Screen};
+use super::style::{
+    card_colour, radius, BODY, CAPTION, CARD_COUNT, CARD_FRAME, CARD_NAME, CARD_NOTE, COLUMN, GOLD,
+    LABEL, MUTED, NOTE, STATUS,
+};
 
 /// The turn panel's Cards button, which opens the dialog before or after rolling.
 pub(super) const DEVELOPMENT_OPEN: &str = "catan-development-open";
@@ -38,9 +42,6 @@ const HAND_HEIGHT: f32 = 400.0;
 const PICKER_WIDTH: f32 = 560.0;
 const ROW_TOP: f32 = 120.0;
 const ROW_HEIGHT: f32 = 42.0;
-const CARD_FRAME: UiColor = UiColor::rgba(240, 229, 196, 255);
-const CARD_INK: UiColor = UiColor::rgba(41, 32, 18, 255);
-
 /// The development cards dialog, opened for the turn it was opened on.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct DevelopmentDialog {
@@ -287,7 +288,7 @@ fn monopoly(state: &mut GameState, resource: Resource) -> DialogView {
 fn hand_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
     let player = state.active_player();
     let mut screen = Screen::centered(ui, viewport, HAND_WIDTH, HAND_HEIGHT);
-    screen.panel([0.0, 0.0, HAND_WIDTH, HAND_HEIGHT], PANEL, 18.0);
+    screen.frame(HAND_WIDTH, HAND_HEIGHT);
     dialog_title(
         &mut screen,
         state,
@@ -297,16 +298,14 @@ fn hand_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHan
     screen.text(
         [25.0, 66.0, HAND_WIDTH - 50.0, 22.0],
         "Only the player whose turn it is should look.",
-        14.0,
-        MUTED,
+        COLUMN,
     );
     let held = HeldKind::of(state, player);
     if held.is_empty() {
         screen.text(
             [25.0, CARDS_TOP + 56.0, HAND_WIDTH - 50.0, 26.0],
             "No development cards yet.",
-            17.0,
-            MUTED,
+            LABEL.coloured(MUTED),
         );
     }
     let playable = state.playable_development_cards();
@@ -327,30 +326,31 @@ fn hand_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHan
 
 /// One card of `kind.card`, with how many are held and how many are new.
 fn card(screen: &mut Screen<'_>, at: UiPoint, kind: HeldKind) {
-    screen.panel([at.x, at.y, CARD_WIDTH, CARD_HEIGHT], CARD_FRAME, 8.0);
+    screen.panel(
+        [at.x, at.y, CARD_WIDTH, CARD_HEIGHT],
+        CARD_FRAME,
+        radius::CARD,
+    );
     screen.panel(
         [at.x + 6.0, at.y + 6.0, CARD_WIDTH - 12.0, 86.0],
         card_colour(kind.card),
-        5.0,
+        radius::INSET,
     );
     screen.text(
         [at.x + 12.0, at.y + 24.0, CARD_WIDTH - 24.0, 44.0],
         format!("x{}", kind.ready + kind.new),
-        32.0,
-        CARD_INK,
+        CARD_COUNT,
     );
     screen.text(
         [at.x + 8.0, at.y + 98.0, CARD_WIDTH - 16.0, 22.0],
         card_name(kind.card),
-        14.0,
-        CARD_INK,
+        CARD_NAME,
     );
     if kind.new > 0 {
         screen.text(
             [at.x + 8.0, at.y + 122.0, CARD_WIDTH - 16.0, 20.0],
             format!("{} new", kind.new),
-            13.0,
-            CARD_INK.with_alpha(0.7),
+            CARD_NOTE,
         );
     }
 }
@@ -370,12 +370,7 @@ fn play_control(
         return;
     }
     let note = play_note(state, kind);
-    screen.text(
-        [below[0], below[1] + 8.0, below[2], 22.0],
-        note,
-        13.0,
-        MUTED,
-    );
+    screen.text([below[0], below[1] + 8.0, below[2], 22.0], note, CAPTION);
 }
 
 /// Why a held card the rules refuse cannot be played now.
@@ -423,8 +418,7 @@ fn buy_row(screen: &mut Screen<'_>, state: &GameState) {
             state.development_cards_remaining(),
             cost_label(&DEVELOPMENT_COST)
         ),
-        15.0,
-        MUTED,
+        STATUS,
     );
     let id = buy.is_ok().then(|| DevelopmentClick::Buy.id());
     screen.button([25.0, y, 180.0, 42.0], "Buy a card", id.as_deref(), false);
@@ -432,8 +426,7 @@ fn buy_row(screen: &mut Screen<'_>, state: &GameState) {
         screen.text(
             [220.0, y + 10.0, 300.0, 24.0],
             buy_refusal(rejection),
-            15.0,
-            MUTED,
+            STATUS,
         );
     }
 }
@@ -455,26 +448,20 @@ fn year_of_plenty_view(
 ) -> UiNodeHandle {
     let height = ROW_TOP + ROW_HEIGHT * 5.0 + 110.0;
     let mut screen = Screen::centered(ui, viewport, PICKER_WIDTH, height);
-    screen.panel([0.0, 0.0, PICKER_WIDTH, height], PANEL, 18.0);
+    screen.frame(PICKER_WIDTH, height);
     dialog_title(&mut screen, state, state.active_player(), "Year of plenty");
     let count = state.year_of_plenty_count();
     screen.text(
         [25.0, 66.0, 510.0, 24.0],
         format!("Take {count} cards from the bank."),
-        16.0,
-        MUTED,
+        NOTE,
     );
-    screen.text([25.0, 92.0, 120.0, 22.0], "Resource", 14.0, MUTED);
-    screen.text([180.0, 92.0, 120.0, 22.0], "Take", 14.0, MUTED);
-    screen.text([400.0, 92.0, 120.0, 22.0], "In the bank", 14.0, MUTED);
+    screen.text([25.0, 92.0, 120.0, 22.0], "Resource", COLUMN);
+    screen.text([180.0, 92.0, 120.0, 22.0], "Take", COLUMN);
+    screen.text([400.0, 92.0, 120.0, 22.0], "In the bank", COLUMN);
     for (row, resource) in Resource::ALL.into_iter().enumerate() {
         let y = ROW_TOP + ROW_HEIGHT * row as f32;
-        screen.text(
-            [25.0, y + 8.0, 140.0, 24.0],
-            resource_name(resource),
-            16.0,
-            INK,
-        );
+        screen.text([25.0, y + 8.0, 140.0, 24.0], resource_name(resource), BODY);
         stepper(&mut screen, state, UiPoint::new(180.0, y), picked, resource);
         screen.count(UiPoint::new(420.0, y), state.bank().get(resource));
     }
@@ -482,8 +469,7 @@ fn year_of_plenty_view(
     screen.text(
         [25.0, footer + 6.0, 510.0, 24.0],
         format!("Picked {} of {count}.", picked.total()),
-        15.0,
-        if picked.total() == count { GOLD } else { MUTED },
+        STATUS.coloured(if picked.total() == count { GOLD } else { MUTED }),
     );
     let buttons = footer + 44.0;
     back_button(&mut screen, buttons);
@@ -518,13 +504,12 @@ fn stepper(
 fn monopoly_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
     let height = 250.0;
     let mut screen = Screen::centered(ui, viewport, PICKER_WIDTH, height);
-    screen.panel([0.0, 0.0, PICKER_WIDTH, height], PANEL, 18.0);
+    screen.frame(PICKER_WIDTH, height);
     dialog_title(&mut screen, state, state.active_player(), "Monopoly");
     screen.text(
         [25.0, 66.0, 510.0, 24.0],
         "Name a resource: every other player gives you all of theirs.",
-        16.0,
-        MUTED,
+        NOTE,
     );
     for (slot, resource) in Resource::ALL.into_iter().enumerate() {
         let id = DevelopmentClick::Pick(resource).id();
@@ -548,7 +533,7 @@ fn monopoly_taken_view(
 ) -> UiNodeHandle {
     let height = 190.0;
     let mut screen = Screen::centered(ui, viewport, PICKER_WIDTH, height);
-    screen.panel([0.0, 0.0, PICKER_WIDTH, height], PANEL, 18.0);
+    screen.frame(PICKER_WIDTH, height);
     dialog_title(&mut screen, state, state.active_player(), "Monopoly");
     let cards = if count == 1 { "card" } else { "cards" };
     screen.text(
@@ -557,8 +542,7 @@ fn monopoly_taken_view(
             "Took {count} {} {cards} from the other players.",
             resource_name(resource).to_lowercase()
         ),
-        17.0,
-        INK,
+        LABEL,
     );
     screen.button(
         [25.0, height - 62.0, 510.0, 42.0],
@@ -606,15 +590,5 @@ fn card_name(card: DevelopmentCard) -> &'static str {
 
 /// The card face. The HUD cannot draw textures yet, so the knight art is a colour field
 /// like the placeholder cards.
-fn card_colour(card: DevelopmentCard) -> UiColor {
-    match card {
-        DevelopmentCard::Knight => UiColor::rgba(196, 92, 80, 255),
-        DevelopmentCard::VictoryPoint => UiColor::rgba(236, 190, 84, 255),
-        DevelopmentCard::RoadBuilding => UiColor::rgba(178, 128, 86, 255),
-        DevelopmentCard::YearOfPlenty => UiColor::rgba(140, 196, 106, 255),
-        DevelopmentCard::Monopoly => UiColor::rgba(160, 128, 206, 255),
-    }
-}
-
 #[cfg(test)]
 mod tests;

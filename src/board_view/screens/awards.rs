@@ -8,7 +8,8 @@ use crate::rules::game::{
 };
 use crate::rules::{GameState, PlayerId};
 
-use super::{colour_name, Screen, DARK, GOLD, INK, MUTED};
+use super::super::style::{radius, BADGE, CAPTION, COLUMN, GOLD, INK, MUTED};
+use super::{colour_name, Screen};
 
 /// The scoreboard width the award columns add.
 pub(super) const COLUMNS_WIDTH: f32 = 164.0;
@@ -140,11 +141,11 @@ pub(super) fn columns(screen: &mut Screen<'_>, state: &GameState, player: Player
             screen.panel(
                 [x - BADGE_PADDING, at.y - 2.0, width, COLUMN_HEIGHT + 2.0],
                 GOLD,
-                6.0,
+                radius::INSET,
             );
-            screen.text([x, at.y, width, COLUMN_HEIGHT], text, 14.0, DARK);
+            screen.text([x, at.y, width, COLUMN_HEIGHT], text, BADGE);
         } else {
-            screen.text([x, at.y, width, COLUMN_HEIGHT], text, 14.0, MUTED);
+            screen.text([x, at.y, width, COLUMN_HEIGHT], text, COLUMN);
         }
     }
 }
@@ -165,8 +166,7 @@ pub(super) fn footer(screen: &mut Screen<'_>, state: &GameState, at: UiPoint, wi
                 FOOTER_LINE_HEIGHT,
             ],
             award.summary(standing, colour),
-            13.0,
-            if held { INK } else { MUTED },
+            CAPTION.coloured(if held { INK } else { MUTED }),
         );
     }
 }
