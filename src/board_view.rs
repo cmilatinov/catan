@@ -30,6 +30,7 @@ mod screens;
 mod style;
 #[cfg(test)]
 mod test_games;
+mod trade_hand;
 use bank_trade::BankDialog;
 use card_drag::CardDrag;
 use development::DevelopmentDialog;

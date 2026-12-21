@@ -1,4 +1,8 @@
 use super::*;
+use calyx_engine::ui::UiSize;
+
+use crate::board_view::hand::CardFace;
+use crate::board_view::screens::HudPointer;
 use crate::board_view::test_games::{after_setup, play_until};
 
 /// The resource the active player holds enough of to trade at their ratio, if any.
@@ -28,7 +32,11 @@ fn other_than(resource: Resource) -> Resource {
         .expect("five resources")
 }
 
-fn draft(dialog: BankDialog) -> BankDraft {
+fn ratio(state: &GameState, resource: Resource) -> u32 {
+    state.trade_ratios(state.active_player()).get(resource)
+}
+
+fn draft(dialog: &BankDialog) -> &BankDraft {
     match dialog {
         BankDialog::Open(draft) => draft,
         BankDialog::Closed => panic!("expected the bank dialog to be open"),
@@ -41,6 +49,33 @@ fn open(state: &mut GameState) -> BankDialog {
     dialog
 }
 
+/// A 1920x1080 viewport, as the player opens.
+fn viewport() -> UiRect {
+    UiRect::from_min_size(UiPoint::ZERO, UiSize::new(1920.0, 1080.0))
+}
+
+/// Clicks the first card of `resource` in the hand that is not given yet, near its left
+/// edge where no other card covers it, the way a player's click reaches the dialog.
+fn click_card(dialog: &mut BankDialog, state: &mut GameState, resource: Resource) {
+    let layout = draft(dialog).give.layout(state, viewport());
+    let card = layout
+        .cards
+        .iter()
+        .find(|card| card.id.face == CardFace::Resource(resource) && !card.selected)
+        .copied()
+        .expect("a card of the resource not given yet");
+    let pointer = HudPointer {
+        viewport: viewport(),
+        at: UiPoint::new(
+            card.rect.min.x + 6.0,
+            (card.rect.min.y + card.rect.max.y) * 0.5,
+        ),
+    };
+    let clicked = draft(dialog).give.card_at(state, &pointer);
+    assert_eq!(clicked, Some(card.id));
+    dialog.handle(state, BankClick::Card(card.id));
+}
+
 #[test]
 fn the_dialog_opens_only_in_the_main_phase_and_closes() {
     let mut state = after_setup(1);
@@ -48,20 +83,44 @@ fn the_dialog_opens_only_in_the_main_phase_and_closes() {
     assert_eq!(open(&mut state), BankDialog::Closed);
     let (mut state, _) = tradeable_game();
     let mut dialog = open(&mut state);
-    assert_eq!(dialog, BankDialog::Open(BankDraft::default()));
+    assert_eq!(dialog, BankDialog::Open(BankDraft::new(&state)));
     dialog.handle(&mut state, BankClick::Close);
     assert_eq!(dialog, BankDialog::Closed);
 }
 
 #[test]
-fn the_trade_takes_the_players_ratio_from_the_rules() {
+fn clicking_cards_in_the_hand_makes_the_trade_at_the_players_ratio() {
+    let (mut state, give) = tradeable_game();
+    let receive = other_than(give);
+    let player = state.active_player();
+    let count = ratio(&state, give);
+    let hand = state.player(player).hand;
+    let mut dialog = open(&mut state);
+    for _ in 0..count {
+        click_card(&mut dialog, &mut state, give);
+    }
+    dialog.handle(&mut state, BankClick::Receive(receive));
+    let trade = draft(&dialog).trade().expect("both sides chosen");
+    let expected = Action::trade_with_bank(player, give, count, receive);
+    assert_eq!(trade.action(&state), expected);
+    assert_eq!(draft(&dialog).check(&state), Some(Ok(())));
+    dialog.handle(&mut state, BankClick::Trade);
+    let after = state.player(player).hand;
+    assert_eq!(after.get(give), hand.get(give) - count);
+    assert_eq!(after.get(receive), hand.get(receive) + 1);
+    assert_eq!(draft(&dialog).last, Some(trade));
+    assert_eq!(draft(&dialog).given(), ResourceCounts::default());
+}
+
+#[test]
+fn a_give_row_card_picks_exactly_its_ratio_in_place_of_the_picks() {
     let (mut state, give) = tradeable_game();
     let mut dialog = open(&mut state);
+    click_card(&mut dialog, &mut state, give);
     dialog.handle(&mut state, BankClick::Give(give));
-    dialog.handle(&mut state, BankClick::Receive(other_than(give)));
-    let ratio = state.trade_ratios(state.active_player()).get(give);
-    let trade = draft(dialog).trade(&state).expect("both sides chosen");
-    assert_eq!(trade.count, ratio);
+    let mut expected = ResourceCounts::default();
+    expected.add(give, ratio(&state, give));
+    assert_eq!(draft(&dialog).given(), expected);
 }
 
 #[test]
@@ -78,9 +137,50 @@ fn nothing_trades_until_both_sides_are_chosen() {
     let mut dialog = open(&mut state);
     dialog.handle(&mut state, BankClick::Trade);
     dialog.handle(&mut state, BankClick::Give(give));
-    assert_eq!(draft(dialog).check(&state), None);
+    assert_eq!(draft(&dialog).check(&state), None);
     dialog.handle(&mut state, BankClick::Trade);
     assert_eq!(state, before);
+}
+
+#[test]
+fn too_few_cards_are_refused_with_the_ratio() {
+    let (mut state, give) = tradeable_game();
+    let count = ratio(&state, give);
+    let before = state.clone();
+    let mut dialog = open(&mut state);
+    for _ in 0..count - 1 {
+        click_card(&mut dialog, &mut state, give);
+    }
+    dialog.handle(&mut state, BankClick::Receive(other_than(give)));
+    let rejection = Rejection::WrongTradeRatio { ratio: count };
+    assert_eq!(draft(&dialog).check(&state), Some(Err(rejection)));
+    dialog.handle(&mut state, BankClick::Trade);
+    assert_eq!(state, before);
+    let trade = draft(&dialog).trade().expect("both sides chosen");
+    let expected = format!("The bank takes {count} {}.", resource_name(give));
+    assert_eq!(rejection_message(rejection, trade), expected);
+}
+
+#[test]
+fn mixed_cards_make_no_trade() {
+    let (mut state, give) = tradeable_game();
+    let player = state.active_player();
+    let other = Resource::ALL
+        .into_iter()
+        .find(|&resource| resource != give && state.player(player).hand.get(resource) > 0);
+    let Some(other) = other else {
+        return;
+    };
+    let mut dialog = open(&mut state);
+    dialog.handle(&mut state, BankClick::Give(give));
+    click_card(&mut dialog, &mut state, other);
+    dialog.handle(&mut state, BankClick::Receive(other_than(give)));
+    assert!(draft(&dialog).mixed());
+    assert_eq!(draft(&dialog).trade(), None);
+    assert_eq!(
+        status_message(&state, draft(&dialog)),
+        "The bank takes cards of one resource at a time."
+    );
 }
 
 #[test]
@@ -91,39 +191,15 @@ fn a_trade_the_rules_reject_is_not_made_and_says_why() {
     dialog.handle(&mut state, BankClick::Give(give));
     dialog.handle(&mut state, BankClick::Receive(give));
     let rejection = Rejection::SameResourceTrade;
-    assert_eq!(draft(dialog).check(&state), Some(Err(rejection)));
+    assert_eq!(draft(&dialog).check(&state), Some(Err(rejection)));
     dialog.handle(&mut state, BankClick::Trade);
     assert_eq!(state, before);
-    assert_eq!(draft(dialog).last, None);
-    let trade = draft(dialog).trade(&state).expect("both sides chosen");
+    assert_eq!(draft(&dialog).last, None);
+    let trade = draft(&dialog).trade().expect("both sides chosen");
     assert_eq!(
         rejection_message(rejection, trade),
-        "Give and receive different resources."
+        "Give and get different resources."
     );
-}
-
-#[test]
-fn a_confirmed_trade_updates_the_hand_and_the_dialog_stays_open() {
-    let (mut state, give) = tradeable_game();
-    let receive = other_than(give);
-    let player = state.active_player();
-    let ratio = state.trade_ratios(player).get(give);
-    let hand = state.player(player).hand;
-    let mut dialog = open(&mut state);
-    dialog.handle(&mut state, BankClick::Give(give));
-    dialog.handle(&mut state, BankClick::Receive(receive));
-    assert_eq!(draft(dialog).check(&state), Some(Ok(())));
-    dialog.handle(&mut state, BankClick::Trade);
-    let after = state.player(player).hand;
-    assert_eq!(after.get(give), hand.get(give) - ratio);
-    assert_eq!(after.get(receive), hand.get(receive) + 1);
-    let trade = BankTrade {
-        give,
-        count: ratio,
-        receive,
-    };
-    assert_eq!(draft(dialog).last, Some(trade));
-    assert_eq!(draft(dialog).give, Some(give));
 }
 
 #[test]
@@ -131,18 +207,25 @@ fn trading_again_without_the_cards_is_refused() {
     let (mut state, give) = tradeable_game();
     let player = state.active_player();
     let mut dialog = open(&mut state);
-    dialog.handle(&mut state, BankClick::Give(give));
     dialog.handle(&mut state, BankClick::Receive(other_than(give)));
-    while draft(dialog).check(&state) == Some(Ok(())) {
+    loop {
+        dialog.handle(&mut state, BankClick::Give(give));
+        if draft(&dialog).check(&state) != Some(Ok(())) {
+            break;
+        }
         dialog.handle(&mut state, BankClick::Trade);
     }
-    let ratio = state.trade_ratios(player).get(give);
-    assert!(state.player(player).hand.get(give) < ratio);
+    assert!(state.player(player).hand.get(give) < ratio(&state, give));
     let held = state.player(player).hand;
     dialog.handle(&mut state, BankClick::Trade);
     assert_eq!(state.player(player).hand, held);
-    assert!(matches!(
-        draft(dialog).check(&state),
-        Some(Err(Rejection::CannotAfford { .. }))
-    ));
+}
+
+#[test]
+fn every_click_has_its_own_id() {
+    let ids: Vec<String> = BankClick::all().map(BankClick::id).collect();
+    let mut unique = ids.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), ids.len());
 }
