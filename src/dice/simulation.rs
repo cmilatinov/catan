@@ -24,8 +24,6 @@ use super::DIE_HALF_EXTENT;
 pub const MAX_ATTEMPTS: u32 = 8;
 /// The longest a throw runs before it counts as not resting: ten seconds.
 const MAX_STEPS: u32 = 600;
-/// How many steps the push lasts, from the first.
-const PUSH_STEPS: u32 = 30;
 /// How many steps in a row both dice must stay put to rest.
 const REST_STEPS: u32 = 12;
 /// The most a resting die moves in one step, in world units, and turns, in radians.
@@ -113,8 +111,8 @@ fn settle(registries: &Registries, tray: &DiceTray, conditions: &ThrowConditions
     let mut world = ThrowWorld::new(registries, tray, conditions);
     let mut recording = DiceRecording::default();
     let mut still = 0;
-    for step in 0..MAX_STEPS {
-        let frame = world.step(step, conditions.push);
+    for _ in 0..MAX_STEPS {
+        let frame = world.step();
         still = match recording.frames().last() {
             Some(previous) if at_rest(previous, &frame) => still + 1,
             _ => 0,
@@ -170,15 +168,10 @@ impl ThrowWorld {
         }
     }
 
-    /// Runs physics step `step`, with the push while it lasts, and returns the poses after.
-    fn step(&mut self, step: u32, push: Vec3) -> DiceFrame {
-        let pushing = if step < PUSH_STEPS {
-            push
-        } else {
-            Vec3::zeros()
-        };
+    /// Runs one physics step and returns the poses after.
+    fn step(&mut self) -> DiceFrame {
         let configuration = PhysicsConfiguration {
-            gravity: Vec3::new(0.0, GRAVITY, 0.0) + pushing,
+            gravity: Vec3::new(0.0, GRAVITY, 0.0),
             ..Default::default()
         };
         PhysicsContext::update(&mut self.scene, &self.time, &configuration);
@@ -236,6 +229,8 @@ fn spawn_die(scene: &mut Scene, name: &str, start: &DieStart) -> GameObject {
             ..Default::default()
         },
     );
+    ComponentRigidBody::set_linear_velocity(scene, die, start.velocity);
+    ComponentRigidBody::set_angular_velocity(scene, die, start.spin);
     die
 }
 

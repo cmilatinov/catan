@@ -28,7 +28,7 @@ fn landing() -> CardPose {
 
 #[test]
 fn every_easing_starts_at_zero_ends_at_one_and_clamps_outside() {
-    for curve in [ease::out_cubic, ease::in_out_cubic, ease::out_bounce] {
+    for curve in [ease::in_out_cubic, ease::out_bounce] {
         assert!(curve(0.0).abs() < EPSILON);
         assert!((curve(1.0) - 1.0).abs() < EPSILON);
         assert!(curve(-1.0).abs() < EPSILON, "clamped below");
@@ -39,15 +39,13 @@ fn every_easing_starts_at_zero_ends_at_one_and_clamps_outside() {
 #[test]
 fn smooth_easings_never_go_back_and_bounce_stays_in_range() {
     let steps: Vec<f32> = (0..=100).map(|step| step as f32 / 100.0).collect();
-    for curve in [ease::out_cubic, ease::in_out_cubic] {
-        for pair in steps.windows(2) {
-            assert!(curve(pair[1]) >= curve(pair[0]), "monotonic at {}", pair[0]);
-        }
+    for pair in steps.windows(2) {
+        let (before, after) = (ease::in_out_cubic(pair[0]), ease::in_out_cubic(pair[1]));
+        assert!(after >= before, "monotonic at {}", pair[0]);
     }
     assert!(steps
         .iter()
         .all(|&step| (0.0..=1.0 + EPSILON).contains(&ease::out_bounce(step))));
-    assert!(ease::out_cubic(0.5) > 0.5, "ease out is ahead at half time");
     assert!((ease::in_out_cubic(0.5) - 0.5).abs() < EPSILON);
 }
 

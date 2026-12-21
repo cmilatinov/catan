@@ -1,4 +1,8 @@
 use super::*;
+use calyx_engine::ui::UiSize;
+
+use crate::board_view::hand::CardFace;
+use crate::board_view::screens::HudPointer;
 use crate::rules::{PlayerColour, Seed, SetupStep};
 
 const PROPOSER: PlayerId = PlayerId(0);
@@ -49,33 +53,83 @@ fn tradeable_game() -> (GameState, Resource, Resource) {
         .expect("some seed deals tradeable hands")
 }
 
-fn adjust(side: Side, resource: Resource, step: Step) -> TradeClick {
-    TradeClick::Adjust {
-        side,
-        resource,
-        step,
-    }
+/// `count` cards of `resource`.
+fn single(resource: Resource, count: u32) -> ResourceCounts {
+    let mut counts = ResourceCounts::default();
+    counts.add(resource, count);
+    counts
 }
 
-fn draft(dialog: TradeDialog) -> OfferDraft {
+fn draft(dialog: &TradeDialog) -> &OfferDraft {
     match dialog {
         TradeDialog::Building(draft) => draft,
         other => panic!("expected the offer dialog, found {other:?}"),
     }
 }
 
-/// Opens the dialog and offers one `give` for one `want` to the recipient.
+/// A 1920x1080 viewport, as the player opens.
+fn viewport() -> UiRect {
+    UiRect::from_min_size(UiPoint::ZERO, UiSize::new(1920.0, 1080.0))
+}
+
+/// Clicks the first card of `resource` in the proposer's hand that is not given yet, near
+/// its left edge where no other card covers it, the way a player's click reaches the
+/// dialog. Returns the card clicked.
+fn click_card(dialog: &mut TradeDialog, state: &mut GameState, resource: Resource) -> CardId {
+    let layout = draft(dialog).give.layout(state, viewport());
+    let card = layout
+        .cards
+        .iter()
+        .find(|card| card.id.face == CardFace::Resource(resource) && !card.selected)
+        .copied()
+        .expect("a card of the resource not given yet");
+    click_at(
+        dialog,
+        state,
+        card.rect.min.x + 6.0,
+        (card.rect.min.y + card.rect.max.y) * 0.5,
+    );
+    card.id
+}
+
+/// Clicks the given card `card` of the proposer's hand again, where it is raised.
+fn click_given(dialog: &mut TradeDialog, state: &mut GameState, card: CardId) {
+    let layout = draft(dialog).give.layout(state, viewport());
+    let placed = layout
+        .cards
+        .iter()
+        .find(|placed| placed.id == card)
+        .unwrap();
+    assert!(placed.selected);
+    click_at(
+        dialog,
+        state,
+        placed.rect.min.x + 6.0,
+        placed.rect.min.y + 6.0,
+    );
+}
+
+fn click_at(dialog: &mut TradeDialog, state: &mut GameState, x: f32, y: f32) {
+    let pointer = HudPointer {
+        viewport: viewport(),
+        at: UiPoint::new(x, y),
+    };
+    let card = draft(dialog)
+        .give
+        .card_at(state, &pointer)
+        .expect("the click lands on a card");
+    dialog.handle(state, TradeClick::Card(card));
+}
+
+/// Opens the dialog and offers one `give`, clicked in the hand, for one `want`, clicked in
+/// the want row, to the recipient.
 fn offer(state: &mut GameState, give: Resource, want: Resource) -> TradeDialog {
     let mut dialog = TradeDialog::Closed;
-    for click in [
-        TradeClick::Open,
-        TradeClick::Recipient(RECIPIENT),
-        adjust(Side::Give, give, Step::More),
-        adjust(Side::Want, want, Step::More),
-        TradeClick::Send,
-    ] {
-        dialog.handle(state, click);
-    }
+    dialog.handle(state, TradeClick::Open);
+    dialog.handle(state, TradeClick::Recipient(RECIPIENT));
+    click_card(&mut dialog, state, give);
+    dialog.handle(state, TradeClick::Want(want));
+    dialog.handle(state, TradeClick::Send);
     dialog
 }
 
@@ -84,29 +138,75 @@ fn an_empty_offer_cannot_be_sent() {
     let (mut state, give, _) = tradeable_game();
     let mut dialog = TradeDialog::Closed;
     dialog.handle(&mut state, TradeClick::Open);
-    assert_eq!(draft(dialog).check(&state), Err(Rejection::EmptyTradeSide));
-    dialog.handle(&mut state, adjust(Side::Give, give, Step::More));
+    assert_eq!(draft(&dialog).check(&state), Err(Rejection::EmptyTradeSide));
+    click_card(&mut dialog, &mut state, give);
     dialog.handle(&mut state, TradeClick::Send);
     assert!(matches!(dialog, TradeDialog::Building(_)));
     assert_eq!(state.phase(), Phase::Main);
 }
 
 #[test]
-fn the_offer_gives_only_held_cards_and_never_one_resource_both_ways() {
-    let (mut state, give, _) = tradeable_game();
+fn clicking_cards_builds_the_offer_and_a_second_click_takes_one_back() {
+    let (mut state, give, want) = tradeable_game();
+    let mut dialog = TradeDialog::Closed;
+    dialog.handle(&mut state, TradeClick::Open);
+    dialog.handle(&mut state, TradeClick::Recipient(RECIPIENT));
+    let card = click_card(&mut dialog, &mut state, give);
+    assert_eq!(draft(&dialog).give(), single(give, 1));
+    click_given(&mut dialog, &mut state, card);
+    assert_eq!(draft(&dialog).give(), ResourceCounts::default());
+    click_card(&mut dialog, &mut state, give);
+    for click in [
+        TradeClick::Want(want),
+        TradeClick::Want(want),
+        TradeClick::Want(want),
+        TradeClick::Unwant(want),
+        TradeClick::Unwant(want),
+    ] {
+        dialog.handle(&mut state, click);
+    }
+    let expected = Action::offer_trade(PROPOSER, RECIPIENT, single(give, 1), single(want, 1));
+    assert_eq!(draft(&dialog).action(&state), expected);
+    dialog.handle(&mut state, TradeClick::Send);
+    assert_eq!(dialog, TradeDialog::PassToRecipient);
+    let offer = TradeOffer {
+        proposer: PROPOSER,
+        recipient: RECIPIENT,
+        give: single(give, 1),
+        want: single(want, 1),
+    };
+    assert_eq!(state.pending_trade(), Some(offer));
+}
+
+#[test]
+fn the_give_row_gives_only_held_cards_and_a_count_never_goes_below_zero() {
+    let (mut state, give, want) = tradeable_game();
     let mut dialog = TradeDialog::Closed;
     dialog.handle(&mut state, TradeClick::Open);
     let held = state.player(PROPOSER).hand.get(give);
     for _ in 0..held + 2 {
-        dialog.handle(&mut state, adjust(Side::Give, give, Step::More));
+        dialog.handle(&mut state, TradeClick::Give(give));
     }
-    assert_eq!(draft(dialog).give.get(give), held);
-    dialog.handle(&mut state, adjust(Side::Want, give, Step::More));
-    assert_eq!(draft(dialog).want.get(give), 0);
-    for _ in 0..held + 1 {
-        dialog.handle(&mut state, adjust(Side::Give, give, Step::Fewer));
-    }
-    assert_eq!(draft(dialog).give, ResourceCounts::default());
+    assert_eq!(draft(&dialog).give(), single(give, held));
+    dialog.handle(&mut state, TradeClick::Unwant(want));
+    assert_eq!(draft(&dialog).want, ResourceCounts::default());
+}
+
+#[test]
+fn one_resource_both_ways_is_refused_with_its_reason() {
+    let (mut state, give, _) = tradeable_game();
+    let mut dialog = TradeDialog::Closed;
+    dialog.handle(&mut state, TradeClick::Open);
+    click_card(&mut dialog, &mut state, give);
+    dialog.handle(&mut state, TradeClick::Want(give));
+    let rejection = Rejection::SameResourceTrade;
+    assert_eq!(draft(&dialog).check(&state), Err(rejection));
+    dialog.handle(&mut state, TradeClick::Send);
+    assert!(matches!(dialog, TradeDialog::Building(_)));
+    assert_eq!(
+        rejection_message(rejection, PROPOSER),
+        "Give and ask for different resources."
+    );
 }
 
 #[test]
@@ -115,7 +215,7 @@ fn the_proposer_cannot_pick_themselves() {
     let mut dialog = TradeDialog::Closed;
     dialog.handle(&mut state, TradeClick::Open);
     dialog.handle(&mut state, TradeClick::Recipient(PROPOSER));
-    assert_eq!(draft(dialog).recipient, RECIPIENT);
+    assert_eq!(draft(&dialog).recipient, RECIPIENT);
 }
 
 #[test]
@@ -190,4 +290,18 @@ fn every_click_has_its_own_id() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), ids.len());
+}
+
+#[test]
+fn the_dialogs_sit_between_the_scoreboard_and_the_hand_at_nearly_full_size() {
+    let (state, _, _) = tradeable_game();
+    for size in [UiSize::new(1920.0, 1080.0), UiSize::new(1536.0, 864.0)] {
+        let viewport = UiRect::from_min_size(UiPoint::ZERO, size);
+        let area = screens::above_hand(viewport, &state, WIDTH, HEIGHT);
+        let scoreboard = screens::scoreboard_rect(viewport, &state);
+        assert!(area.min.y >= scoreboard.max.y || area.min.x >= scoreboard.max.x);
+        assert!(area.max.y <= crate::board_view::hand::reach(viewport));
+        let scale = Screen::fit_scale(area, WIDTH, HEIGHT);
+        assert!(scale >= 0.9, "the dialog shrinks to {scale} at {size:?}");
+    }
 }

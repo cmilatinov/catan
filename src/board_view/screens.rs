@@ -239,6 +239,34 @@ pub(super) fn scoreboard_rect(viewport: UiRect, state: &GameState) -> UiRect {
     UiRect::from_min_size(min, UiSize::new(SCOREBOARD_WIDTH * scale, height * scale))
 }
 
+/// The smallest scale a dialog over the hand takes in the band below the scoreboard
+/// before it moves right of the scoreboard instead.
+const BELOW_SCOREBOARD_MIN_SCALE: f32 = 0.9;
+
+/// Where a dialog of `width` by `height` that picks from the hand is centred, clear of the
+/// scoreboard and of the highest a card of the hand reaches. It is the band across the
+/// viewport below the scoreboard, which keeps the dialog over the hand, while that band
+/// fits the dialog at nearly full size. Otherwise it is whichever of that band and the one
+/// right of the scoreboard fits it larger.
+pub(super) fn above_hand(viewport: UiRect, state: &GameState, width: f32, height: f32) -> UiRect {
+    let scoreboard = scoreboard_rect(viewport, state);
+    let reach = hand::reach(viewport);
+    let below = UiRect {
+        min: UiPoint::new(0.0, scoreboard.max.y),
+        max: UiPoint::new(viewport.width(), reach),
+    };
+    let beside = UiRect {
+        min: UiPoint::new(scoreboard.max.x, 0.0),
+        max: UiPoint::new(viewport.width(), reach),
+    };
+    let fit = |area| Screen::fit_scale(area, width, height);
+    if fit(below) >= BELOW_SCOREBOARD_MIN_SCALE || fit(below) >= fit(beside) {
+        below
+    } else {
+        beside
+    }
+}
+
 /// Where a card flying to `player`'s scoreboard row lands: a small card on their card
 /// count.
 pub(super) fn scoreboard_card(viewport: UiRect, player: PlayerId) -> UiRect {

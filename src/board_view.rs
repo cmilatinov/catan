@@ -31,6 +31,7 @@ mod screens;
 mod style;
 #[cfg(test)]
 mod test_games;
+mod trade_hand;
 use animation::Flights;
 use bank_trade::BankDialog;
 use development::DevelopmentDialog;

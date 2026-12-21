@@ -29,12 +29,6 @@ const DROP_HEIGHT: f32 = 0.9;
 
 /// Easing curves over a progress from 0 to 1.
 pub(super) mod ease {
-    /// Fast, then slowing to a stop.
-    pub(in super::super) fn out_cubic(progress: f32) -> f32 {
-        let rest = 1.0 - progress.clamp(0.0, 1.0);
-        1.0 - rest * rest * rest
-    }
-
     /// Slow, fast through the middle, slow again at the end.
     pub(in super::super) fn in_out_cubic(progress: f32) -> f32 {
         let progress = progress.clamp(0.0, 1.0);
