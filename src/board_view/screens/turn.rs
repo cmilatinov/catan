@@ -105,23 +105,33 @@ pub(in super::super) fn pointer_on_panel(input: &Input) -> bool {
         .contains(pointer.x - rect.min.x, pointer.y - rect.min.y)
 }
 
+/// What the turn panel shows besides the game state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in super::super) struct TurnView {
+    /// The piece the active player picked to build, while they place it.
+    pub(in super::super) build: Option<Placement>,
+    /// Whether the dice are tumbling, so the roll is not in yet.
+    pub(in super::super) tumbling: bool,
+}
+
 pub(super) fn panel(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
-    build: Option<Placement>,
+    turn: TurnView,
 ) -> UiNodeHandle {
+    let TurnView { build, tumbling } = turn;
     let frame = PanelFrame::new(viewport.width(), viewport.height());
     let mut screen = Screen::new(ui, viewport, frame.origin, frame.scale);
     screen.frame(WIDTH, HEIGHT);
-    header(&mut screen, state, build);
+    header(&mut screen, state, turn);
     hand(&mut screen, &state.player(state.active_player()).hand);
     dice(&mut screen, rolled_this_turn(state));
-    controls(&mut screen, state, build);
+    controls(&mut screen, state, build, tumbling);
     screen.root
 }
 
-fn header(screen: &mut Screen<'_>, state: &GameState, build: Option<Placement>) {
+fn header(screen: &mut Screen<'_>, state: &GameState, turn: TurnView) {
     let player = state.active_player();
     let colour = state.player(player).colour;
     screen.panel(
@@ -134,17 +144,19 @@ fn header(screen: &mut Screen<'_>, state: &GameState, build: Option<Placement>) 
         format!("Player {} · {}", player.index() + 1, colour_name(colour)),
         LABEL,
     );
-    screen.text([232.0, 14.0, 640.0, 24.0], status(state, build), STATUS);
+    screen.text([232.0, 14.0, 640.0, 24.0], status(state, turn), STATUS);
 }
 
 /// What the active player does next, in a few words.
-fn status(state: &GameState, build: Option<Placement>) -> String {
+fn status(state: &GameState, turn: TurnView) -> String {
+    let TurnView { build, tumbling } = turn;
     let rolled = rolled_this_turn(state).map(Dice::total);
     match state.phase() {
         Phase::SetupForward(step) | Phase::SetupReverse(step) => match step {
             SetupStep::Settlement => "Place a settlement on a highlighted corner".into(),
             SetupStep::Road { .. } => "Place a road next to it".into(),
         },
+        Phase::Roll if tumbling => "Rolling…".into(),
         Phase::Roll => "Roll the dice".into(),
         Phase::Main => {
             let prefix = rolled.map_or_else(String::new, |total| format!("Rolled {total} · "));
@@ -267,8 +279,8 @@ fn pips(face: u32) -> &'static [Pip] {
     }
 }
 
-fn controls(screen: &mut Screen<'_>, state: &GameState, build: Option<Placement>) {
-    let rolling = state.phase() == Phase::Roll;
+fn controls(screen: &mut Screen<'_>, state: &GameState, build: Option<Placement>, tumbling: bool) {
+    let rolling = state.phase() == Phase::Roll && !tumbling;
     screen.button(
         [DICE_X, BOTTOM_ROW_Y, 2.0 * DIE_SIZE + 12.0, 40.0],
         "Roll dice",

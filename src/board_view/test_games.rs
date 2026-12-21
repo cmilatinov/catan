@@ -1,7 +1,8 @@
 //! Games played through the rules to the states the view tests need.
 
 use crate::rules::{
-    Action, GameState, Phase, PlayerColour, PlayerId, Resource, ResourceCounts, RobberStep, Seed,
+    Action, Dice, GameState, Phase, PlayerColour, PlayerId, Resource, ResourceCounts, Rng,
+    RobberStep, Seed, HIGHEST_FACE, LOWEST_FACE,
 };
 
 /// A three-player game on `seed` with setup done on the first legal spots, waiting for
@@ -28,7 +29,7 @@ pub(super) fn play_until(
 ) -> Option<GameState> {
     for _ in 0..500 {
         let player = state.active_player();
-        let dice = super::randomness::stand_in_dice(&state);
+        let dice = seeded_dice(&state);
         state.apply(&Action::roll(player, dice)).ok()?;
         if reached(&state) {
             return Some(state);
@@ -66,4 +67,15 @@ fn first_cards(state: &GameState, player: PlayerId) -> ResourceCounts {
         owed -= count;
     }
     cards
+}
+
+/// Dice drawn straight from the state's throw seed, standing in for the physics throw so
+/// view tests play many turns quickly. The same state always gives the same dice.
+pub(super) fn seeded_dice(state: &GameState) -> Dice {
+    let mut rng = Rng::new(Seed(state.throw_seed().value));
+    let faces = HIGHEST_FACE - LOWEST_FACE + 1;
+    Dice {
+        first: rng.below(faces) + LOWEST_FACE,
+        second: rng.below(faces) + LOWEST_FACE,
+    }
 }

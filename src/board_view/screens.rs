@@ -10,7 +10,7 @@ use crate::rules::{DevelopmentCard, GameState, Phase, PlayerColour, PlayerId};
 
 use super::bank_trade::BankDialog;
 use super::development::DevelopmentDialog;
-use super::pieces::Placement;
+
 use super::player_trade::TradeDialog;
 use super::robber::RobberDialog;
 use super::style::{
@@ -21,7 +21,7 @@ use super::style::{
 
 mod awards;
 mod turn;
-pub(super) use turn::{resource_name, TurnCommand};
+pub(super) use turn::{resource_name, TurnCommand, TurnView};
 
 /// The dialogs that can cover the turn panel during play.
 #[derive(Clone, Copy)]
@@ -171,7 +171,7 @@ pub(super) fn play(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
-    build: Option<Placement>,
+    turn: TurnView,
     dialogs: Dialogs<'_>,
 ) -> UiNodeHandle {
     let scores = scoreboard(ui, viewport, state);
@@ -184,7 +184,7 @@ pub(super) fn play(
     let front = match dialog {
         Some(dialog) => Some(dialog),
         None if matches!(state.phase(), Phase::TradeResponse { .. }) => None,
-        None => Some(turn::panel(ui, viewport, state, build)),
+        None => Some(turn::panel(ui, viewport, state, turn)),
     };
     let screen = ui
         .stack()
