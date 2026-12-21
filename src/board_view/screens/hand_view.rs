@@ -1,5 +1,5 @@
 //! Draws the hand's layout: each card with its art, tilted and stacked as the layout
-//! places it.
+//! places it, and dimmed while it cannot be played.
 
 use calyx_engine::ui::{
     Border, CornerRadius, EdgeInsets, PointerEvents, StylePatch, UiArena, UiLength, UiNodeHandle,
@@ -8,23 +8,15 @@ use calyx_engine::ui::{
 
 use crate::rules::{DevelopmentCard, Resource};
 
-use super::super::development::card_name;
 use super::super::hand::{CardFace, CardPlacement, HandLayout};
 use super::super::style::{
-    card_colour, radius, CARD_ART_TINT, CARD_FRAME, CARD_NAME, CARD_SELECTED, CARD_SELECTED_WIDTH,
+    radius, CARD_ART_TINT, CARD_DIMMED_TINT, CARD_SELECTED, CARD_SELECTED_WIDTH,
 };
 
 /// Where the card sits in its art texture, which is square with the card in the middle:
 /// the card's share of the texture's width and height.
 const ART_CARD_WIDTH: f32 = 848.0 / 1024.0;
 const ART_CARD_HEIGHT: f32 = 993.0 / 1024.0;
-
-/// The placeholder face's proportions, as shares of the card's width and height.
-const FRAME_INSET: f32 = 0.07;
-const ILLUSTRATION_HEIGHT: f32 = 0.66;
-const NAME_TOP: f32 = 0.78;
-/// The placeholder name's size per pixel of card height.
-const NAME_SIZE: f32 = 0.075;
 
 /// The hand as a full-viewport layer, cards back to front.
 pub(in super::super) fn hand(
@@ -63,12 +55,11 @@ fn selected_outline(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
     )
 }
 
-/// The texture key of a card's art, for the cards that have art.
-fn art(face: CardFace) -> Option<&'static str> {
+/// The texture key of a card's art.
+fn art(face: CardFace) -> &'static str {
     match face {
-        CardFace::Resource(resource) => Some(resource_art(resource)),
-        CardFace::Development(DevelopmentCard::Knight) => Some("card_knight"),
-        CardFace::Development(_) => None,
+        CardFace::Resource(resource) => resource_art(resource),
+        CardFace::Development(card) => development_art(card),
     }
 }
 
@@ -82,72 +73,42 @@ pub(super) fn resource_art(resource: Resource) -> &'static str {
     }
 }
 
-fn card_node(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
-    match (art(card.id.face), card.id.face) {
-        (Some(texture), _) => art_card(ui, card, texture),
-        (None, CardFace::Development(development)) => placeholder_card(ui, card, development),
-        (None, CardFace::Resource(_)) => unreachable!("every resource card has art"),
+/// The art of a development card. Every card but the knight has a placeholder face on
+/// the knight card's frame, written by the `card_faces` example, until real art replaces
+/// the file.
+fn development_art(card: DevelopmentCard) -> &'static str {
+    match card {
+        DevelopmentCard::Knight => "card_knight",
+        DevelopmentCard::RoadBuilding => "card_road_building",
+        DevelopmentCard::YearOfPlenty => "card_year_of_plenty",
+        DevelopmentCard::Monopoly => "card_monopoly",
+        DevelopmentCard::VictoryPoint => "card_victory_point",
     }
 }
 
 /// A card drawn from its art texture, which reaches past the card on every side.
-fn art_card(ui: &mut UiArena, card: &CardPlacement, texture: &str) -> UiNodeHandle {
+fn card_node(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
     let texture_rect = art_rect(card.rect);
     let size = texture_rect.size();
     let node = tilted(ui, texture_rect, card.rotation);
+    let tint = if card.dimmed {
+        CARD_DIMMED_TINT
+    } else {
+        CARD_ART_TINT
+    };
     let image = ui
-        .image(texture)
+        .image(art(card.id.face))
         .width(ui, UiLength::Px(size.width))
         .height(ui, UiLength::Px(size.height))
         .style(
             ui,
             StylePatch {
-                text_color: Some(CARD_ART_TINT),
+                text_color: Some(tint),
                 pointer_events: Some(PointerEvents::None),
                 ..Default::default()
             },
         );
     node.child(ui, image)
-}
-
-/// A development card without art yet: the card frame, an illustration area in the
-/// card's colour and its name.
-fn placeholder_card(
-    ui: &mut UiArena,
-    card: &CardPlacement,
-    development: DevelopmentCard,
-) -> UiNodeHandle {
-    let rect = card.rect;
-    let node = tilted(ui, rect, card.rotation).style(
-        ui,
-        StylePatch {
-            background: Some(CARD_FRAME),
-            ..Default::default()
-        },
-    );
-    let inset = FRAME_INSET * rect.width();
-    let illustration = UiRect::from_min_size(
-        UiPoint::new(inset, inset),
-        UiSize::new(
-            rect.width() - 2.0 * inset,
-            rect.height() * ILLUSTRATION_HEIGHT,
-        ),
-    );
-    let area = fill(ui, illustration, card_colour(development));
-    let name_rect = UiRect::from_min_size(
-        UiPoint::new(inset, rect.height() * NAME_TOP),
-        UiSize::new(rect.width() - 2.0 * inset, rect.height() * (1.0 - NAME_TOP)),
-    );
-    let name = ui.text(card_name(development));
-    let name = placed(ui, name, name_rect).style(
-        ui,
-        StylePatch {
-            text_color: Some(CARD_NAME.colour),
-            font_size: Some(rect.height() * NAME_SIZE),
-            ..Default::default()
-        },
-    );
-    node.child(ui, area).child(ui, name)
 }
 
 /// A stack over `rect`, tilted clockwise by `rotation` radians about its centre.
@@ -160,18 +121,6 @@ fn tilted(ui: &mut UiArena, rect: UiRect, rotation: f32) -> UiNodeHandle {
                 rotate_z: rotation,
                 ..UiTransform::default()
             }),
-            ..Default::default()
-        },
-    )
-}
-
-/// A coloured box over `rect`, relative to its parent.
-fn fill(ui: &mut UiArena, rect: UiRect, colour: calyx_engine::ui::UiColor) -> UiNodeHandle {
-    let node = ui.sized_box();
-    placed(ui, node, rect).style(
-        ui,
-        StylePatch {
-            background: Some(colour),
             ..Default::default()
         },
     )

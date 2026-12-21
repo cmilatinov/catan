@@ -65,6 +65,15 @@ pub(super) struct CardPlacement {
     pub(super) hovered: bool,
     /// Whether the card is in the dialog's selection, so it is raised out of the fan.
     pub(super) selected: bool,
+    /// Whether the card cannot be played this turn, so it is drawn dimmed.
+    pub(super) dimmed: bool,
+}
+
+/// How far a dragged card is drawn from its raised place, in viewport pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct DragOffset {
+    pub(super) x: f32,
+    pub(super) y: f32,
 }
 
 impl CardPlacement {
@@ -208,6 +217,31 @@ impl HandLayout {
                 card.rect = UiRect::from_min_size(min, card.slot.size());
                 card.lift = rise;
             }
+        }
+        self
+    }
+
+    /// The same hand with the cards `playable` refuses marked dimmed.
+    pub(super) fn dimming(mut self, playable: impl Fn(CardId) -> bool) -> Self {
+        for card in &mut self.cards {
+            card.dimmed = !playable(card.id);
+        }
+        self
+    }
+
+    /// The same hand with `card`, laid out hovered, moved `offset` from its raised place.
+    pub(super) fn dragging(mut self, card: CardId, offset: DragOffset) -> Self {
+        for placement in self
+            .cards
+            .iter_mut()
+            .filter(|placement| placement.id == card)
+        {
+            let min = UiPoint::new(
+                placement.rect.min.x + offset.x,
+                placement.rect.min.y + offset.y,
+            );
+            placement.rect = UiRect::from_min_size(min, placement.rect.size());
+            placement.lift = placement.slot.max.y - placement.rect.max.y;
         }
         self
     }
@@ -368,6 +402,7 @@ pub(super) fn layout(cards: &[CardId], area: UiRect, hovered: Option<CardId>) ->
                 lift: slot.max.y - rect.max.y,
                 hovered,
                 selected: false,
+                dimmed: false,
             }
         })
         .collect();

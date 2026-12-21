@@ -4,7 +4,7 @@
 
 use calyx_engine::ui::UiColor;
 
-use crate::rules::{DevelopmentCard, PlayerColour};
+use crate::rules::PlayerColour;
 
 /// Body text on a panel.
 pub(super) const INK: UiColor = UiColor::rgba(246, 239, 219, 255);
@@ -24,10 +24,10 @@ pub(super) const CONTROL: UiColor = UiColor::rgba(60, 54, 41, 235);
 pub(super) const CONTROL_HOVER: UiColor = UiColor::rgba(82, 72, 52, 245);
 /// The quiet gold edge of an enabled button.
 pub(super) const CONTROL_EDGE: UiColor = UiColor::rgba(232, 186, 92, 70);
-/// The cream frame of a card.
-pub(super) const CARD_FRAME: UiColor = UiColor::rgba(240, 229, 196, 255);
 /// The tint card art is drawn with: none, so the art keeps its own colours.
 pub(super) const CARD_ART_TINT: UiColor = UiColor::rgba(255, 255, 255, 255);
+/// The tint of a card in the hand that cannot be played this turn.
+pub(super) const CARD_DIMMED_TINT: UiColor = UiColor::rgba(118, 112, 102, 255);
 /// The glowing outline around a card selected for a dialog: brighter and warmer than the
 /// gold of the card frames, so it stands out against them.
 pub(super) const CARD_SELECTED: UiColor = UiColor::rgba(255, 196, 36, 255);
@@ -127,12 +127,6 @@ pub(super) const COLUMN: TextStyle = TextStyle::new(14.0, MUTED);
 pub(super) const BADGE: TextStyle = TextStyle::new(14.0, DARK);
 /// Small print, such as an award footer line.
 pub(super) const CAPTION: TextStyle = TextStyle::new(13.0, MUTED);
-/// The count on a card face.
-pub(super) const CARD_COUNT: TextStyle = TextStyle::new(30.0, DARK);
-/// The name on a card face.
-pub(super) const CARD_NAME: TextStyle = TextStyle::new(14.0, DARK);
-/// Small print on a card face.
-pub(super) const CARD_NOTE: TextStyle = TextStyle::new(13.0, UiColor::rgba(41, 32, 18, 178));
 
 /// The swatch colour of a player colour.
 pub(super) fn colour_swatch(colour: PlayerColour) -> UiColor {
@@ -142,16 +136,5 @@ pub(super) fn colour_swatch(colour: PlayerColour) -> UiColor {
         PlayerColour::Green => UiColor::rgba(140, 211, 111, 255),
         PlayerColour::Orange => UiColor::rgba(247, 154, 69, 255),
         PlayerColour::Purple => UiColor::rgba(192, 137, 245, 255),
-    }
-}
-
-/// The illustration colour of a development card.
-pub(super) fn card_colour(card: DevelopmentCard) -> UiColor {
-    match card {
-        DevelopmentCard::Knight => UiColor::rgba(196, 92, 80, 255),
-        DevelopmentCard::VictoryPoint => UiColor::rgba(236, 190, 84, 255),
-        DevelopmentCard::RoadBuilding => UiColor::rgba(178, 128, 86, 255),
-        DevelopmentCard::YearOfPlenty => UiColor::rgba(140, 196, 106, 255),
-        DevelopmentCard::Monopoly => UiColor::rgba(160, 128, 206, 255),
     }
 }
