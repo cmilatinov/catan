@@ -84,10 +84,14 @@ fn main() {
 fn field(knight: &RgbaImage, colour: Rgba<u8>) -> RgbaImage {
     RgbaImage::from_fn(knight.width(), knight.height(), |x, y| {
         let art = *knight.get_pixel(x, y);
+        if art.0[3] == 0 {
+            // Clear, with no colour, so it adds nothing where the HUD blends the face.
+            return Rgba([0, 0, 0, 0]);
+        }
         let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
         let in_field =
             (FIELD_LEFT..FIELD_RIGHT).contains(&x) && (FIELD_TOP..FIELD_BOTTOM).contains(&y);
-        if !in_field || art.0[3] == 0 {
+        if !in_field {
             return art;
         }
         let across = (x - FIELD_LEFT) / (FIELD_RIGHT - FIELD_LEFT) - 0.5;
