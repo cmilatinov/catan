@@ -21,19 +21,24 @@ fn face_up(face: u32) -> UnitQuaternion<f32> {
         .unwrap_or_else(|| UnitQuaternion::from_axis_angle(&Vec3::x_axis(), std::f32::consts::PI))
 }
 
-/// A die dropped from just above the tray floor at `offset` from its centre.
-fn dropped(tray: &DiceTray, offset: Vec3, rotation: UnitQuaternion<f32>) -> DieStart {
+/// A die dropped, still, from just above the tray floor `along` the tray from its centre.
+fn dropped(tray: &DiceTray, along: f32, rotation: UnitQuaternion<f32>) -> DieStart {
     DieStart {
-        position: tray.floor_centre + offset,
+        position: tray.world(TrayPoint {
+            along,
+            up: 0.4,
+            across: 0.0,
+        }),
         rotation,
+        velocity: Vec3::zeros(),
+        spin: Vec3::zeros(),
     }
 }
 
 fn gentle_drop(tray: &DiceTray, first: u32, second: u32) -> ThrowConditions {
     ThrowConditions {
-        first: dropped(tray, Vec3::new(0.5, 0.4, 0.0), face_up(first)),
-        second: dropped(tray, Vec3::new(2.0, 0.4, 0.0), face_up(second)),
-        push: Vec3::zeros(),
+        first: dropped(tray, 0.5, face_up(first)),
+        second: dropped(tray, 2.0, face_up(second)),
     }
 }
 
@@ -86,13 +91,19 @@ fn dice_dropped_flat_rest_on_the_face_they_fell_on() {
 #[test]
 fn a_die_resting_in_a_groove_is_thrown_again() {
     let mut tray = DiceTray::beside_board();
-    let groove = tray.floor_centre + Vec3::new(-2.0, 0.4, 0.0);
-    tray.obstacles = groove_at(groove);
-    let leaning = UnitQuaternion::from_axis_angle(&Vec3::z_axis(), FRAC_PI_4);
+    let groove = tray.world(TrayPoint {
+        along: -2.0,
+        up: 0.4,
+        across: 0.0,
+    });
+    tray.obstacles = groove_at(&tray, groove);
+    let leaning = tray.heading * UnitQuaternion::from_axis_angle(&Vec3::z_axis(), FRAC_PI_4);
     let into_groove = ThrowConditions {
         first: DieStart {
             position: groove + Vec3::new(0.0, 0.6, 0.0),
             rotation: leaning,
+            velocity: Vec3::zeros(),
+            spin: Vec3::zeros(),
         },
         ..gentle_drop(&tray, 4, 2)
     };
@@ -109,13 +120,13 @@ fn a_die_resting_in_a_groove_is_thrown_again() {
     assert_eq!(throw.recording.final_faces(), Some(throw.dice));
 }
 
-/// Two plates at 45 degrees meeting along Z at `bottom`: a die that falls in leans.
-fn groove_at(bottom: Vec3) -> Vec<TrayBox> {
+/// Two plates at 45 degrees meeting across `tray` at `bottom`: a die that falls in leans.
+fn groove_at(tray: &DiceTray, bottom: Vec3) -> Vec<TrayBox> {
     let half_extents = Vec3::new(1.0, 0.1, 1.0);
     [FRAC_PI_4, -FRAC_PI_4]
         .into_iter()
         .map(|angle| {
-            let rotation = UnitQuaternion::from_axis_angle(&Vec3::z_axis(), angle);
+            let rotation = tray.heading * UnitQuaternion::from_axis_angle(&Vec3::z_axis(), angle);
             let up_slope = rotation * Vec3::x() * angle.signum();
             let normal = rotation * Vec3::y();
             TrayBox {
@@ -192,4 +203,20 @@ fn bytes_that_are_not_a_recording_are_refused() {
 fn a_quarter_turn_shows_a_side_face() {
     let turned = UnitQuaternion::from_axis_angle(&Vec3::x_axis(), -FRAC_PI_2);
     assert_eq!(up_face(&turned).face, 3);
+}
+
+#[test]
+fn the_dice_leave_the_hand_moving_down_the_tray_and_spinning() {
+    let tray = DiceTray::beside_board();
+    let conditions = ThrowDraws::new(ThrowSeed { value: 7 }).next(&tray);
+    let throw = throw_with(&registries(), &tray, || conditions);
+    let first_step = throw.recording.frames()[0];
+    for (start, pose) in [
+        (conditions.first, first_step.first),
+        (conditions.second, first_step.second),
+    ] {
+        let travelled = tray.local(&pose.position).along - tray.local(&start.position).along;
+        assert!(travelled > 0.1, "moved {travelled} along the tray");
+        assert!(start.rotation.angle_to(&pose.rotation) > 0.05, "spins");
+    }
 }

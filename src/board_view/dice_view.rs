@@ -8,10 +8,9 @@ use calyx_engine::assets::{AssetHandle, AssetRef};
 use calyx_engine::component::ComponentTransform;
 use calyx_engine::math::Transform;
 use calyx_engine::scene::{GameObject, Scene};
-use nalgebra::UnitQuaternion;
 use nalgebra_glm::Vec3;
 
-use crate::dice::{throw_dice, DiceThrow, DiceTray, DiePose, DIE_HALF_EXTENT};
+use crate::dice::{throw_dice, DiceThrow, DiceTray, DiePose, TrayPoint, DIE_HALF_EXTENT};
 use crate::rules::{Dice, ThrowSeed};
 
 use super::{BoardView, ViewResult};
@@ -39,8 +38,12 @@ impl DiceView {
         let tray = DiceTray::beside_board();
         let mesh: AssetRef<Mesh> = Some(view.registries.assets().load("models/die")?).into();
         let resting = |along: f32| DiePose {
-            position: tray.floor_centre + Vec3::new(along, DIE_HALF_EXTENT, 0.0),
-            rotation: UnitQuaternion::identity(),
+            position: tray.world(TrayPoint {
+                along,
+                up: DIE_HALF_EXTENT,
+                across: 0.0,
+            }),
+            rotation: tray.heading,
         };
         let first = view.place(
             mesh.clone(),
