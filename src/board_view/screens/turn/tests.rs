@@ -78,6 +78,7 @@ fn idle(build: Option<Placement>) -> TurnView {
         build,
         tumbling: false,
         hovered: None,
+        arriving: ResourceCounts::default(),
         drag: CardDrag::default(),
     }
 }
@@ -89,6 +90,7 @@ fn the_roll_waits_while_the_dice_tumble() {
         build: None,
         tumbling: true,
         hovered: None,
+        arriving: ResourceCounts::default(),
         drag: CardDrag::default(),
     };
     assert_eq!(status(&state, tumbling), "Rolling…");
@@ -134,4 +136,33 @@ fn the_phase_button_waits_out_the_robber() {
             command: None,
         }
     );
+}
+
+#[test]
+fn the_hand_leaves_out_the_cards_still_flying_to_it() {
+    let state = after_setup(7);
+    let viewport = UiRect {
+        min: UiPoint::ZERO,
+        max: UiPoint::new(1920.0, 1080.0),
+    };
+    let held = state.player(state.active_player()).hand;
+    let resource = Resource::ALL
+        .into_iter()
+        .find(|&resource| held.get(resource) > 0)
+        .expect("setup paid out some cards");
+    let mut arriving = ResourceCounts::default();
+    arriving.add(resource, 1);
+    let turn = TurnView {
+        arriving,
+        ..idle(None)
+    };
+    let all = hand_layout(&state, viewport, None);
+    let drawn = landed_hand(&state, viewport, turn);
+    assert_eq!(drawn.cards.len(), all.cards.len() - 1);
+    let last_copy = held.get(resource) - 1;
+    assert!(drawn
+        .cards
+        .iter()
+        .all(|card| !(card.id.face == hand::CardFace::Resource(resource)
+            && card.id.copy == last_copy)));
 }

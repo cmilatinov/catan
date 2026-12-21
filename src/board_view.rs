@@ -13,10 +13,12 @@ use calyx_engine::math::Transform;
 use calyx_engine::registries::Registries;
 use calyx_engine::resource::Resources;
 use calyx_engine::scene::{GameObject, Scene};
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
+use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
+use nalgebra_glm::Vec3;
 
-use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Terrain};
+use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Terrain, TileId};
 
+mod animation;
 mod bank_trade;
 mod card_drag;
 mod development;
@@ -31,6 +33,7 @@ mod style;
 #[cfg(test)]
 mod test_games;
 mod trade_hand;
+use animation::Flights;
 use bank_trade::BankDialog;
 use card_drag::CardDrag;
 use development::DevelopmentDialog;
@@ -73,6 +76,8 @@ struct BoardSession {
     build: Option<Placement>,
     /// The card of the active player's hand under the pointer.
     hovered: Option<CardId>,
+    /// The produced cards on their way to their receivers.
+    flights: Flights,
     /// The development card being dragged out of the hand or falling back into it.
     drag: CardDrag,
 }
@@ -80,8 +85,11 @@ struct BoardSession {
 impl BoardSession {
     /// Carries out a HUD command or a click on the board. While the dice tumble nothing
     /// takes input, and the roll applies once they rest. While the cards dialog is open,
-    /// the robber is out or a trade is open, only that dialog takes input.
+    /// the robber is out or a trade is open, only that dialog takes input. The flying
+    /// cards and dropping pieces never hold input up: they show what already happened.
     fn update(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input, seconds: f32) {
+        self.flights.advance(seconds);
+        self.pieces.animate(view.scene, seconds);
         self.drag.advance(seconds);
         self.hovered = self.hover(input);
         if let Some(dice) = self.dice.advance(view.scene, seconds) {
@@ -194,7 +202,7 @@ impl BoardSession {
         screens::hand_layout(&self.state, pointer.viewport, self.hovered).card_at(pointer.at)
     }
 
-    fn play_screen(&self, ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
+    fn play_screen(&self, ui: &mut UiArena, viewport: UiRect, scene: &Scene) -> UiNodeHandle {
         let dialogs = Dialogs {
             development: &self.development,
             trade: &self.trade,
@@ -205,9 +213,30 @@ impl BoardSession {
             build: self.build,
             tumbling: self.dice.tumbling(),
             hovered: self.hovered,
+            arriving: self.flights.arriving(self.state.active_player()),
             drag: self.drag,
         };
-        screens::play(ui, viewport, &self.state, turn, dialogs)
+        let origin = |tile| self.tile_on_screen(scene, viewport, tile);
+        let flights = screens::FlightView {
+            flights: &self.flights,
+            origin: &origin,
+        };
+        screens::play(ui, viewport, &self.state, turn, dialogs, flights)
+    }
+
+    /// Where the centre of `tile` is drawn in `viewport`, while the camera sees it.
+    fn tile_on_screen(&self, scene: &Scene, viewport: UiRect, tile: TileId) -> Option<UiPoint> {
+        let (object, camera) = scene.main_camera()?;
+        let centre = self.state.grid().tile_position(tile, TILE_RADIUS);
+        let local = Vec3::new(centre.x, TOKEN_Y, centre.z);
+        let world = scene.world_transform(self.root).transform_position(&local);
+        let camera = camera.camera(viewport.width() / viewport.height().max(1.0));
+        animation::screen_point(
+            &camera,
+            &scene.world_transform(object),
+            world,
+            viewport.size(),
+        )
     }
 
     /// Whether a trade dialog is open or an offer waits for its answer.
@@ -235,8 +264,9 @@ impl BoardSession {
 
     fn apply(&mut self, action: &Action) {
         self.build = None;
-        if let Err(rejection) = self.state.apply(action) {
-            eprintln!("Catan refused {action:?}: {rejection:?}");
+        match self.state.apply(action) {
+            Ok(events) => self.flights.start(&events),
+            Err(rejection) => eprintln!("Catan refused {action:?}: {rejection:?}"),
         }
     }
 
@@ -252,10 +282,12 @@ impl BoardSession {
         let Some(placement) = Placement::current(&self.state, self.build) else {
             return;
         };
-        if self
+        let placed = self
             .pieces
-            .place_at(view, &mut self.state, placement, point)
-        {
+            .place_at(view, &mut self.state, placement, point);
+        if let Some(events) = placed {
+            // A second setup settlement pays out the tiles around it.
+            self.flights.start(&events);
             self.build = None;
             self.refresh_hints(view);
         }
@@ -278,7 +310,7 @@ impl ComponentHud for BoardController {
             None => screens::start(ui, viewport, &controller.lobby),
             Some(session) => match session.state.phase() {
                 Phase::GameOver { winner } => screens::win(ui, viewport, &session.state, winner),
-                _ => session.play_screen(ui, viewport),
+                _ => session.play_screen(ui, viewport, ctx.scene),
             },
         })
     }
@@ -331,6 +363,7 @@ impl BoardController {
             root,
             build: None,
             hovered: None,
+            flights: Flights::default(),
             drag: CardDrag::default(),
         })
     }
