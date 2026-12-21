@@ -1,0 +1,58 @@
+{
+  "main": {
+    "id": "887300a0-3522-ad4f-48d2-63357e137e43",
+    "name": "models/lamp",
+    "display_name": "lamp",
+    "type_uuid": "960f1d60-3ad4-4f1d-92d3-cceb0e0623d7"
+  },
+  "inner": [
+    {
+      "id": "a68ad998-4c18-33be-783e-a7c5b79d983a",
+      "name": "lamp_shade",
+      "display_name": "lamp_shade",
+      "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+    },
+    {
+      "id": "f8e931a6-7710-fdc7-121a-60777f45a72f",
+      "name": "lamp_shade_inside",
+      "display_name": "lamp_shade_inside",
+      "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+    },
+    {
+      "id": "1dad3bea-4863-b721-ec2c-b3f43c74aca8",
+      "name": "lamp_fittings",
+      "display_name": "lamp_fittings",
+      "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+    },
+    {
+      "id": "b7ff7147-5315-064b-8c50-e852780ac10a",
+      "name": "lamp_bulb",
+      "display_name": "lamp_bulb",
+      "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+    },
+    {
+      "id": "0ce87f92-9bc4-c2cf-cc3f-fe4e1b38156c",
+      "name": "lamp_enamel",
+      "display_name": "lamp_enamel",
+      "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
+    },
+    {
+      "id": "f68314cc-1d0e-34f9-d763-d5b0a02b6ff8",
+      "name": "lamp_shade_inside_1",
+      "display_name": "lamp_shade_inside_1",
+      "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
+    },
+    {
+      "id": "26f4d001-3677-e550-1915-1d231711a469",
+      "name": "lamp_brass",
+      "display_name": "lamp_brass",
+      "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
+    },
+    {
+      "id": "ece48642-24dd-adc6-8bd9-91a96323f996",
+      "name": "lamp_bulb_1",
+      "display_name": "lamp_bulb_1",
+      "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
+    }
+  ]
+}

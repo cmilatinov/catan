@@ -1,33 +1,55 @@
 {
   "components": {
-    "3c50ca1b-9d02-40fe-adf7-6474b497ddf2": {
+    "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79": {
       "02289c92-3412-406e-a7e5-3bbb15d7041e": {
-        "id": "3c50ca1b-9d02-40fe-adf7-6474b497ddf2",
-        "name": "Table",
+        "id": "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79",
+        "name": "Camera",
         "visible": true
       },
-      "93fd32b1-7127-4c88-8e89-893512af58de": {
-        "cast_shadows": true,
-        "material": "73b367c9-05c4-542d-1e52-3ed17d8c5042",
-        "mesh": "c73e941c-b402-27c0-2186-922109bde99e"
+      "3f6d2a8e-7b41-4c9e-9a15-d0e8b6c4f217": {
+        "distance": 23,
+        "max_distance": 60,
+        "max_pitch": 85,
+        "min_distance": 8,
+        "min_pitch": 10,
+        "orbit_sensitivity": 0.3,
+        "pitch": 58,
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "yaw": 0,
+        "zoom_sensitivity": 0.002
+      },
+      "a85867d2-3e68-42b2-b943-ea78c7c6ddb5": {
+        "clear_color": [
+          0,
+          0,
+          0,
+          255
+        ],
+        "far_plane": 200,
+        "fov": 0.8999999761581421,
+        "near_plane": 0.10000000149011612
       },
       "c5b3b71f-1f14-4b5b-9881-436118684d29": {
         "transform": {
           "position": [
-            0.0,
-            0.0,
-            0.0
+            0,
+            19.5051062115978,
+            -12.188143077363712
           ],
           "rotation": [
-            0.0,
-            0.0,
-            0.0,
-            1.0
+            0.48480962024633706,
+            0,
+            0,
+            0.8746197071393957
           ],
           "scale": [
-            10.0,
-            10.0,
-            10.0
+            1,
+            1,
+            1
           ]
         }
       }
@@ -60,98 +82,293 @@
       },
       "aeb54437-9032-4ff8-98b0-d4a674058b31": {}
     },
-    "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79": {
+    "3c50ca1b-9d02-40fe-adf7-6474b497ddf2": {
       "02289c92-3412-406e-a7e5-3bbb15d7041e": {
-        "id": "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79",
-        "name": "Camera",
+        "id": "3c50ca1b-9d02-40fe-adf7-6474b497ddf2",
+        "name": "Table",
         "visible": true
-      },
-      "3f6d2a8e-7b41-4c9e-9a15-d0e8b6c4f217": {
-        "distance": 23.0,
-        "max_distance": 60.0,
-        "max_pitch": 85.0,
-        "min_distance": 8.0,
-        "min_pitch": 10.0,
-        "orbit_sensitivity": 0.3,
-        "pitch": 58.0,
-        "target": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "yaw": 0.0,
-        "zoom_sensitivity": 0.002
-      },
-      "a85867d2-3e68-42b2-b943-ea78c7c6ddb5": {
-        "clear_color": [
-          0,
-          0,
-          0,
-          255
-        ],
-        "far_plane": 200.0,
-        "fov": 0.8999999761581421,
-        "near_plane": 0.10000000149011612
       },
       "c5b3b71f-1f14-4b5b-9881-436118684d29": {
         "transform": {
           "position": [
-            0.0,
-            19.5051062115978,
-            -12.188143077363712
+            0,
+            0,
+            0
           ],
           "rotation": [
-            0.48480962024633706,
-            0.0,
-            0.0,
-            0.8746197071393957
+            0,
+            0,
+            0,
+            1
           ],
           "scale": [
-            1.0,
-            1.0,
-            1.0
+            1,
+            1,
+            1
           ]
         }
       }
     },
-    "cfd14dc1-84b2-4be8-bd9d-3e43339a23fc": {
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a01": {
       "02289c92-3412-406e-a7e5-3bbb15d7041e": {
-        "id": "cfd14dc1-84b2-4be8-bd9d-3e43339a23fc",
-        "name": "Sun",
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a01",
+        "name": "Table Wood",
         "visible": true
-      },
-      "72b2568a-2ea0-4f58-ae76-e3f655006f0f": {
-        "cast_shadows": true,
-        "color": [
-          255,
-          246,
-          230,
-          255
-        ],
-        "depth_bias": 1.0,
-        "intensity": 2.5,
-        "normal_bias": 1.0,
-        "shadow_distance": 60.0
       },
       "c5b3b71f-1f14-4b5b-9881-436118684d29": {
         "transform": {
           "position": [
-            0.0,
-            20.0,
-            0.0
+            0,
+            0,
+            0
           ],
           "rotation": [
-            0.4082179069519043,
-            -0.23456971347332,
-            0.10938164591789246,
-            0.8754261136054993
+            0,
+            0,
+            0,
+            1
           ],
           "scale": [
-            0.9999999403953552,
-            0.9999999403953552,
-            0.9999999403953552
+            1,
+            1,
+            1
           ]
         }
+      },
+      "93fd32b1-7127-4c88-8e89-893512af58de": {
+        "cast_shadows": true,
+        "material": "0a90a2cf-1ddd-1304-e59c-b4001b1280ce",
+        "mesh": "056448f7-0442-cadb-dfc2-75c2b767d134"
+      }
+    },
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a02": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a02",
+        "name": "Table Felt",
+        "visible": true
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "93fd32b1-7127-4c88-8e89-893512af58de": {
+        "cast_shadows": true,
+        "material": "4741c0a0-e60c-6f71-fd50-0302d25ab38d",
+        "mesh": "bd64ebf6-721b-4607-5339-6297a53b3c83"
+      }
+    },
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a03": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a03",
+        "name": "Lamp",
+        "visible": true
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0,
+            12,
+            3
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a04": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a04",
+        "name": "Lamp Shade",
+        "visible": true
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "93fd32b1-7127-4c88-8e89-893512af58de": {
+        "cast_shadows": false,
+        "material": "0ce87f92-9bc4-c2cf-cc3f-fe4e1b38156c",
+        "mesh": "a68ad998-4c18-33be-783e-a7c5b79d983a"
+      }
+    },
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a05": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a05",
+        "name": "Lamp Shade Inside",
+        "visible": true
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "93fd32b1-7127-4c88-8e89-893512af58de": {
+        "cast_shadows": false,
+        "material": "f68314cc-1d0e-34f9-d763-d5b0a02b6ff8",
+        "mesh": "f8e931a6-7710-fdc7-121a-60777f45a72f"
+      }
+    },
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a06": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a06",
+        "name": "Lamp Fittings",
+        "visible": true
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "93fd32b1-7127-4c88-8e89-893512af58de": {
+        "cast_shadows": false,
+        "material": "26f4d001-3677-e550-1915-1d231711a469",
+        "mesh": "1dad3bea-4863-b721-ec2c-b3f43c74aca8"
+      }
+    },
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a07": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a07",
+        "name": "Lamp Bulb",
+        "visible": true
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "93fd32b1-7127-4c88-8e89-893512af58de": {
+        "cast_shadows": false,
+        "material": "ece48642-24dd-adc6-8bd9-91a96323f996",
+        "mesh": "b7ff7147-5315-064b-8c50-e852780ac10a"
+      }
+    },
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a08": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a08",
+        "name": "Lamp Light",
+        "visible": true
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.776,
+            0,
+            0,
+            0.631
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "0d4f0a8e-3a3c-4c47-9f0e-5b8f2d7c6a41": {
+        "cast_shadows": true,
+        "color": [
+          255,
+          196,
+          130,
+          255
+        ],
+        "depth_bias": 1,
+        "normal_bias": 1,
+        "inner_angle": 32,
+        "outer_angle": 55,
+        "intensity": 800,
+        "range": 32,
+        "shadow_distance": 80
       }
     },
     "e9da875d-34e4-4381-88a8-31e96452778e": {
@@ -163,34 +380,104 @@
       "c5b3b71f-1f14-4b5b-9881-436118684d29": {
         "transform": {
           "position": [
-            0.0,
-            0.0,
-            0.0
+            0,
+            0,
+            0
           ],
           "rotation": [
-            0.0,
-            0.0,
-            0.0,
-            1.0
+            0,
+            0,
+            0,
+            1
           ],
           "scale": [
-            1.0,
-            1.0,
-            1.0
+            1,
+            1,
+            1
           ]
         }
       },
       "eb42f81f-45ab-428c-9d07-961696edc5fa": {
-        "intensity": 1.0,
-        "skybox": "05e7f6bc-9574-00c5-3525-14c48bf8a6d7"
+        "intensity": 0.35,
+        "skybox": "dcc077e5-e109-c377-6c88-f83d589b3f4d"
+      }
+    },
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a09": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a09",
+        "name": "Post Process",
+        "visible": true
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "cdbfef3f-81a5-4ccb-a0f6-098bc5a26979": {
+        "priority": 0,
+        "profile": "00000000-0000-0000-0000-000000000000"
+      },
+      "68ac12ac-fc9a-489e-b305-363eaf593966": {
+        "preset": "Aces",
+        "exposure_ev": 0
+      },
+      "01a950bc-d431-4495-8b86-7d51c5f2b4b0": {
+        "radius": 0.6,
+        "intensity": 1,
+        "bias": 0.025,
+        "sample_count": 16
+      },
+      "7e09858d-fd71-4729-bb90-8ed76c0bda9a": {
+        "threshold": 1,
+        "knee": 0.5,
+        "intensity": 0.3,
+        "radius": 6
+      },
+      "61efa204-ed0d-4d1f-86a4-b226be940b13": {
+        "intensity": 0.3,
+        "smoothness": 0.45,
+        "color": [
+          0,
+          0,
+          0,
+          255
+        ]
       }
     }
   },
-  "hierarchy": {},
+  "hierarchy": {
+    "3c50ca1b-9d02-40fe-adf7-6474b497ddf2": [
+      "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a01",
+      "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a02"
+    ],
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a03": [
+      "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a04",
+      "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a05",
+      "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a06",
+      "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a07",
+      "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a08"
+    ]
+  },
   "roots": [
     "3c50ca1b-9d02-40fe-adf7-6474b497ddf2",
-    "cfd14dc1-84b2-4be8-bd9d-3e43339a23fc",
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a03",
     "e9da875d-34e4-4381-88a8-31e96452778e",
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a09",
     "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79",
     "8db5c4c6-5869-591e-bc5d-9f0227dcef7f"
   ]
