@@ -59,7 +59,7 @@ fn road_building_places_two_free_roads_then_returns_to_the_main_phase() {
     for blocked in [
         Action::build_road(ACTIVE, rim[1]),
         Action::end_turn(ACTIVE),
-        Action::roll(ACTIVE),
+        Action::roll(ACTIVE, dice_totalling(8)),
     ] {
         assert_rejected(
             &mut state,
@@ -102,7 +102,9 @@ fn road_building_before_rolling_returns_to_the_roll() {
     state.apply(&Action::place_road(ACTIVE, rim[1])).unwrap();
     state.apply(&Action::place_road(ACTIVE, rim[2])).unwrap();
     assert_eq!(state.phase(), Phase::Roll);
-    state.apply(&Action::roll(ACTIVE)).unwrap();
+    state
+        .apply(&Action::roll(ACTIVE, dice_totalling(8)))
+        .unwrap();
 }
 
 #[test]
@@ -454,7 +456,7 @@ fn play_random_step(state: &mut GameState, picks: &mut Rng) -> Vec<Event> {
     }
     let buy = Action::buy_development_card(player);
     let action = match state.phase() {
-        Phase::Roll => Action::roll(player),
+        Phase::Roll => Action::roll(player, thrown_dice(state)),
         Phase::Robber(_) => return robber::play_robber_step(state, picks),
         Phase::RoadBuilding { .. } => Action::place_road(player, pick(&state.legal_edges(), picks)),
         Phase::Main if state.clone().apply(&buy).is_ok() => buy,

@@ -18,7 +18,10 @@ fn rolled_game(seed: u64) -> Option<GameState> {
         state.apply(&action).expect("a legal setup placement");
     }
     state
-        .apply(&Action::roll(PROPOSER))
+        .apply(&Action::roll(
+            PROPOSER,
+            crate::board_view::randomness::stand_in_dice(&state),
+        ))
         .expect("the first roll");
     (state.phase() == Phase::Main).then_some(state)
 }

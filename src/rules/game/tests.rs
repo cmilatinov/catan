@@ -572,15 +572,22 @@ fn only_numbered_tile(state: &mut GameState, tile: TileId, terrain: Terrain, num
     state.board.robber = state.grid.tiles().find(|&t| t != tile).unwrap();
 }
 
-/// Sets the generator so the next two dice add up to `total`.
-fn rig_dice(state: &mut GameState, total: u32) {
-    state.rng = (0..)
-        .map(|n| Rng::new(Seed(n)))
-        .find(|rng| {
-            let mut rng = rng.clone();
-            rng.below(6) + rng.below(6) + 2 == total
-        })
-        .unwrap();
+/// Two dice adding up to `total`, from 2 to 12.
+fn dice_totalling(total: u32) -> Dice {
+    let first = (total - LOWEST_FACE).min(HIGHEST_FACE);
+    Dice {
+        first,
+        second: total - first,
+    }
+}
+
+/// Dice drawn from the state's throw seed, standing in for a throw in random games.
+fn thrown_dice(state: &GameState) -> Dice {
+    let mut rng = Rng::new(Seed(state.throw_seed().value));
+    Dice {
+        first: rng.below(HIGHEST_FACE) + LOWEST_FACE,
+        second: rng.below(HIGHEST_FACE) + LOWEST_FACE,
+    }
 }
 
 fn granted(events: &[Event]) -> Vec<(PlayerId, Resource, u32)> {
@@ -599,39 +606,171 @@ fn granted(events: &[Event]) -> Vec<(PlayerId, Resource, u32)> {
 }
 
 #[test]
-fn dice_come_from_the_seeded_generator() {
+fn every_roll_of_two_faces_is_taken_and_its_total_decides_the_phase() {
+    let start = after_setup(4);
+    for first in LOWEST_FACE..=HIGHEST_FACE {
+        for second in LOWEST_FACE..=HIGHEST_FACE {
+            let mut state = start.clone();
+            let dice = Dice { first, second };
+            let events = state.apply(&Action::roll(PlayerId(0), dice)).unwrap();
+            assert_eq!(
+                events[0],
+                Event::DiceRolled {
+                    player: PlayerId(0),
+                    dice
+                }
+            );
+            assert_eq!(state.last_roll(), Some(dice));
+            let expected = if dice.total() == 7 {
+                Phase::Robber(RobberStep::Move)
+            } else {
+                Phase::Main
+            };
+            assert_eq!(state.phase(), expected, "{dice:?}");
+        }
+    }
+}
+
+#[test]
+fn dice_outside_one_to_six_are_rejected() {
+    let mut state = after_setup(4);
+    for dice in [
+        Dice {
+            first: 0,
+            second: 3,
+        },
+        Dice {
+            first: 3,
+            second: 0,
+        },
+        Dice {
+            first: 7,
+            second: 1,
+        },
+        Dice {
+            first: 2,
+            second: 7,
+        },
+        Dice {
+            first: u32::MAX,
+            second: u32::MAX,
+        },
+    ] {
+        assert_rejected(
+            &mut state,
+            Action::roll(PlayerId(0), dice),
+            Rejection::InvalidDice { dice },
+        );
+    }
+}
+
+#[test]
+fn rolling_outside_the_roll_phase_is_rejected_before_the_dice_are_read() {
+    let mut state = main_phase(4);
+    let dice = Dice {
+        first: 9,
+        second: 1,
+    };
+    assert_rejected(
+        &mut state,
+        Action::roll(PlayerId(0), dice),
+        Rejection::WrongPhase { phase: Phase::Main },
+    );
+}
+
+#[test]
+fn the_throw_seed_holds_until_a_roll_draws_it() {
     for seed in 0..SEEDS {
         let mut state = after_setup(seed);
+        let throw = state.throw_seed();
+        assert_eq!(state.throw_seed(), throw, "reading it draws nothing");
+        assert_eq!(after_setup(seed).throw_seed(), throw, "the seed decides it");
+
         let mut rng = state.rng().clone();
-        let dice = Dice {
-            first: rng.below(6) + 1,
-            second: rng.below(6) + 1,
-        };
-        let events = state.apply(&Action::roll(PlayerId(0))).unwrap();
-        assert_eq!(
-            events[0],
-            Event::DiceRolled {
-                player: PlayerId(0),
-                dice
-            }
-        );
-        assert_eq!(state.last_roll(), Some(dice));
-        assert_eq!(*state.rng(), rng);
-        let expected = if dice.total() == 7 {
-            Phase::Robber(RobberStep::Move)
-        } else {
-            Phase::Main
-        };
-        assert_eq!(state.phase(), expected, "seed {seed}");
+        assert_eq!(rng.throw_seed(), throw);
+        state
+            .apply(&Action::roll(PlayerId(0), dice_totalling(8)))
+            .unwrap();
+        assert_eq!(*state.rng(), rng, "the roll drew exactly the throw seed");
+        assert_ne!(state.throw_seed(), throw, "the next throw starts anew");
     }
+}
+
+#[test]
+fn a_rejected_roll_leaves_the_throw_seed() {
+    let mut state = after_setup(9);
+    let throw = state.throw_seed();
+    let dice = Dice {
+        first: 0,
+        second: 0,
+    };
+    assert!(state.apply(&Action::roll(PlayerId(0), dice)).is_err());
+    assert_eq!(state.throw_seed(), throw);
+}
+
+#[test]
+fn local_players_are_named_after_their_seats() {
+    let state = game(&FOUR, 7);
+    let names: Vec<&str> = state.players().iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Player 1", "Player 2", "Player 3", "Player 4"]);
+}
+
+#[test]
+fn seats_give_the_players_their_names_and_colours() {
+    let seats = [
+        Seat {
+            colour: PlayerColour::Purple,
+            name: "Ada".to_owned(),
+        },
+        Seat {
+            colour: PlayerColour::Red,
+            name: "Brook".to_owned(),
+        },
+        Seat {
+            colour: PlayerColour::Green,
+            name: "Cy".to_owned(),
+        },
+    ];
+    let state = GameState::with_seats(&seats, Seed(3)).unwrap();
+    for (player, seat) in state.players().iter().zip(&seats) {
+        assert_eq!(player.name, seat.name);
+        assert_eq!(player.colour, seat.colour);
+    }
+    let json = serde_json::to_string(&state).unwrap();
+    assert_eq!(serde_json::from_str::<GameState>(&json).unwrap(), state);
+
+    let same = GameState::new(
+        &[PlayerColour::Purple, PlayerColour::Red, PlayerColour::Green],
+        Seed(3),
+    )
+    .unwrap();
+    assert_eq!(same.board(), state.board(), "names do not change the board");
+}
+
+#[test]
+fn seats_follow_the_colour_rules() {
+    let seats = [
+        Seat::numbered(PlayerId(0), PlayerColour::Red),
+        Seat::numbered(PlayerId(1), PlayerColour::Red),
+        Seat::numbered(PlayerId(2), PlayerColour::Blue),
+    ];
+    assert_eq!(
+        GameState::with_seats(&seats, Seed(1)),
+        Err(NewGameError::DuplicateColour(PlayerColour::Red))
+    );
+    assert_eq!(
+        GameState::with_seats(&seats[..2], Seed(1)),
+        Err(NewGameError::PlayerCount(2))
+    );
 }
 
 #[test]
 fn a_seven_moves_to_the_robber_phase_without_producing() {
     let mut state = after_setup(12);
     let before = state.clone();
-    rig_dice(&mut state, 7);
-    let events = state.apply(&Action::roll(PlayerId(0))).unwrap();
+    let events = state
+        .apply(&Action::roll(PlayerId(0), dice_totalling(7)))
+        .unwrap();
     assert_eq!(events.len(), 1, "only the roll: {events:?}");
     assert_eq!(state.phase(), Phase::Robber(RobberStep::Move));
     assert_eq!(state.players(), before.players());
@@ -655,8 +794,9 @@ fn a_roll_pays_one_per_settlement_and_two_per_city() {
     only_numbered_tile(&mut state, tile, Terrain::Stone, 5);
 
     state.phase = Phase::Roll;
-    rig_dice(&mut state, 5);
-    let events = state.apply(&Action::roll(PlayerId(0))).unwrap();
+    let events = state
+        .apply(&Action::roll(PlayerId(0), dice_totalling(5)))
+        .unwrap();
     assert_eq!(
         granted(&events),
         vec![
@@ -688,14 +828,16 @@ fn a_tile_without_the_rolled_number_or_under_the_robber_produces_nothing() {
     only_numbered_tile(&mut state, tile, Terrain::Wheat, 9);
 
     state.phase = Phase::Roll;
-    rig_dice(&mut state, 8);
-    let events = state.apply(&Action::roll(PlayerId(0))).unwrap();
+    let events = state
+        .apply(&Action::roll(PlayerId(0), dice_totalling(8)))
+        .unwrap();
     assert!(granted(&events).is_empty());
 
     state.phase = Phase::Roll;
     state.board.robber = tile;
-    rig_dice(&mut state, 9);
-    let events = state.apply(&Action::roll(PlayerId(0))).unwrap();
+    let events = state
+        .apply(&Action::roll(PlayerId(0), dice_totalling(9)))
+        .unwrap();
     assert!(granted(&events).is_empty());
     assert_eq!(state.player(PlayerId(0)).hand.total(), 0);
 }
@@ -712,8 +854,9 @@ fn when_the_bank_cannot_pay_two_players_owed_a_resource_nobody_gets_it() {
     // Three brick are owed; the bank holds two.
     state.bank.brick = 2;
     state.phase = Phase::Roll;
-    rig_dice(&mut state, 6);
-    let events = state.apply(&Action::roll(PlayerId(0))).unwrap();
+    let events = state
+        .apply(&Action::roll(PlayerId(0), dice_totalling(6)))
+        .unwrap();
     assert!(granted(&events).is_empty());
     assert!(events.contains(&Event::BankShortage {
         resource: Resource::Brick,
@@ -724,8 +867,9 @@ fn when_the_bank_cannot_pay_two_players_owed_a_resource_nobody_gets_it() {
     // With exactly three, everyone is paid.
     state.bank.brick = 3;
     state.phase = Phase::Roll;
-    rig_dice(&mut state, 6);
-    let events = state.apply(&Action::roll(PlayerId(0))).unwrap();
+    let events = state
+        .apply(&Action::roll(PlayerId(0), dice_totalling(6)))
+        .unwrap();
     assert_eq!(granted(&events).len(), 2);
     assert_eq!(state.bank().brick, 0);
     assert_eq!(state.player(PlayerId(0)).hand.brick, 1);
@@ -744,8 +888,9 @@ fn when_the_bank_cannot_pay_a_lone_owed_player_it_pays_what_it_has_left() {
     // Player 0 alone is owed three wood; the bank holds two and pays both.
     state.bank.wood = 2;
     state.phase = Phase::Roll;
-    rig_dice(&mut state, 4);
-    let events = state.apply(&Action::roll(PlayerId(0))).unwrap();
+    let events = state
+        .apply(&Action::roll(PlayerId(0), dice_totalling(4)))
+        .unwrap();
     assert!(events.contains(&Event::BankShortage {
         resource: Resource::Wood,
         owed: 3
@@ -762,8 +907,9 @@ fn when_the_bank_cannot_pay_a_lone_owed_player_it_pays_what_it_has_left() {
 
     // With the bank empty, the lone player gets nothing and no grant is announced.
     state.phase = Phase::Roll;
-    rig_dice(&mut state, 4);
-    let events = state.apply(&Action::roll(PlayerId(0))).unwrap();
+    let events = state
+        .apply(&Action::roll(PlayerId(0), dice_totalling(4)))
+        .unwrap();
     assert!(granted(&events).is_empty());
     assert_eq!(state.player(PlayerId(0)).hand.wood, 2);
 }
@@ -1010,11 +1156,12 @@ fn building_is_only_allowed_in_the_main_phase_after_rolling() {
     assert!(state.legal_edges().is_empty());
     assert!(state.legal_city_corners().is_empty());
 
-    rig_dice(&mut state, 6);
-    state.apply(&Action::roll(player)).unwrap();
+    state
+        .apply(&Action::roll(player, dice_totalling(6)))
+        .unwrap();
     assert_rejected(
         &mut state,
-        Action::roll(player),
+        Action::roll(player, dice_totalling(8)),
         Rejection::WrongPhase { phase: Phase::Main },
     );
     let legal = state.legal_edges();
@@ -1028,8 +1175,9 @@ fn ending_a_turn_passes_to_the_next_players_roll() {
     let mut state = after_setup(22);
     for expected in [1, 2, 0, 1] {
         let player = state.active_player();
-        rig_dice(&mut state, 8);
-        state.apply(&Action::roll(player)).unwrap();
+        state
+            .apply(&Action::roll(player, dice_totalling(8)))
+            .unwrap();
         assert_rejected(
             &mut state,
             Action::end_turn(PlayerId::from_index(expected)),
@@ -1109,7 +1257,7 @@ fn reaching_ten_points_ends_the_game_and_later_actions_are_rejected() {
 
     for action in [
         Action::end_turn(player),
-        Action::roll(PlayerId(1)),
+        Action::roll(PlayerId(1), dice_totalling(8)),
         Action::build_city(player, settlements[0]),
     ] {
         assert_rejected(&mut state, action, Rejection::GameOver { winner: player });
@@ -1192,7 +1340,9 @@ fn random_turns_keep_the_queries_honest_and_every_card_accounted_for() {
         let mut actions = 0;
         while actions < 300 {
             if state.phase() == Phase::Roll {
-                state.apply(&Action::roll(state.active_player())).unwrap();
+                state
+                    .apply(&Action::roll(state.active_player(), thrown_dice(&state)))
+                    .unwrap();
             }
             while matches!(state.phase(), Phase::Robber(_)) {
                 robber::play_robber_step(&mut state, &mut picks);

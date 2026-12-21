@@ -54,7 +54,8 @@ fn knight_game_on(mut state: GameState) -> Option<GameState> {
         if state.apply(&Action::play_knight(player)).is_ok() {
             return Some(state);
         }
-        state.apply(&Action::roll(player)).ok()?;
+        let dice = crate::board_view::randomness::stand_in_dice(&state);
+        state.apply(&Action::roll(player, dice)).ok()?;
         play_out_robber(&mut state);
         if state.check(&Action::buy_development_card(player)).is_ok() {
             state.apply(&Action::buy_development_card(player)).ok()?;

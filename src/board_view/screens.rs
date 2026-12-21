@@ -1,14 +1,12 @@
 //! Start, score, turn and win screens for the hot-seat game.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use calyx_engine::input::Input;
 use calyx_engine::ui::{
     Border, CornerRadius, EdgeInsets, PointerEvents, StylePatch, UiArena, UiColor, UiLength,
     UiNodeHandle, UiPoint, UiRect,
 };
 
-use crate::rules::{DevelopmentCard, GameState, Phase, PlayerColour, PlayerId, Seed};
+use crate::rules::{DevelopmentCard, GameState, Phase, PlayerColour, PlayerId};
 
 use super::bank_trade::BankDialog;
 use super::development::DevelopmentDialog;
@@ -31,9 +29,6 @@ pub(super) struct Dialogs<'a> {
 pub(super) const NEW_GAME: &str = "catan-new-game";
 const THREE_PLAYERS: &str = "catan-three-players";
 const FOUR_PLAYERS: &str = "catan-four-players";
-const SEED_CLEAR: &str = "catan-seed-clear";
-const SEED_BACKSPACE: &str = "catan-seed-backspace";
-const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 pub(super) const INK: UiColor = UiColor::rgba(246, 239, 219, 255);
 pub(super) const MUTED: UiColor = UiColor::rgba(191, 187, 167, 255);
@@ -46,18 +41,11 @@ const DARK: UiColor = UiColor::rgba(41, 32, 18, 255);
 pub(super) struct Lobby {
     seats: usize,
     colours: [PlayerColour; 4],
-    seed: Option<u64>,
     pub(super) start_failed: bool,
 }
 
 impl Default for Lobby {
     fn default() -> Self {
-        Self::new(None)
-    }
-}
-
-impl Lobby {
-    pub(super) fn new(seed: Option<u64>) -> Self {
         Self {
             seats: 3,
             colours: [
@@ -66,22 +54,14 @@ impl Lobby {
                 PlayerColour::Green,
                 PlayerColour::Orange,
             ],
-            seed,
             start_failed: false,
         }
     }
+}
 
+impl Lobby {
     pub(super) fn colours(&self) -> &[PlayerColour] {
         &self.colours[..self.seats]
-    }
-
-    pub(super) fn game_seed(self) -> Seed {
-        Seed(self.seed.unwrap_or_else(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos() as u64
-        }))
     }
 
     fn colour_available(&self, seat: usize, colour: PlayerColour) -> bool {
@@ -107,17 +87,6 @@ impl Lobby {
         }
     }
 
-    fn append_digit(&mut self, digit: u64) {
-        if let Some(value) = self
-            .seed
-            .unwrap_or(0)
-            .checked_mul(10)
-            .and_then(|n| n.checked_add(digit))
-        {
-            self.seed = Some(value);
-        }
-    }
-
     pub(super) fn update(&mut self, input: &Input) {
         if input.hud_clicked(THREE_PLAYERS) {
             self.set_seats(3);
@@ -131,22 +100,12 @@ impl Lobby {
                 }
             }
         }
-        if input.hud_clicked(SEED_CLEAR) {
-            self.seed = None;
-        } else if input.hud_clicked(SEED_BACKSPACE) {
-            self.seed = self.seed.filter(|&n| n >= 10).map(|n| n / 10);
-        } else if let Some(digit) = DIGITS
-            .iter()
-            .position(|label| input.hud_clicked(&digit_id(label)))
-        {
-            self.append_digit(digit as u64);
-        }
     }
 }
 
 pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNodeHandle {
-    let seed_y = 124.0 + 44.0 * lobby.seats as f32;
-    let height = seed_y + 153.0;
+    let footer_y = 124.0 + 44.0 * lobby.seats as f32;
+    let height = footer_y + 61.0;
     let mut screen = Screen::centered(ui, viewport, 550.0, height);
     screen.panel([0.0, 0.0, 550.0, height], PANEL, 18.0);
     screen.text([25.0, 23.0, 280.0, 38.0], "Players", 26.0, INK);
@@ -185,45 +144,15 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
             screen.panel([rect[0] + 7.0, rect[1] + 29.0, 57.0, 2.0], cue, 1.0);
         }
     }
-    screen.text([25.0, seed_y + 6.0, 75.0, 28.0], "Seed", 17.0, INK);
-    screen.panel([119.0, seed_y, 311.0, 34.0], CONTROL, 6.0);
-    screen.text(
-        [130.0, seed_y + 6.0, 290.0, 25.0],
-        lobby
-            .seed
-            .map_or_else(|| "Random".to_owned(), |seed| seed.to_string()),
-        17.0,
-        INK,
-    );
     screen.button(
-        [445.0, seed_y, 75.0, 34.0],
-        "Clear",
-        Some(SEED_CLEAR),
-        false,
-    );
-    for (index, label) in DIGITS.into_iter().enumerate() {
-        screen.button(
-            [25.0 + 45.0 * index as f32, seed_y + 43.0, 39.0, 33.0],
-            label,
-            Some(&digit_id(label)),
-            false,
-        );
-    }
-    screen.button(
-        [475.0, seed_y + 43.0, 45.0, 33.0],
-        "Del",
-        Some(SEED_BACKSPACE),
-        false,
-    );
-    screen.button(
-        [25.0, seed_y + 92.0, 495.0, 42.0],
+        [25.0, footer_y, 495.0, 42.0],
         "New game",
         Some(NEW_GAME),
         true,
     );
     if lobby.start_failed {
         screen.text(
-            [25.0, seed_y + 135.0, 495.0, 18.0],
+            [25.0, footer_y + 43.0, 495.0, 18.0],
             "Could not start the game.",
             13.0,
             INK,
@@ -298,7 +227,7 @@ fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
         );
         screen.text(
             [37.0, y + 6.0, 146.0, 24.0],
-            format!("Player {} · {}", seat + 1, colour_name(player.colour)),
+            format!("{} · {}", player.name, colour_name(player.colour)),
             14.0,
             INK,
         );
@@ -440,10 +369,6 @@ pub(super) fn player_label(player: PlayerId) -> String {
 
 fn colour_id(seat: usize, colour: PlayerColour) -> String {
     format!("catan-seat-{seat}-{}", colour_name(colour))
-}
-
-fn digit_id(label: &str) -> String {
-    format!("catan-seed-{label}")
 }
 
 pub(super) fn colour_name(colour: PlayerColour) -> &'static str {
@@ -639,19 +564,5 @@ mod tests {
         assert!(!lobby.colours()[..3].contains(&lobby.colours()[3]));
         lobby.set_seats(3);
         assert_eq!(lobby.colours().len(), 3);
-    }
-
-    #[test]
-    fn seed_input_preserves_zero_and_rejects_overflow() {
-        let mut lobby = Lobby::default();
-        assert_eq!(lobby.seed, None);
-        lobby.append_digit(0);
-        assert_eq!(lobby.game_seed(), Seed(0));
-        lobby.append_digit(9);
-        lobby.append_digit(2);
-        assert_eq!(lobby.game_seed(), Seed(92));
-        let mut full = Lobby::new(Some(u64::MAX));
-        full.append_digit(9);
-        assert_eq!(full.game_seed(), Seed(u64::MAX));
     }
 }
