@@ -49,6 +49,22 @@ impl ResourceRow {
             .find(|&resource| input.hud_clicked(&self.card_id(resource)))
     }
 
+    /// The HUD id of the count badge on `resource`'s card, in a row whose badges take
+    /// clicks.
+    pub(in super::super) fn badge_id(self, resource: Resource) -> String {
+        format!("catan-{}-{resource:?}-badge", self.name)
+    }
+
+    /// Where `resource`'s card sits in a row drawn at `at` with cards `card_width` wide,
+    /// in dialog units.
+    pub(in super::super) fn card_rect(at: UiPoint, card_width: f32, resource: Resource) -> UiRect {
+        let slot = Resource::ALL
+            .into_iter()
+            .position(|other| other == resource)
+            .unwrap_or_default();
+        slot_rect(at, card_width, slot)
+    }
+
     /// The row's width in dialog units, with cards `card_width` wide.
     pub(in super::super) fn width(card_width: f32) -> f32 {
         let cards = Resource::ALL.len() as f32;
@@ -71,22 +87,51 @@ impl Screen<'_> {
         card_width: f32,
         cards: RowCards<'_>,
     ) {
-        let size = UiSize::new(card_width, ResourceRow::height(card_width));
-        for (slot, resource) in Resource::ALL.into_iter().enumerate() {
-            let x = at.x + (card_width + GAP) * slot as f32;
-            let rect = UiRect::from_min_size(UiPoint::new(x, at.y), size);
+        for resource in Resource::ALL {
+            let rect = ResourceRow::card_rect(at, card_width, resource);
             self.row_card(row, resource, rect, &cards);
         }
     }
 
+    /// Makes the count badges of `row`, drawn at `at` with cards `card_width` wide and
+    /// showing `counts`, take clicks as [`ResourceRow::badge_id`]. Draw it after the row,
+    /// so a badge takes the clicks on it rather than the card under it.
+    pub(in super::super) fn badge_buttons(
+        &mut self,
+        row: ResourceRow,
+        at: UiPoint,
+        card_width: f32,
+        counts: ResourceCounts,
+    ) {
+        let counted = Resource::ALL
+            .into_iter()
+            .filter(|&resource| counts.get(resource) > 0);
+        for resource in counted {
+            let badge = badge_rect(ResourceRow::card_rect(at, card_width, resource));
+            self.card_button(&row.badge_id(resource), badge, BADGE_SIZE * 0.5);
+        }
+    }
+
+    /// The cards of `counts` side by side from `at`, `card_width` wide: one card for each
+    /// resource it counts, with the count on it. They show an offer and take no clicks.
+    pub(in super::super) fn offer_cards(
+        &mut self,
+        at: UiPoint,
+        card_width: f32,
+        counts: ResourceCounts,
+    ) {
+        let counted = Resource::ALL
+            .into_iter()
+            .filter(|&resource| counts.get(resource) > 0);
+        for (slot, resource) in counted.enumerate() {
+            let rect = slot_rect(at, card_width, slot);
+            self.card_art(resource, rect);
+            self.count_badge(rect, counts.get(resource));
+        }
+    }
+
     fn row_card(&mut self, row: ResourceRow, resource: Resource, rect: UiRect, cards: &RowCards) {
-        let image = self.ui.image(resource_art(resource));
-        let art = StylePatch {
-            text_color: Some(CARD_ART_TINT),
-            pointer_events: Some(PointerEvents::None),
-            ..Default::default()
-        };
-        self.place(image, corners(art_rect(rect)), art);
+        self.card_art(resource, rect);
         let takes = (cards.takes)(resource);
         if !takes {
             self.panel(corners(rect), CARD_VEIL, radius::CARD);
@@ -95,8 +140,19 @@ impl Screen<'_> {
             self.count_badge(rect, count);
         }
         if takes {
-            self.card_button(&row.card_id(resource), rect);
+            self.card_button(&row.card_id(resource), rect, radius::CARD);
         }
+    }
+
+    /// `resource`'s card art filling the card at `rect`.
+    fn card_art(&mut self, resource: Resource, rect: UiRect) {
+        let image = self.ui.image(resource_art(resource));
+        let art = StylePatch {
+            text_color: Some(CARD_ART_TINT),
+            pointer_events: Some(PointerEvents::None),
+            ..Default::default()
+        };
+        self.place(image, corners(art_rect(rect)), art);
     }
 
     /// A gold badge with `count` at the top right of the card at `rect`, unless it is 0.
@@ -104,17 +160,16 @@ impl Screen<'_> {
         if count == 0 {
             return;
         }
-        let x = rect.max.x - BADGE_SIZE * 0.7;
-        let y = rect.min.y - BADGE_SIZE * 0.3;
-        let badge = [x, y, BADGE_SIZE, BADGE_SIZE];
-        self.panel(badge, CARD_BADGE, BADGE_SIZE * 0.5);
+        let badge = badge_rect(rect);
+        let (x, y) = (badge.min.x, badge.min.y);
+        self.panel(corners(badge), CARD_BADGE, BADGE_SIZE * 0.5);
         let label = [x + 8.0, y + 4.0, BADGE_SIZE - 8.0, BADGE_SIZE - 4.0];
         self.text(label, count.to_string(), BADGE);
     }
 
-    /// A clear button over the card at `rect` that takes its clicks as `id` and edges the
-    /// card while the pointer is on it.
-    fn card_button(&mut self, id: &str, rect: UiRect) {
+    /// A clear button over `rect`, with corners of `corner` radius, that takes its clicks
+    /// as `id` and edges `rect` while the pointer is on it.
+    fn card_button(&mut self, id: &str, rect: UiRect, corner: f32) {
         let hover = StylePatch {
             border: Some(Border::solid(CARD_HOVER_EDGE, 2.0 * EDGE_WIDTH)),
             ..Default::default()
@@ -124,12 +179,26 @@ impl Screen<'_> {
         let node = node.hover_style(self.ui, hover);
         let look = StylePatch {
             background: Some(UiColor::TRANSPARENT),
-            radius: Some(CornerRadius::all(radius::CARD * self.scale)),
+            radius: Some(CornerRadius::all(corner * self.scale)),
             pointer_events: Some(PointerEvents::Auto),
             ..Default::default()
         };
         self.place(node, corners(rect), look);
     }
+}
+
+/// The card at `slot`, counted from the left, of a row drawn at `at` with cards
+/// `card_width` wide.
+fn slot_rect(at: UiPoint, card_width: f32, slot: usize) -> UiRect {
+    let x = at.x + (card_width + GAP) * slot as f32;
+    let size = UiSize::new(card_width, ResourceRow::height(card_width));
+    UiRect::from_min_size(UiPoint::new(x, at.y), size)
+}
+
+/// Where the count badge sits on the card at `rect`: over its top right corner.
+fn badge_rect(rect: UiRect) -> UiRect {
+    let min = UiPoint::new(rect.max.x - BADGE_SIZE * 0.7, rect.min.y - BADGE_SIZE * 0.3);
+    UiRect::from_min_size(min, UiSize::new(BADGE_SIZE, BADGE_SIZE))
 }
 
 /// `rect` as the left, top, width and height a [`Screen`] places by.
