@@ -26,7 +26,7 @@ enum Joined {
 
 enum Stage {
     Lobby(Lobby),
-    Playing(Playing),
+    Playing(Box<Playing>),
     Ended,
 }
 
@@ -115,7 +115,7 @@ impl<T: Transport> Host<T> {
                 },
             })
             .collect();
-        self.stage = Stage::Playing(Playing { state, holders });
+        self.stage = Stage::Playing(Box::new(Playing { state, holders }));
         self.transport.send_to_all(HostMessage::Start {
             seed,
             seats: seats.clone(),

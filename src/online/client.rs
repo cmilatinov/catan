@@ -26,7 +26,7 @@ enum Stage {
     Lobby {
         players: Vec<LobbyPlayer>,
     },
-    Playing(Playing),
+    Playing(Box<Playing>),
     /// The join was refused, the client left, or the match ended.
     Ended,
 }
@@ -206,12 +206,12 @@ impl<T: Transport> Client<T> {
         let Some(seat) = state.seats().iter().find(|s| s.name == self.name) else {
             return self.end(EndReason::OutOfSync);
         };
-        self.stage = Stage::Playing(Playing {
+        self.stage = Stage::Playing(Box::new(Playing {
             seat: seat.player,
             state,
             ahead: BTreeMap::new(),
             dropped,
-        });
+        }));
     }
 
     /// Applies `action` once every action before it has been applied.
