@@ -1,0 +1,354 @@
+//! The hosting machine: it runs the lobby, then checks, sequences and relays every action.
+
+use crate::rules::{Action, PlayerColour, PlayerId, Seed};
+
+use super::lobby::{JoinRefusal, Lobby, LobbyPlayer, Member, StartRefusal};
+use super::match_state::MatchState;
+use super::message::{
+    ActionRefusal, ClientMessage, EndReason, HostMessage, Notice, Recording, Seat, SequencedAction,
+};
+use super::transport::{PeerId, Transport, TransportEvent};
+
+/// The host of a match. It holds a seat of its own and plays through
+/// [`Host::request_action`] like any client.
+pub struct Host<T: Transport> {
+    transport: T,
+    stage: Stage,
+    notices: Vec<Notice>,
+}
+
+/// Where an accepted join put its client.
+enum Joined {
+    Lobby,
+    /// Back in its dropped seat of the started match.
+    Seat,
+}
+
+enum Stage {
+    Lobby(Lobby),
+    Playing(Playing),
+    Ended,
+}
+
+struct Playing {
+    state: MatchState,
+    holders: Vec<SeatHolder>,
+}
+
+/// Who holds one seat of a started match.
+struct SeatHolder {
+    player: PlayerId,
+    holder: Holder,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holder {
+    Host,
+    Peer(PeerId),
+    /// The seat's client left or timed out; the match waits for it to rejoin.
+    Dropped,
+}
+
+impl<T: Transport> Host<T> {
+    /// Opens a lobby with the host in it as `name`.
+    pub fn open(transport: T, name: String) -> Self {
+        Self {
+            transport,
+            stage: Stage::Lobby(Lobby::new(name)),
+            notices: Vec::new(),
+        }
+    }
+
+    /// Handles everything the transport delivered, and returns what happened since the
+    /// last call.
+    pub fn update(&mut self) -> Vec<Notice> {
+        for event in self.transport.receive() {
+            self.handle(event);
+        }
+        std::mem::take(&mut self.notices)
+    }
+
+    /// The lobby's players while it is open.
+    pub fn lobby(&self) -> Option<Vec<LobbyPlayer>> {
+        match &self.stage {
+            Stage::Lobby(lobby) => Some(lobby.players()),
+            _ => None,
+        }
+    }
+
+    /// The match once it has started, until it ends.
+    pub fn match_state(&self) -> Option<&MatchState> {
+        match &self.stage {
+            Stage::Playing(playing) => Some(&playing.state),
+            _ => None,
+        }
+    }
+
+    /// The seats that dropped and hold the match paused.
+    pub fn dropped(&self) -> Vec<PlayerId> {
+        match &self.stage {
+            Stage::Playing(playing) => playing.dropped(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn choose_colour(&mut self, colour: PlayerColour) {
+        self.lobby_colour(Member::Host, colour);
+    }
+
+    /// Starts the match from `seed`, with the lobby's players seated in join order.
+    pub fn start(&mut self, seed: Seed) -> Result<(), StartRefusal> {
+        let Stage::Lobby(lobby) = &self.stage else {
+            return Err(StartRefusal::NotInLobby);
+        };
+        let seated = lobby.seats()?;
+        let seats: Vec<Seat> = seated.iter().map(|s| s.seat.clone()).collect();
+        let state = MatchState::start(seed, seats.clone())
+            .expect("a lobby's seats have distinct colours and a valid count");
+        let holders = seated
+            .iter()
+            .map(|s| SeatHolder {
+                player: s.seat.player,
+                holder: match s.member {
+                    Member::Host => Holder::Host,
+                    Member::Peer(peer) => Holder::Peer(peer),
+                },
+            })
+            .collect();
+        self.stage = Stage::Playing(Playing { state, holders });
+        self.transport.send_to_all(HostMessage::Start {
+            seed,
+            seats: seats.clone(),
+        });
+        self.notices.push(Notice::Started { seats });
+        Ok(())
+    }
+
+    /// Requests an action for the host's own seat. The answer arrives as a notice.
+    pub fn request_action(&mut self, action: Action, recording: Option<Recording>) {
+        match self.sequence(Holder::Host, action, recording) {
+            Ok(()) => {}
+            Err(refusal) => self.notices.push(Notice::Refused { action, refusal }),
+        }
+    }
+
+    /// Ends the match on every client.
+    pub fn quit(&mut self) {
+        self.transport.send_to_all(HostMessage::HostLeft);
+        self.stage = Stage::Ended;
+        self.notices.push(Notice::Ended {
+            reason: EndReason::HostLeft,
+        });
+    }
+
+    fn handle(&mut self, event: TransportEvent) {
+        match event {
+            TransportEvent::PeerDisconnected { peer } => self.drop_peer(peer),
+            TransportEvent::FromPeer { peer, message } => self.handle_message(peer, message),
+            TransportEvent::PeerConnected { .. }
+            | TransportEvent::FromHost { .. }
+            | TransportEvent::HostDisconnected => {}
+        }
+    }
+
+    fn handle_message(&mut self, peer: PeerId, message: ClientMessage) {
+        match message {
+            ClientMessage::Join { name } => self.join(peer, name),
+            ClientMessage::ChooseColour { colour } => self.lobby_colour(Member::Peer(peer), colour),
+            ClientMessage::Leave => self.drop_peer(peer),
+            ClientMessage::RequestAction { action, recording } => {
+                if let Err(refusal) = self.sequence(Holder::Peer(peer), action, recording) {
+                    self.transport
+                        .send_to_peer(peer, HostMessage::Refused { action, refusal });
+                }
+            }
+        }
+    }
+
+    fn join(&mut self, peer: PeerId, name: String) {
+        let joined = match &mut self.stage {
+            Stage::Lobby(lobby) => lobby.join(peer, name).map(|()| Joined::Lobby),
+            Stage::Playing(playing) => playing.rejoin(peer, &name).map(|()| Joined::Seat),
+            Stage::Ended => Err(JoinRefusal::GameStarted),
+        };
+        match joined {
+            Err(refusal) => self
+                .transport
+                .send_to_peer(peer, HostMessage::JoinRefused { refusal }),
+            Ok(Joined::Lobby) => self.joined_lobby(peer),
+            Ok(Joined::Seat) => self.rejoined(peer),
+        }
+    }
+
+    fn joined_lobby(&mut self, peer: PeerId) {
+        let Some(players) = self.lobby() else {
+            return;
+        };
+        self.transport.send_to_peer(
+            peer,
+            HostMessage::Joined {
+                players: players.clone(),
+            },
+        );
+        self.lobby_changed(players);
+    }
+
+    fn lobby_changed(&mut self, players: Vec<LobbyPlayer>) {
+        self.transport.send_to_all(HostMessage::LobbyUpdate {
+            players: players.clone(),
+        });
+        self.notices.push(Notice::Lobby { players });
+    }
+
+    fn rejoined(&mut self, peer: PeerId) {
+        let Stage::Playing(playing) = &self.stage else {
+            return;
+        };
+        let dropped = playing.dropped();
+        self.transport.send_to_peer(
+            peer,
+            HostMessage::CatchUp {
+                seed: playing.state.seed(),
+                seats: playing.state.seats().to_vec(),
+                log: playing.state.log().to_vec(),
+                dropped: dropped.clone(),
+            },
+        );
+        if dropped.is_empty() {
+            self.transport.send_to_all(HostMessage::Resumed);
+            self.notices.push(Notice::Resumed);
+        } else {
+            self.pause_changed(dropped);
+        }
+    }
+
+    fn lobby_colour(&mut self, member: Member, colour: PlayerColour) {
+        let Stage::Lobby(lobby) = &mut self.stage else {
+            return;
+        };
+        match lobby.choose_colour(member, colour) {
+            Ok(false) => {}
+            Ok(true) => {
+                let players = lobby.players();
+                self.lobby_changed(players);
+            }
+            Err(colour) => match member {
+                Member::Peer(peer) => self
+                    .transport
+                    .send_to_peer(peer, HostMessage::ColourTaken { colour }),
+                Member::Host => self.notices.push(Notice::ColourTaken { colour }),
+            },
+        }
+    }
+
+    /// A client left or timed out: it leaves the lobby, or its seat drops and the match
+    /// pauses.
+    fn drop_peer(&mut self, peer: PeerId) {
+        match &mut self.stage {
+            Stage::Lobby(lobby) => {
+                if lobby.leave(Member::Peer(peer)) {
+                    let players = lobby.players();
+                    self.lobby_changed(players);
+                }
+            }
+            Stage::Playing(playing) => {
+                if playing.drop_peer(peer) {
+                    let dropped = playing.dropped();
+                    self.pause_changed(dropped);
+                }
+            }
+            Stage::Ended => {}
+        }
+    }
+
+    fn pause_changed(&mut self, dropped: Vec<PlayerId>) {
+        self.transport.send_to_all(HostMessage::Paused {
+            dropped: dropped.clone(),
+        });
+        self.notices.push(Notice::Paused { dropped });
+    }
+
+    /// Checks `action` from `sender` against the host's game, then sequences, applies and
+    /// relays it to every machine.
+    fn sequence(
+        &mut self,
+        sender: Holder,
+        action: Action,
+        recording: Option<Recording>,
+    ) -> Result<(), ActionRefusal> {
+        let Stage::Playing(playing) = &mut self.stage else {
+            return Err(ActionRefusal::NotPlaying);
+        };
+        playing.check(sender, &action)?;
+        let sequenced = SequencedAction {
+            sequence: playing.state.next_sequence(),
+            action,
+            recording,
+        };
+        let events = playing
+            .state
+            .apply(sequenced.clone())
+            .expect("a checked action applies");
+        self.transport.send_to_all(HostMessage::Sequenced {
+            action: sequenced.clone(),
+        });
+        self.notices.push(Notice::Applied {
+            action: sequenced,
+            events,
+        });
+        Ok(())
+    }
+}
+
+impl Playing {
+    fn dropped(&self) -> Vec<PlayerId> {
+        self.holders
+            .iter()
+            .filter(|h| h.holder == Holder::Dropped)
+            .map(|h| h.player)
+            .collect()
+    }
+
+    fn check(&self, sender: Holder, action: &Action) -> Result<(), ActionRefusal> {
+        let seat = self
+            .holders
+            .iter()
+            .find(|h| h.holder == sender)
+            .ok_or(ActionRefusal::NotSeated)?;
+        if !self.dropped().is_empty() {
+            return Err(ActionRefusal::Paused);
+        }
+        if seat.player != action.player {
+            return Err(ActionRefusal::NotYourSeat);
+        }
+        self.state
+            .game()
+            .check(action)
+            .map_err(ActionRefusal::Rules)
+    }
+
+    /// Drops the seat `peer` holds. Returns whether it held one.
+    fn drop_peer(&mut self, peer: PeerId) -> bool {
+        let Some(seat) = self
+            .holders
+            .iter_mut()
+            .find(|h| h.holder == Holder::Peer(peer))
+        else {
+            return false;
+        };
+        seat.holder = Holder::Dropped;
+        true
+    }
+
+    /// Gives `peer` the dropped seat named `name`.
+    fn rejoin(&mut self, peer: PeerId, name: &str) -> Result<(), JoinRefusal> {
+        let seats = self.state.seats();
+        let seat = self
+            .holders
+            .iter_mut()
+            .find(|h| h.holder == Holder::Dropped && seats[h.player.index()].name == name)
+            .ok_or(JoinRefusal::GameStarted)?;
+        seat.holder = Holder::Peer(peer);
+        Ok(())
+    }
+}
