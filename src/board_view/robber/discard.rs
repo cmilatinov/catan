@@ -18,6 +18,9 @@ const WIDTH: f32 = 520.0;
 const HEIGHT: f32 = 300.0;
 const ROW_TOP: f32 = 112.0;
 const ROW_CARD_WIDTH: f32 = 66.0;
+/// The smallest scale the dialog takes in the band below the scoreboard, over the hand,
+/// before it moves right of the scoreboard instead.
+const BELOW_SCOREBOARD_MIN_SCALE: f32 = 0.9;
 const COUNTER_TOP: f32 = 210.0;
 const CONFIRM_TOP: f32 = 244.0;
 /// The row that shows how many of each resource are picked. A click on one of its cards
@@ -165,8 +168,10 @@ impl DiscardHand {
 }
 
 /// Where the discard dialog is centred, clear of the scoreboard and of the highest a card
-/// of the hand reaches: across the viewport below the scoreboard, which keeps it over the
-/// hand, or right of the scoreboard when that fits the dialog larger.
+/// of the hand reaches. It is the band across the viewport below the scoreboard, which
+/// keeps the dialog over the hand, while that band fits the dialog at nearly full size.
+/// Otherwise
+/// it is whichever of that band and the one right of the scoreboard fits it larger.
 pub(super) fn dialog_area(viewport: UiRect, state: &GameState) -> UiRect {
     let scoreboard = screens::scoreboard_rect(viewport, state);
     let reach = hand::reach(viewport);
@@ -179,9 +184,9 @@ pub(super) fn dialog_area(viewport: UiRect, state: &GameState) -> UiRect {
         max: UiPoint::new(viewport.width(), reach),
     };
     let fit = |area| Screen::fit_scale(area, WIDTH, HEIGHT);
-    if fit(beside) > fit(below) {
-        beside
-    } else {
+    if fit(below) >= BELOW_SCOREBOARD_MIN_SCALE || fit(below) >= fit(beside) {
         below
+    } else {
+        beside
     }
 }
