@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use calyx_engine::assets::material::Material;
 use calyx_engine::assets::mesh::Mesh;
 use calyx_engine::assets::AssetRef;
-use calyx_engine::component::ComponentID;
+use calyx_engine::component::{ComponentID, ComponentTransform};
 use calyx_engine::input::Input;
 use calyx_engine::math::Transform;
 use calyx_engine::render::Ray;
@@ -19,6 +19,7 @@ use crate::rules::{
     SetupStep,
 };
 
+use super::animation::PieceDrop;
 use super::{model_transform, BoardView, ViewResult, TILE_RADIUS, TILE_TOP};
 
 pub(super) const PLACE_ACTION: &str = "place_piece";
@@ -213,6 +214,22 @@ pub(super) struct BoardPieces {
     /// The settlement or city object on each corner that has one.
     buildings: BTreeMap<CornerId, GameObject>,
     hints: Option<GameObject>,
+    /// The pieces still dropping into place.
+    drops: Vec<Dropping>,
+}
+
+/// A piece to place: its model, name, material and where it comes to rest.
+struct Piece {
+    mesh: AssetRef<Mesh>,
+    name: String,
+    rest: Transform,
+    material: AssetRef<Material>,
+}
+
+/// A placed piece on its way down to its spot.
+struct Dropping {
+    object: GameObject,
+    drop: PieceDrop,
 }
 
 impl BoardPieces {
@@ -237,34 +254,31 @@ impl BoardPieces {
                 .collect::<ViewResult<_>>()?,
             buildings: BTreeMap::new(),
             hints: None,
+            drops: Vec::new(),
         };
         pieces.refresh_hints(view, state, Placement::current(state, None));
         Ok(pieces)
     }
 
     /// Places `placement` on the spot under `point` when the rules allow it, and returns
-    /// whether a piece was placed.
+    /// the placement's events, or `None` when nothing was placed.
     pub(super) fn place_at(
         &mut self,
         view: &mut BoardView<'_>,
         state: &mut GameState,
         placement: Placement,
         point: PlanePoint,
-    ) -> bool {
-        let Some(action) = placement
+    ) -> Option<Vec<Event>> {
+        let action = placement
             .pick(state.grid(), point)
-            .and_then(|spot| placement.action(state, spot))
-        else {
-            return false;
-        };
-        let Ok(events) = state.apply(&action) else {
-            return false;
-        };
+            .and_then(|spot| placement.action(state, spot))?;
+        let events = state.apply(&action).ok()?;
         self.show(view, state.grid(), &events);
-        true
+        Some(events)
     }
 
-    /// Adds the pieces `events` placed to the board; a city replaces its settlement.
+    /// Adds the pieces `events` placed to the board, each dropping into place; a city
+    /// replaces its settlement.
     fn show(&mut self, view: &mut BoardView<'_>, grid: &HexGrid, events: &[Event]) {
         for event in events {
             match *event {
@@ -275,12 +289,13 @@ impl BoardPieces {
                     self.show_building(view, grid, player, corner, true);
                 }
                 Event::RoadPlaced { player, edge } => {
-                    view.place(
-                        self.road.clone(),
-                        format!("Road {}", edge.index() + 1),
-                        Spot::Edge(edge).piece_transform(grid, 1.0),
-                        self.materials[player.index()].piece.clone(),
-                    );
+                    let piece = Piece {
+                        mesh: self.road.clone(),
+                        name: format!("Road {}", edge.index() + 1),
+                        rest: Spot::Edge(edge).piece_transform(grid, 1.0),
+                        material: self.materials[player.index()].piece.clone(),
+                    };
+                    self.drop_in(view, piece);
                 }
                 _ => {}
             }
@@ -296,6 +311,7 @@ impl BoardPieces {
         city: bool,
     ) {
         if let Some(previous) = self.buildings.remove(&corner) {
+            self.drops.retain(|dropping| dropping.object != previous);
             view.scene.delete(previous);
         }
         let (mesh, kind, scale) = if city {
@@ -303,13 +319,35 @@ impl BoardPieces {
         } else {
             (&self.settlement, "Settlement", SETTLEMENT_SCALE)
         };
-        let object = view.place(
-            mesh.clone(),
-            format!("{kind} {}", corner.index() + 1),
-            Spot::Corner(corner).piece_transform(grid, scale),
-            self.materials[player.index()].piece.clone(),
-        );
+        let piece = Piece {
+            mesh: mesh.clone(),
+            name: format!("{kind} {}", corner.index() + 1),
+            rest: Spot::Corner(corner).piece_transform(grid, scale),
+            material: self.materials[player.index()].piece.clone(),
+        };
+        let object = self.drop_in(view, piece);
         self.buildings.insert(corner, object);
+    }
+
+    /// Places `piece` above its spot, to drop onto it over the next frames.
+    fn drop_in(&mut self, view: &mut BoardView<'_>, piece: Piece) -> GameObject {
+        let drop = PieceDrop::new(piece.rest);
+        let object = view.place(piece.mesh, piece.name, drop.pose(), piece.material);
+        self.drops.push(Dropping { object, drop });
+        object
+    }
+
+    /// Moves the dropping pieces `seconds` on; a piece that came to rest stops moving.
+    pub(super) fn animate(&mut self, scene: &mut Scene, seconds: f32) {
+        for dropping in &mut self.drops {
+            dropping.drop.tween.advance(seconds);
+            let pose = dropping.drop.pose();
+            scene.write_component::<ComponentTransform, _>(dropping.object, |component| {
+                component.transform = pose;
+            });
+        }
+        self.drops
+            .retain(|dropping| !dropping.drop.tween.finished());
     }
 
     /// Highlights the legal spots for `placement`, or nothing without one.

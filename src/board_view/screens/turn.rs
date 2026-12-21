@@ -5,8 +5,9 @@
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 
-use crate::rules::{Dice, GameState, Phase, Resource, RobberStep, SetupStep};
+use crate::rules::{Dice, GameState, Phase, Resource, ResourceCounts, RobberStep, SetupStep};
 
+use super::super::animation;
 use super::super::bank_trade::BANK_OPEN;
 use super::super::development::DEVELOPMENT_OPEN;
 use super::super::hand::{self, CardId, HandLayout};
@@ -159,6 +160,8 @@ pub(in super::super) struct TurnView {
     pub(in super::super) tumbling: bool,
     /// The card of the hand under the pointer, drawn lifted and enlarged.
     pub(in super::super) hovered: Option<CardId>,
+    /// The cards still flying to the hand, which it leaves out until they land.
+    pub(in super::super) arriving: ResourceCounts,
 }
 
 pub(super) fn panel(
@@ -168,9 +171,7 @@ pub(super) fn panel(
     turn: TurnView,
 ) -> UiNodeHandle {
     let TurnView {
-        build,
-        tumbling,
-        hovered,
+        build, tumbling, ..
     } = turn;
     let frame = PanelFrame::new(viewport.width(), viewport.height());
     let mut screen = Screen::new(ui, viewport, frame.origin, frame.scale);
@@ -181,8 +182,19 @@ pub(super) fn panel(
     build_bar::bar(&mut screen, state, build, UiPoint::new(PADDING, BAR_Y));
     entries(&mut screen, state);
     let root = screen.root;
-    let hand = hand_view::hand(ui, viewport, &hand_layout(state, viewport, hovered));
+    let hand = hand_view::hand(ui, viewport, &drawn_hand(state, viewport, turn));
     root.child(ui, hand)
+}
+
+/// The hand as the panel draws it: hovered card raised, and the cards still flying to it
+/// left out until they land.
+fn drawn_hand(state: &GameState, viewport: UiRect, turn: TurnView) -> HandLayout {
+    let mut layout = hand_layout(state, viewport, turn.hovered);
+    let held = state.player(state.active_player()).hand;
+    layout
+        .cards
+        .retain(|card| !animation::in_flight(card.id, &held, &turn.arriving));
+    layout
 }
 
 fn header(screen: &mut Screen<'_>, state: &GameState, turn: TurnView) {

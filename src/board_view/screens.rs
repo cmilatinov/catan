@@ -8,8 +8,10 @@ use calyx_engine::ui::{
 
 use crate::rules::{DevelopmentCard, GameState, Phase, PlayerColour, PlayerId};
 
+use super::animation::Flights;
 use super::bank_trade::BankDialog;
 use super::development::DevelopmentDialog;
+use super::hand;
 
 use super::player_trade::TradeDialog;
 use super::robber::RobberDialog;
@@ -21,9 +23,11 @@ use super::style::{
 
 mod awards;
 mod build_bar;
+mod flights_view;
 mod hand_view;
 mod resource_row;
 mod turn;
+pub(super) use flights_view::FlightView;
 pub(super) use hand_view::hand;
 pub(super) use resource_row::{ResourceRow, RowCards};
 pub(super) use turn::{hand_layout, resource_name, HudPointer, TurnCommand, TurnView};
@@ -178,8 +182,9 @@ pub(super) fn play(
     state: &GameState,
     turn: TurnView,
     dialogs: Dialogs<'_>,
+    flights: FlightView<'_>,
 ) -> UiNodeHandle {
-    let scores = scoreboard(ui, viewport, state);
+    let scores = scoreboard(ui, viewport, state, flights.flights);
     let dialog = dialogs
         .development
         .hud(ui, viewport, state)
@@ -197,10 +202,12 @@ pub(super) fn play(
         .height(ui, UiLength::Px(viewport.height()))
         .pointer_events(ui, PointerEvents::None)
         .child(ui, scores);
-    match front {
+    let screen = match front {
         Some(front) => screen.child(ui, front),
         None => screen,
-    }
+    };
+    let flying = flights_view::layer(ui, viewport, state, flights);
+    screen.child(ui, flying)
 }
 
 /// Whether the pointer is over a play-screen panel that takes clicks, or over a card of
@@ -232,7 +239,35 @@ pub(super) fn scoreboard_rect(viewport: UiRect, state: &GameState) -> UiRect {
     UiRect::from_min_size(min, UiSize::new(SCOREBOARD_WIDTH * scale, height * scale))
 }
 
-fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
+/// Where a card flying to `player`'s scoreboard row lands: a small card on their card
+/// count.
+pub(super) fn scoreboard_card(viewport: UiRect, player: PlayerId) -> UiRect {
+    let scale = scoreboard_scale(viewport);
+    let height = SCOREBOARD_CARD_HEIGHT * scale;
+    let size = UiSize::new(height * hand::CARD_ASPECT, height);
+    let row_middle = ROW_TOP + ROW_STEP * player.index() as f32 + ROW_HEIGHT * 0.5;
+    let min = UiPoint::new(
+        (14.0 + CARDS_COLUMN_X) * scale,
+        (14.0 + row_middle) * scale - height * 0.5,
+    );
+    UiRect::from_min_size(min, size)
+}
+
+/// The top of the first scoreboard row and the step to the next, in scoreboard units.
+const ROW_TOP: f32 = 42.0;
+const ROW_STEP: f32 = 37.0;
+const ROW_HEIGHT: f32 = 32.0;
+/// The left of the scoreboard's card count column.
+const CARDS_COLUMN_X: f32 = 249.0;
+/// The height of a card landing on a scoreboard row, in scoreboard units.
+const SCOREBOARD_CARD_HEIGHT: f32 = 34.0;
+
+fn scoreboard(
+    ui: &mut UiArena,
+    viewport: UiRect,
+    state: &GameState,
+    flights: &Flights,
+) -> UiNodeHandle {
     let height = scoreboard_height(state);
     let scale = scoreboard_scale(viewport);
     let mut screen = Screen::new(ui, viewport, (14.0 * scale, 14.0 * scale), scale);
@@ -240,10 +275,10 @@ fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
     screen.text([14.0, 11.0, 280.0, 26.0], "Scoreboard", HEADING);
     for (seat, player) in state.players().iter().enumerate() {
         let player_id = PlayerId::from_index(seat);
-        let y = 42.0 + 37.0 * seat as f32;
+        let y = ROW_TOP + ROW_STEP * seat as f32;
         if player_id == state.active_player() {
             screen.panel(
-                [9.0, y, SCOREBOARD_WIDTH - 19.0, 32.0],
+                [9.0, y, SCOREBOARD_WIDTH - 19.0, ROW_HEIGHT],
                 CONTROL,
                 radius::CONTROL,
             );
@@ -264,9 +299,11 @@ fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
             format!("{} pts", state.victory_points(player_id)),
             CELL,
         );
+        // A card still flying to the player counts once it lands.
+        let landed = player.hand.total() - flights.arriving(player_id).total();
         screen.text(
-            [249.0, y + 6.0, 65.0, 24.0],
-            format!("{} cards", player.hand.total()),
+            [CARDS_COLUMN_X, y + 6.0, 65.0, 24.0],
+            format!("{landed} cards"),
             COLUMN,
         );
         // Only the count: the cards themselves stay hidden from the other players.
