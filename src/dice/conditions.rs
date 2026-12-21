@@ -7,34 +7,40 @@ use nalgebra_glm::Vec3;
 
 use crate::rules::{Rng, Seed, ThrowSeed};
 
-use super::tray::DiceTray;
+use super::tray::{DiceTray, TrayPoint};
 
-/// How far in from the tray's -X wall the dice leave the hand.
+/// How far in from the tray's near wall the dice leave the hand.
 const HAND_INSET: f32 = 0.9;
 /// The lowest and highest the dice start above the floor.
 const LOWEST_DROP: f32 = 0.8;
 const HIGHEST_DROP: f32 = 1.6;
 /// How far apart the two dice start across the tray, at least.
 const DICE_SPACING: f32 = 0.65;
-/// The push along +X and across, in world units per second squared, while it lasts.
-const LEAST_PUSH: f32 = 48.0;
-const MOST_PUSH: f32 = 68.0;
-const MOST_SIDEWAYS_PUSH: f32 = 4.0;
+/// How fast the dice leave the hand along the tray, and across it at most, in world units
+/// per second.
+const SLOWEST_THROW: f32 = 7.0;
+const FASTEST_THROW: f32 = 11.0;
+const MOST_SIDEWAYS_THROW: f32 = 1.5;
+/// How fast the dice spin as they leave the hand, in radians per second.
+const SLOWEST_SPIN: f32 = 8.0;
+const FASTEST_SPIN: f32 = 20.0;
 
-/// Where a die leaves the hand and how it is turned.
+/// Where a die leaves the hand, how it is turned, and how it moves and spins as it goes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DieStart {
     pub position: Vec3,
     pub rotation: UnitQuaternion<f32>,
+    /// Linear velocity, in world units per second.
+    pub velocity: Vec3,
+    /// Angular velocity, in radians per second about each world axis.
+    pub spin: Vec3,
 }
 
-/// Everything that decides how a throw lands: where each die starts, and the push that
-/// throws them, as an acceleration on both dice for the first steps of the throw.
+/// Everything that decides how a throw lands: how each die leaves the hand.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThrowConditions {
     pub first: DieStart,
     pub second: DieStart,
-    pub push: Vec3,
 }
 
 /// The starting conditions of a throw and of each rethrow, drawn in turn from one seed, so
@@ -57,21 +63,39 @@ impl ThrowDraws {
         ThrowConditions {
             first: self.die_start(tray, across - gap * 0.5),
             second: self.die_start(tray, across + gap * 0.5),
-            push: Vec3::new(
-                self.between(LEAST_PUSH, MOST_PUSH),
-                0.0,
-                self.between(-MOST_SIDEWAYS_PUSH, MOST_SIDEWAYS_PUSH),
-            ),
         }
     }
 
     fn die_start(&mut self, tray: &DiceTray, across: f32) -> DieStart {
-        let along = -tray.half_length + HAND_INSET + self.between(0.0, 0.4);
-        let height = self.between(LOWEST_DROP, HIGHEST_DROP);
+        let position = tray.world(TrayPoint {
+            along: -tray.half_length + HAND_INSET + self.between(0.0, 0.4),
+            up: self.between(LOWEST_DROP, HIGHEST_DROP),
+            across,
+        });
         DieStart {
-            position: tray.floor_centre + Vec3::new(along, height, across),
+            position,
             rotation: self.rotation(),
+            velocity: self.velocity(tray),
+            spin: self.spin(),
         }
+    }
+
+    /// A throw along the tray, a little to one side.
+    fn velocity(&mut self, tray: &DiceTray) -> Vec3 {
+        tray.world_direction(TrayPoint {
+            along: self.between(SLOWEST_THROW, FASTEST_THROW),
+            up: 0.0,
+            across: self.between(-MOST_SIDEWAYS_THROW, MOST_SIDEWAYS_THROW),
+        })
+    }
+
+    /// A spin about an axis drawn evenly from every direction.
+    fn spin(&mut self) -> Vec3 {
+        let height = self.between(-1.0, 1.0);
+        let turn = self.unit() * TAU;
+        let ring = (1.0 - height * height).sqrt();
+        let axis = Vec3::new(ring * turn.cos(), height, ring * turn.sin());
+        axis * self.between(SLOWEST_SPIN, FASTEST_SPIN)
     }
 
     /// A rotation drawn evenly from every rotation (Shoemake's method).
