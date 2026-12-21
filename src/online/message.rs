@@ -1,0 +1,154 @@
+//! What machines send each other, and what a machine reports to its game.
+
+use serde::{Deserialize, Serialize};
+
+use crate::rules::{Action, Event, PlayerColour, PlayerId, Rejection, Seed};
+
+use super::lobby::{JoinRefusal, LobbyPlayer};
+
+/// One player's place in a started match.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seat {
+    pub player: PlayerId,
+    pub name: String,
+    pub colour: PlayerColour,
+}
+
+/// The roller's recorded dice tumble. The match relays it with the roll without reading
+/// it, so other machines can replay the throw.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recording {
+    pub bytes: Vec<u8>,
+}
+
+/// An action the host accepted, with its place in the match's order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequencedAction {
+    /// Starts at 0 and counts up by one per accepted action.
+    pub sequence: u32,
+    pub action: Action,
+    pub recording: Option<Recording>,
+}
+
+/// Why the host refused an action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActionRefusal {
+    /// The rules refused it, with the same rejection as hot-seat.
+    Rules(Rejection),
+    /// The action names a seat that is not the sender's.
+    NotYourSeat,
+    /// The sender holds no seat in the match.
+    NotSeated,
+    /// A seat has dropped; the match waits for it to return.
+    Paused,
+    /// The match has not started, or has ended.
+    NotPlaying,
+}
+
+/// Why a match ended for this machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EndReason {
+    /// The host quit or could no longer be reached.
+    HostLeft,
+    /// This machine's game could not follow the host's: a start or a sequenced action
+    /// its rules refused.
+    OutOfSync,
+}
+
+/// A message from a client to the host.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ClientMessage {
+    /// Join the lobby, or rejoin a dropped seat of a started match, by name.
+    Join {
+        name: String,
+    },
+    ChooseColour {
+        colour: PlayerColour,
+    },
+    Leave,
+    RequestAction {
+        action: Action,
+        recording: Option<Recording>,
+    },
+}
+
+/// A message from the host to one client or to all of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum HostMessage {
+    /// The join was accepted; the lobby as it now stands.
+    Joined {
+        players: Vec<LobbyPlayer>,
+    },
+    JoinRefused {
+        refusal: JoinRefusal,
+    },
+    LobbyUpdate {
+        players: Vec<LobbyPlayer>,
+    },
+    ColourTaken {
+        colour: PlayerColour,
+    },
+    Start {
+        seed: Seed,
+        seats: Vec<Seat>,
+    },
+    Sequenced {
+        action: SequencedAction,
+    },
+    Refused {
+        action: Action,
+        refusal: ActionRefusal,
+    },
+    /// A rejoining client's catch-up: the whole match so far and the seats still away.
+    CatchUp {
+        seed: Seed,
+        seats: Vec<Seat>,
+        log: Vec<SequencedAction>,
+        dropped: Vec<PlayerId>,
+    },
+    /// These seats dropped; the host refuses actions until they return.
+    Paused {
+        dropped: Vec<PlayerId>,
+    },
+    Resumed,
+    HostLeft,
+}
+
+/// What happened on this machine, for its game to show, in order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Notice {
+    /// The lobby changed, or this client entered it.
+    Lobby {
+        players: Vec<LobbyPlayer>,
+    },
+    JoinRefused {
+        refusal: JoinRefusal,
+    },
+    ColourTaken {
+        colour: PlayerColour,
+    },
+    Started {
+        seats: Vec<Seat>,
+    },
+    /// A sequenced action was applied to this machine's game.
+    Applied {
+        action: SequencedAction,
+        events: Vec<Event>,
+    },
+    /// This machine's own request was refused.
+    Refused {
+        action: Action,
+        refusal: ActionRefusal,
+    },
+    /// This rejoining client replayed the match so far.
+    CaughtUp {
+        seats: Vec<Seat>,
+    },
+    Paused {
+        dropped: Vec<PlayerId>,
+    },
+    Resumed,
+    Ended {
+        reason: EndReason,
+    },
+}
