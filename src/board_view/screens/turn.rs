@@ -1,39 +1,44 @@
-//! The active player's turn panel, with the dice and the roll, build, trade, development
-//! card and end-turn buttons, and their hand fanned out beside it.
+//! The active player's turn panel, with the dice, the phase button that rolls or ends the
+//! turn, the build bar and the trade, bank trade and cards entries, and their hand fanned
+//! out beside it.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 
-use crate::rules::{Action, Dice, GameState, Phase, Resource, RobberStep, SetupStep};
+use crate::rules::{Dice, GameState, Phase, Resource, RobberStep, SetupStep};
 
 use super::super::bank_trade::BANK_OPEN;
 use super::super::development::DEVELOPMENT_OPEN;
 use super::super::hand::{self, CardId, HandLayout};
 use super::super::pieces::Placement;
 use super::super::player_trade::TRADE_OPEN;
-use super::super::style::{radius, DARK, DIE_BLANK, DIE_FACE, LABEL, STATUS};
+use super::super::style::{radius, DARK, DIE_BLANK, DIE_FACE, LABEL, PHASE_TEXT_SIZE, STATUS};
+use super::build_bar::{self, BarItem};
 use super::{colour_name, colour_swatch, hand_view, Screen};
 
 const ROLL: &str = "catan-roll";
-const BUILD_ROAD: &str = "catan-build-road";
-const BUILD_SETTLEMENT: &str = "catan-build-settlement";
-const BUILD_CITY: &str = "catan-build-city";
 const END_TURN: &str = "catan-end-turn";
-const BUY_DEVELOPMENT: &str = "catan-buy-development";
 
-const WIDTH: f32 = 618.0;
-const HEIGHT: f32 = 192.0;
+const WIDTH: f32 = 560.0;
+const HEIGHT: f32 = 316.0;
 const MARGIN: f32 = 14.0;
+const PADDING: f32 = 16.0;
 const DIE_SIZE: f32 = 52.0;
-const DICE_X: f32 = 16.0;
-const BUTTONS_X: f32 = 152.0;
-const BUILD_WIDTH: f32 = 104.0;
-/// The development card column, right of the build buttons.
-const DEVELOPMENT_X: f32 = BUTTONS_X + 3.0 * BUILD_WIDTH + 3.0 * BUTTON_GAP;
-const DEVELOPMENT_WIDTH: f32 = 120.0;
-const BUTTON_GAP: f32 = 6.0;
-const TOP_ROW_Y: f32 = 72.0;
-const BOTTOM_ROW_Y: f32 = 136.0;
+const DICE_X: f32 = PADDING;
+/// The row of the dice and the phase button.
+const PHASE_ROW_Y: f32 = 72.0;
+const PHASE_X: f32 = DICE_X + 2.0 * DIE_SIZE + 2.0 * DIE_GAP;
+const DIE_GAP: f32 = 12.0;
+const BAR_Y: f32 = PHASE_ROW_Y + DIE_SIZE + 14.0;
+const ENTRY_Y: f32 = BAR_Y + build_bar::HEIGHT + 12.0;
+const ENTRY_HEIGHT: f32 = 40.0;
+const ENTRY_GAP: f32 = 8.0;
+
+const _: () = assert!(
+    PADDING + build_bar::WIDTH <= WIDTH - PADDING,
+    "the build bar fits the panel"
+);
+const _: () = assert!(ENTRY_Y + ENTRY_HEIGHT < HEIGHT, "the entries fit the panel");
 
 /// A turn-panel button the player clicked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,13 +58,13 @@ impl TurnCommand {
         if input.hud_clicked(END_TURN) {
             return Some(Self::EndTurn);
         }
-        if input.hud_clicked(BUY_DEVELOPMENT) {
-            return Some(Self::BuyDevelopmentCard);
-        }
-        Placement::BUILDS
+        BarItem::ALL
             .into_iter()
-            .find(|&placement| input.hud_clicked(build_id(placement)))
-            .map(Self::Build)
+            .find(|item| input.hud_clicked(item.id()))
+            .map(|item| match item {
+                BarItem::Piece(placement) => Self::Build(placement),
+                BarItem::DevelopmentCard => Self::BuyDevelopmentCard,
+            })
     }
 }
 
@@ -172,7 +177,9 @@ pub(super) fn panel(
     screen.frame(WIDTH, HEIGHT);
     header(&mut screen, state, turn);
     dice(&mut screen, rolled_this_turn(state));
-    controls(&mut screen, state, build, tumbling);
+    phase(&mut screen, state, tumbling);
+    build_bar::bar(&mut screen, state, build, UiPoint::new(PADDING, BAR_Y));
+    entries(&mut screen, state);
     let root = screen.root;
     let hand = hand_view::hand(ui, viewport, &hand_layout(state, viewport, hovered));
     root.child(ui, hand)
@@ -253,7 +260,7 @@ fn dice(screen: &mut Screen<'_>, dice: Option<Dice>) {
     die(screen, DICE_X, dice.map(|dice| dice.first));
     die(
         screen,
-        DICE_X + DIE_SIZE + 12.0,
+        DICE_X + DIE_SIZE + DIE_GAP,
         dice.map(|dice| dice.second),
     );
 }
@@ -261,10 +268,10 @@ fn dice(screen: &mut Screen<'_>, dice: Option<Dice>) {
 /// One die at `x` showing `face`, or blank before the roll.
 fn die(screen: &mut Screen<'_>, x: f32, face: Option<u32>) {
     let colour = if face.is_some() { DIE_FACE } else { DIE_BLANK };
-    screen.panel([x, TOP_ROW_Y, DIE_SIZE, DIE_SIZE], colour, radius::CARD);
+    screen.panel([x, PHASE_ROW_Y, DIE_SIZE, DIE_SIZE], colour, radius::CARD);
     for pip in face.map_or(&[][..], pips) {
         let pip_x = x + 10.0 + 13.0 * pip.column as f32;
-        let pip_y = TOP_ROW_Y + 10.0 + 13.0 * pip.row as f32;
+        let pip_y = PHASE_ROW_Y + 10.0 + 13.0 * pip.row as f32;
         screen.panel([pip_x, pip_y, 6.0, 6.0], DARK, radius::PIP);
     }
 }
@@ -302,81 +309,99 @@ fn pips(face: u32) -> &'static [Pip] {
     }
 }
 
-fn controls(screen: &mut Screen<'_>, state: &GameState, build: Option<Placement>, tumbling: bool) {
-    let rolling = state.phase() == Phase::Roll && !tumbling;
-    screen.button(
-        [DICE_X, BOTTOM_ROW_Y, 2.0 * DIE_SIZE + 12.0, 40.0],
-        "Roll dice",
-        rolling.then_some(ROLL),
-        rolling,
-    );
-    let mut x = BUTTONS_X;
-    for placement in Placement::BUILDS {
-        build_button(screen, state, build, placement, x);
-        x += BUILD_WIDTH + BUTTON_GAP;
+/// The phase button's label and the command it runs, when it can run now.
+#[derive(Debug, PartialEq, Eq)]
+struct PhaseButton {
+    label: &'static str,
+    command: Option<TurnCommand>,
+}
+
+/// Roll before the roll and End turn after it, disabled while the dice tumble and in the
+/// phases that must be played out first.
+fn phase_button(state: &GameState, tumbling: bool) -> PhaseButton {
+    match state.phase() {
+        Phase::Roll if tumbling => PhaseButton::disabled("Rolling…"),
+        Phase::Roll => PhaseButton {
+            label: "Roll",
+            command: Some(TurnCommand::Roll),
+        },
+        Phase::Main => PhaseButton {
+            label: "End turn",
+            command: Some(TurnCommand::EndTurn),
+        },
+        _ if state.rolled_this_turn() => PhaseButton::disabled("End turn"),
+        _ => PhaseButton::disabled("Roll"),
     }
-    let main = state.phase() == Phase::Main;
-    let turn_buttons = [
-        ("Trade", TRADE_OPEN),
-        ("Bank trade", BANK_OPEN),
-        ("End turn", END_TURN),
-    ];
-    let mut x = BUTTONS_X;
-    for (label, id) in turn_buttons {
-        screen.button(
-            [x, BOTTOM_ROW_Y, BUILD_WIDTH, 40.0],
+}
+
+impl PhaseButton {
+    fn disabled(label: &'static str) -> Self {
+        Self {
             label,
-            main.then_some(id),
+            command: None,
+        }
+    }
+
+    /// The HUD id the button takes clicks as, while it can be pressed.
+    fn id(&self) -> Option<&'static str> {
+        self.command.and_then(|command| match command {
+            TurnCommand::Roll => Some(ROLL),
+            TurnCommand::EndTurn => Some(END_TURN),
+            TurnCommand::Build(_) | TurnCommand::BuyDevelopmentCard => None,
+        })
+    }
+}
+
+/// The large phase button right of the dice, filled gold while it can be pressed.
+fn phase(screen: &mut Screen<'_>, state: &GameState, tumbling: bool) {
+    let button = phase_button(state, tumbling);
+    let id = button.id();
+    screen.sized_button(
+        [PHASE_X, PHASE_ROW_Y, WIDTH - PADDING - PHASE_X, DIE_SIZE],
+        button.label,
+        id,
+        id.is_some(),
+        PHASE_TEXT_SIZE,
+    );
+}
+
+/// The trade, bank trade and cards entries along the bottom: the trades after the roll,
+/// and the active player's own cards before or after it.
+fn entries(screen: &mut Screen<'_>, state: &GameState) {
+    let main = state.phase() == Phase::Main;
+    let cards = matches!(state.phase(), Phase::Roll | Phase::Main);
+    let count = state.development_cards(state.active_player()).len();
+    let entries = [
+        Entry {
+            label: "Trade".to_owned(),
+            id: main.then_some(TRADE_OPEN),
+        },
+        Entry {
+            label: "Bank trade".to_owned(),
+            id: main.then_some(BANK_OPEN),
+        },
+        Entry {
+            label: format!("Cards ({count})"),
+            id: cards.then_some(DEVELOPMENT_OPEN),
+        },
+    ];
+    let width = (WIDTH - 2.0 * PADDING - 2.0 * ENTRY_GAP) / 3.0;
+    for (index, entry) in entries.iter().enumerate() {
+        let x = PADDING + (width + ENTRY_GAP) * index as f32;
+        screen.button(
+            [x, ENTRY_Y, width, ENTRY_HEIGHT],
+            &entry.label,
+            entry.id,
             false,
         );
-        x += BUILD_WIDTH + BUTTON_GAP;
     }
-    development_buttons(screen, state);
 }
 
-/// Buy, enabled only when the rules accept a purchase, and the Cards button opening the
-/// active player's own cards before or after rolling.
-fn development_buttons(screen: &mut Screen<'_>, state: &GameState) {
-    let player = state.active_player();
-    let buy = state.check(&Action::buy_development_card(player)).is_ok();
-    screen.button(
-        [DEVELOPMENT_X, TOP_ROW_Y, DEVELOPMENT_WIDTH, DIE_SIZE],
-        "Buy card",
-        buy.then_some(BUY_DEVELOPMENT),
-        false,
-    );
-    let cards = matches!(state.phase(), Phase::Roll | Phase::Main);
-    screen.button(
-        [DEVELOPMENT_X, BOTTOM_ROW_Y, DEVELOPMENT_WIDTH, 40.0],
-        &format!("Cards ({})", state.development_cards(player).len()),
-        cards.then_some(DEVELOPMENT_OPEN),
-        false,
-    );
-}
-
-/// The build button at column `x`: enabled while the player can build `placement`, and
-/// selected while they place it.
-fn build_button(
-    screen: &mut Screen<'_>,
-    state: &GameState,
-    build: Option<Placement>,
-    placement: Placement,
-    x: f32,
-) {
-    screen.button(
-        [x, TOP_ROW_Y, BUILD_WIDTH, DIE_SIZE],
-        placement_name(placement),
-        placement.can_build(state).then_some(build_id(placement)),
-        build == Some(placement),
-    );
-}
-
-fn build_id(placement: Placement) -> &'static str {
-    match placement {
-        Placement::Road => BUILD_ROAD,
-        Placement::Settlement => BUILD_SETTLEMENT,
-        Placement::City => BUILD_CITY,
-    }
+/// A button along the bottom of the panel, which opens a dialog.
+struct Entry {
+    label: String,
+    /// The HUD id the button takes clicks as, while the dialog can open.
+    id: Option<&'static str>,
 }
 
 fn placement_name(placement: Placement) -> &'static str {

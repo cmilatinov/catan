@@ -28,6 +28,8 @@ pub(super) const CONTROL_EDGE: UiColor = UiColor::rgba(232, 186, 92, 70);
 pub(super) const CARD_FRAME: UiColor = UiColor::rgba(240, 229, 196, 255);
 /// The tint card art is drawn with: none, so the art keeps its own colours.
 pub(super) const CARD_ART_TINT: UiColor = UiColor::rgba(255, 255, 255, 255);
+/// The tint HUD icons are drawn with: none, like card art.
+pub(super) const ICON_TINT: UiColor = CARD_ART_TINT;
 /// The face of a rolled die.
 pub(super) const DIE_FACE: UiColor = INK;
 /// A die before the roll.
@@ -45,6 +47,12 @@ pub(super) const ACCENT_HEIGHT: f32 = 3.0;
 pub(super) const BUTTON_PADDING: f32 = 8.0;
 /// The label size of a button.
 pub(super) const BUTTON_TEXT_SIZE: f32 = 15.0;
+/// The label size of the phase button, the turn's one large call to action.
+pub(super) const PHASE_TEXT_SIZE: f32 = 22.0;
+/// The width of the gold edge around the build bar piece being placed.
+pub(super) const SELECTED_EDGE_WIDTH: f32 = 2.0;
+/// The opacity of the icons on a build bar piece the player cannot take.
+pub(super) const DIMMED: f32 = 0.3;
 
 /// Corner radii, from the largest panel down to a die pip.
 pub(super) mod radius {

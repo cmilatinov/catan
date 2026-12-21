@@ -45,7 +45,7 @@ fn nothing_is_placed_or_built_before_the_roll() {
     let state = after_setup(7);
     assert_eq!(state.phase(), Phase::Roll);
     assert_eq!(Placement::current(&state, Some(Placement::Road)), None);
-    for placement in Placement::BUILDS {
+    for placement in [Placement::Road, Placement::Settlement, Placement::City] {
         assert!(
             !placement.can_build(&state),
             "{placement:?} before the roll"

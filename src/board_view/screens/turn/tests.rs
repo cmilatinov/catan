@@ -91,3 +91,45 @@ fn the_roll_waits_while_the_dice_tumble() {
     };
     assert_eq!(status(&state, tumbling), "Rolling…");
 }
+
+#[test]
+fn the_phase_button_rolls_then_ends_the_turn() {
+    let state = after_setup(7);
+    assert_eq!(
+        phase_button(&state, false),
+        PhaseButton {
+            label: "Roll",
+            command: Some(TurnCommand::Roll),
+        }
+    );
+    assert_eq!(
+        phase_button(&state, true),
+        PhaseButton {
+            label: "Rolling…",
+            command: None,
+        }
+    );
+    let main = play_until(state, |state| state.phase() == Phase::Main).unwrap();
+    assert_eq!(
+        phase_button(&main, false),
+        PhaseButton {
+            label: "End turn",
+            command: Some(TurnCommand::EndTurn),
+        }
+    );
+}
+
+#[test]
+fn the_phase_button_waits_out_the_robber() {
+    let moving = play_until(after_setup(7), |state| {
+        state.phase() == Phase::Robber(RobberStep::Move)
+    })
+    .expect("a 7 within 500 turns");
+    assert_eq!(
+        phase_button(&moving, false),
+        PhaseButton {
+            label: "End turn",
+            command: None,
+        }
+    );
+}
