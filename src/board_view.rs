@@ -29,6 +29,7 @@ mod screens;
 mod style;
 #[cfg(test)]
 mod test_games;
+mod trade_hand;
 use bank_trade::BankDialog;
 use development::DevelopmentDialog;
 use dice_view::DiceView;

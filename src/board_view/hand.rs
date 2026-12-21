@@ -107,6 +107,12 @@ impl Selection {
         }
     }
 
+    /// An empty selection with no limit, for a dialog such as a trade offer that takes as
+    /// many cards as the player picks.
+    pub(super) fn open() -> Self {
+        Self::of(u32::MAX)
+    }
+
     /// Drops `card` if it is selected, or selects it while the selection has room.
     pub(super) fn toggle(&mut self, card: CardId) {
         if self.contains(card) {
