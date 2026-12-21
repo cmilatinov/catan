@@ -5,12 +5,14 @@
 //!
 //! The panorama is an 8-bit sRGB equirectangular image, so it has no light brighter
 //! than white. The converter decodes it to linear light, scales it down to the size
-//! the engine can show, turns it so the fireplace faces the far side of the table from
-//! the default camera, and lifts the warm highlights (the fire, the lamp shades,
-//! candles and lanterns) well above 1, so they light the board through the sky light
-//! and bloom. Everything darker or cooler, the snow in the windows included, is only
-//! dimmed by the room scale. The engine writes the `.meta` the first time it loads the
-//! sky.
+//! the engine can show, turns it so the fireplace sits 75 degrees to one side of the
+//! default camera's view (world direction -X, slightly +Z) and the room shows behind
+//! the table, and lifts the warm highlights (the fire, the lamp shades, candles and
+//! lanterns) up to three times, so they light the board through the sky light and
+//! glow through bloom without losing their detail. The scene's Rim Light comes from
+//! the fire's direction. Everything darker or cooler, the snow in the windows
+//! included, is only dimmed by the room scale. The engine writes the `.meta` the
+//! first time it loads the sky.
 
 use std::f32::consts::TAU;
 use std::fs::File;
@@ -51,13 +53,13 @@ struct Highlights {
 }
 
 const GRADE: Grade = Grade {
-    yaw_degrees: 90.0,
+    yaw_degrees: 165.0,
     width: 4096,
     room: 0.6,
     highlights: Highlights {
         start: 0.45,
         full: 0.95,
-        gain: 7.0,
+        gain: 2.0,
         warm: 0.35,
     },
 };

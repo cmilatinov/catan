@@ -130,9 +130,10 @@ cargo run --release --example sky_hdr
 ```
 
 The converter linearizes the JPG, scales it to 4096 x 2048 (the most the engine's
-1024-pixel sky cube map can show), turns it so the fireplace is behind the far side
-of the table, dims the room a little so the lamp-lit board stands out, and lifts the
-fire and lamp highlights above 1 so they light the board.
+1024-pixel sky cube map can show), turns it so the fireplace is off to the side of
+the table and the room shows behind it, dims the room a little so the lamp-lit board
+stands out, and lifts the fire and lamp highlights up to three times so they light
+the board.
 
 ## Asset credits
 
