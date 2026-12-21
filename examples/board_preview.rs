@@ -185,7 +185,8 @@ fn play_robber(state: &mut GameState, picks: &mut Rng) -> Vec<Event> {
     while let Phase::Robber(step) = state.phase() {
         let active = state.active_player();
         let action = match step {
-            RobberStep::Discard { player } => {
+            RobberStep::Discard => {
+                let player = pick(&state.discarding_players(), picks);
                 Action::discard(player, random_discard(state, player, picks))
             }
             RobberStep::Move => {

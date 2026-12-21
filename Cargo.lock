@@ -1373,9 +1373,11 @@ dependencies = [
 name = "catan"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "calyx_engine",
  "eframe",
  "egui",
+ "epaint_default_fonts",
  "image",
  "nalgebra",
  "nalgebra-glm",

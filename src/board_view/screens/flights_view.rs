@@ -84,6 +84,7 @@ fn placement(flight: &Flight, pose: CardPose) -> CardPlacement {
         lift: 0.0,
         hovered: false,
         selected: false,
+        dimmed: false,
     }
 }
 

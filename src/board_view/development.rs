@@ -1,48 +1,37 @@
-//! The active player's development cards on one shared screen.
+//! Playing the active player's development cards, which they drag up out of their hand.
 //!
-//! The dialog shows the active player's own cards, buys new ones and plays one a turn.
 //! A knight hands over to the robber move and road building to free road placement on the
-//! board, which the turn panel and `pieces` already handle; year of plenty and monopoly
-//! open a picker first. Every purchase and play goes
-//! through [`GameState::apply`], so the dialog allows only what the rules accept. Other
-//! players only ever see a card count, on the scoreboard.
+//! board, which the turn panel and `pieces` already handle. Year of plenty and monopoly
+//! open a dialog first, where the player clicks resource cards in a row: two for year of
+//! plenty, the same one twice if they like, and one for monopoly. Every play goes through
+//! [`GameState::apply`], so only what the rules accept is played. Other players only ever
+//! see a card count, on the scoreboard.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 
-use crate::rules::game::DEVELOPMENT_COST;
-use crate::rules::{
-    Action, DevelopmentCard, Event, GameState, Phase, PlayerId, Rejection, Resource, ResourceCounts,
+use crate::rules::{Action, DevelopmentCard, Event, GameState, Phase, Resource, ResourceCounts};
+
+use super::hand::{CardFace, CardId};
+use super::screens::{dialog_title, resource_name, ResourceRow, RowCards, Screen};
+use super::style::{GOLD, LABEL, MUTED, NOTE, STATUS};
+
+const WIDTH: f32 = 520.0;
+const ROW_TOP: f32 = 104.0;
+const ROW_CARD_WIDTH: f32 = 86.0;
+const BUTTON_HEIGHT: f32 = 42.0;
+const BUTTON_WIDTH: f32 = 150.0;
+
+/// The row year of plenty picks its cards from.
+const PLENTY_ROW: ResourceRow = ResourceRow {
+    name: "development-plenty",
+};
+/// The row monopoly names its resource from.
+const MONOPOLY_ROW: ResourceRow = ResourceRow {
+    name: "development-monopoly",
 };
 
-use super::screens::{dialog_title, player_label, resource_name, Screen};
-use super::style::{
-    card_colour, radius, BODY, CAPTION, CARD_COUNT, CARD_FRAME, CARD_NAME, CARD_NOTE, COLUMN, GOLD,
-    LABEL, MUTED, NOTE, STATUS,
-};
-
-/// The turn panel's Cards button, which opens the dialog before or after rolling.
-pub(super) const DEVELOPMENT_OPEN: &str = "catan-development-open";
-
-/// The order cards are shown in.
-const CARDS: [DevelopmentCard; 5] = [
-    DevelopmentCard::Knight,
-    DevelopmentCard::RoadBuilding,
-    DevelopmentCard::YearOfPlenty,
-    DevelopmentCard::Monopoly,
-    DevelopmentCard::VictoryPoint,
-];
-
-const CARD_WIDTH: f32 = 120.0;
-const CARD_HEIGHT: f32 = 150.0;
-const CARD_GAP: f32 = 14.0;
-const CARDS_TOP: f32 = 84.0;
-const HAND_WIDTH: f32 = 2.0 * 25.0 + 5.0 * CARD_WIDTH + 4.0 * CARD_GAP;
-const HAND_HEIGHT: f32 = 400.0;
-const PICKER_WIDTH: f32 = 560.0;
-const ROW_TOP: f32 = 120.0;
-const ROW_HEIGHT: f32 = 42.0;
-/// The development cards dialog, opened for the turn it was opened on.
+/// The dialog of a development card being played, opened on the turn it was played on.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct DevelopmentDialog {
     view: DialogView,
@@ -54,8 +43,6 @@ pub(super) struct DevelopmentDialog {
 enum DialogView {
     #[default]
     Closed,
-    /// The active player's cards, with buy and play buttons.
-    Hand,
     /// The player picks the cards year of plenty takes from the bank.
     YearOfPlenty { picked: ResourceCounts },
     /// The player names the resource monopoly takes.
@@ -64,80 +51,53 @@ enum DialogView {
     MonopolyTaken { resource: Resource, count: u32 },
 }
 
-/// A button press in the cards dialog.
+/// A click in the dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DevelopmentClick {
-    Open,
-    Close,
-    Buy,
-    Play(DevelopmentCard),
-    /// One more card of the resource for year of plenty, or the resource for monopoly.
+    /// A resource card of the row: one more card of it for year of plenty, or the
+    /// resource for monopoly.
     Pick(Resource),
-    /// One fewer card of the resource for year of plenty.
-    Unpick(Resource),
+    Button(DialogButton),
+}
+
+/// A button of the dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DialogButton {
+    /// Drops the picked year of plenty cards.
+    Clear,
     /// Takes the picked year of plenty cards.
     Take,
-    /// Leaves a picker for the hand without playing the card.
+    /// Leaves the dialog without playing the card.
     Back,
+    /// Closes the monopoly result.
+    Close,
+}
+
+impl DialogButton {
+    const ALL: [Self; 4] = [Self::Clear, Self::Take, Self::Back, Self::Close];
+
+    /// The button's HUD id.
+    fn id(self) -> String {
+        match self {
+            Self::Clear => "catan-development-clear".to_owned(),
+            Self::Take => "catan-development-take".to_owned(),
+            Self::Back => "catan-development-back".to_owned(),
+            Self::Close => "catan-development-close".to_owned(),
+        }
+    }
 }
 
 impl DevelopmentClick {
-    fn id(self) -> String {
-        match self {
-            Self::Open => DEVELOPMENT_OPEN.to_owned(),
-            Self::Close => "catan-development-close".to_owned(),
-            Self::Buy => "catan-development-buy".to_owned(),
-            Self::Play(card) => format!("catan-development-play-{card:?}"),
-            Self::Pick(resource) => format!("catan-development-pick-{resource:?}"),
-            Self::Unpick(resource) => format!("catan-development-unpick-{resource:?}"),
-            Self::Take => "catan-development-take".to_owned(),
-            Self::Back => "catan-development-back".to_owned(),
-        }
-    }
-
-    /// Every click the dialog can produce.
-    fn all() -> impl Iterator<Item = DevelopmentClick> {
-        let fixed = [Self::Open, Self::Close, Self::Buy, Self::Take, Self::Back];
-        let plays = CARDS.into_iter().map(Self::Play);
-        let picks = Resource::ALL
+    /// The click of the last HUD frame, if any.
+    fn clicked(input: &Input) -> Option<Self> {
+        let button = DialogButton::ALL
             .into_iter()
-            .flat_map(|resource| [Self::Pick(resource), Self::Unpick(resource)]);
-        fixed.into_iter().chain(plays).chain(picks)
-    }
-}
-
-/// How many of one kind of card the player holds, split by whether they may play them yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct HeldKind {
-    card: DevelopmentCard,
-    /// Bought on an earlier turn.
-    ready: u32,
-    /// Bought this turn, so not playable until the next.
-    new: u32,
-}
-
-impl HeldKind {
-    /// The kinds of card `player` holds, in [`CARDS`] order.
-    fn of(state: &GameState, player: PlayerId) -> Vec<HeldKind> {
-        CARDS
-            .into_iter()
-            .map(|card| {
-                let held = state
-                    .development_cards(player)
-                    .iter()
-                    .filter(|h| h.card == card);
-                let new = held
-                    .clone()
-                    .filter(|h| h.bought_on_turn == state.turn_number())
-                    .count() as u32;
-                HeldKind {
-                    card,
-                    ready: held.count() as u32 - new,
-                    new,
-                }
-            })
-            .filter(|kind| kind.ready + kind.new > 0)
-            .collect()
+            .find(|button| input.hud_clicked(&button.id()))
+            .map(Self::Button);
+        let row = PLENTY_ROW
+            .clicked(input)
+            .or_else(|| MONOPOLY_ROW.clicked(input));
+        button.or_else(|| row.map(Self::Pick))
     }
 }
 
@@ -147,35 +107,56 @@ impl DevelopmentDialog {
         self.view != DialogView::Closed
     }
 
-    /// Applies the cards button clicked this frame, if any.
+    /// Applies the dialog click of this frame, if any.
     pub(super) fn update(&mut self, state: &mut GameState, input: &Input) {
-        if let Some(click) = DevelopmentClick::all().find(|click| input.hud_clicked(&click.id())) {
+        if let Some(click) = DevelopmentClick::clicked(input) {
             self.handle(state, click);
+        }
+    }
+
+    /// Plays `card`, dragged out of the hand, and returns whether the rules took it. A
+    /// knight and road building play at once and continue on the board; year of plenty
+    /// and monopoly open their dialog. A victory point is never played.
+    pub(super) fn play(&mut self, state: &mut GameState, card: DevelopmentCard) -> bool {
+        self.follow(state);
+        if self.is_open() || !state.playable_development_cards().contains(&card) {
+            return false;
+        }
+        let player = state.active_player();
+        self.opened_on_turn = state.turn_number();
+        match card {
+            DevelopmentCard::Knight => apply(state, &Action::play_knight(player)).is_some(),
+            DevelopmentCard::RoadBuilding => {
+                apply(state, &Action::play_road_building(player)).is_some()
+            }
+            DevelopmentCard::YearOfPlenty => {
+                self.view = DialogView::YearOfPlenty {
+                    picked: ResourceCounts::default(),
+                };
+                true
+            }
+            DevelopmentCard::Monopoly => {
+                self.view = DialogView::Monopoly;
+                true
+            }
+            DevelopmentCard::VictoryPoint => false,
         }
     }
 
     fn handle(&mut self, state: &mut GameState, click: DevelopmentClick) {
         self.follow(state);
         self.view = match (self.view, click) {
-            (DialogView::Closed, DevelopmentClick::Open) if can_open(state) => {
-                self.opened_on_turn = state.turn_number();
-                DialogView::Hand
-            }
-            (DialogView::Hand, DevelopmentClick::Buy) => {
-                apply(state, &Action::buy_development_card(state.active_player()));
-                DialogView::Hand
-            }
-            (DialogView::Hand, DevelopmentClick::Play(card)) => play(state, card),
             (DialogView::YearOfPlenty { picked }, DevelopmentClick::Pick(resource)) => {
                 DialogView::YearOfPlenty {
                     picked: pick_more(state, picked, resource),
                 }
             }
-            (DialogView::YearOfPlenty { mut picked }, DevelopmentClick::Unpick(resource)) => {
-                picked.remove(resource, picked.get(resource).min(1));
-                DialogView::YearOfPlenty { picked }
+            (DialogView::YearOfPlenty { .. }, DevelopmentClick::Button(DialogButton::Clear)) => {
+                DialogView::YearOfPlenty {
+                    picked: ResourceCounts::default(),
+                }
             }
-            (DialogView::YearOfPlenty { picked }, DevelopmentClick::Take) => {
+            (DialogView::YearOfPlenty { picked }, DevelopmentClick::Button(DialogButton::Take)) => {
                 let action = Action::play_year_of_plenty(state.active_player(), picked);
                 match apply(state, &action) {
                     Some(_) => DialogView::Closed,
@@ -183,18 +164,22 @@ impl DevelopmentDialog {
                 }
             }
             (DialogView::Monopoly, DevelopmentClick::Pick(resource)) => monopoly(state, resource),
-            (DialogView::YearOfPlenty { .. } | DialogView::Monopoly, DevelopmentClick::Back) => {
-                DialogView::Hand
+            (
+                DialogView::YearOfPlenty { .. } | DialogView::Monopoly,
+                DevelopmentClick::Button(DialogButton::Back),
+            ) => DialogView::Closed,
+            (DialogView::MonopolyTaken { .. }, DevelopmentClick::Button(DialogButton::Close)) => {
+                DialogView::Closed
             }
-            (_, DevelopmentClick::Close) => DialogView::Closed,
             (view, _) => view,
         };
     }
 
     /// Closes the dialog once its turn is over or the game left the phases cards are
-    /// played in, so it never shows one player's cards to the next.
+    /// played in, so it never shows one player's choice to the next.
     fn follow(&mut self, state: &GameState) {
-        if !can_open(state) || state.turn_number() != self.opened_on_turn {
+        let in_turn = matches!(state.phase(), Phase::Roll | Phase::Main);
+        if !in_turn || state.turn_number() != self.opened_on_turn {
             self.view = DialogView::Closed;
         }
     }
@@ -210,7 +195,6 @@ impl DevelopmentDialog {
         dialog.follow(state);
         match dialog.view {
             DialogView::Closed => None,
-            DialogView::Hand => Some(hand_view(ui, viewport, state)),
             DialogView::YearOfPlenty { picked } => {
                 Some(year_of_plenty_view(ui, viewport, state, picked))
             }
@@ -222,38 +206,24 @@ impl DevelopmentDialog {
     }
 }
 
-/// Cards are bought and played before or after rolling.
-fn can_open(state: &GameState) -> bool {
-    matches!(state.phase(), Phase::Roll | Phase::Main)
+/// Whether the active player may play `card` of their hand this turn: it is a
+/// development card bought on an earlier turn, of a kind the rules let them play now.
+pub(super) fn can_play(state: &GameState, card: CardId) -> bool {
+    let CardFace::Development(kind) = card.face else {
+        return false;
+    };
+    let copy = state
+        .development_cards(state.active_player())
+        .iter()
+        .filter(|held| held.card == kind)
+        .nth(card.copy as usize);
+    copy.is_some_and(|held| held.bought_on_turn != state.turn_number())
+        && state.playable_development_cards().contains(&kind)
 }
 
 /// Applies `action`, returning its events, or `None` when the rules refuse it.
 fn apply(state: &mut GameState, action: &Action) -> Option<Vec<Event>> {
     state.apply(action).ok()
-}
-
-/// Plays `card`, or opens its picker. A knight continues in the robber flow and road
-/// building on the board, so the dialog closes for both.
-fn play(state: &mut GameState, card: DevelopmentCard) -> DialogView {
-    let player = state.active_player();
-    if !state.playable_development_cards().contains(&card) {
-        return DialogView::Hand;
-    }
-    match card {
-        DevelopmentCard::Knight => {
-            apply(state, &Action::play_knight(player));
-            DialogView::Closed
-        }
-        DevelopmentCard::RoadBuilding => {
-            apply(state, &Action::play_road_building(player));
-            DialogView::Closed
-        }
-        DevelopmentCard::YearOfPlenty => DialogView::YearOfPlenty {
-            picked: ResourceCounts::default(),
-        },
-        DevelopmentCard::Monopoly => DialogView::Monopoly,
-        DevelopmentCard::VictoryPoint => DialogView::Hand,
-    }
 }
 
 /// Whether year of plenty may take one more `resource`: fewer than the cards it takes are
@@ -285,159 +255,14 @@ fn monopoly(state: &mut GameState, resource: Resource) -> DialogView {
     DialogView::MonopolyTaken { resource, count }
 }
 
-fn hand_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
-    let player = state.active_player();
-    let mut screen = Screen::centered(ui, viewport, HAND_WIDTH, HAND_HEIGHT);
-    screen.frame(HAND_WIDTH, HAND_HEIGHT);
-    dialog_title(
-        &mut screen,
-        state,
-        player,
-        &format!("{} · development cards", player_label(player)),
-    );
-    screen.text(
-        [25.0, 66.0, HAND_WIDTH - 50.0, 22.0],
-        "Only the player whose turn it is should look.",
-        COLUMN,
-    );
-    let held = HeldKind::of(state, player);
-    if held.is_empty() {
-        screen.text(
-            [25.0, CARDS_TOP + 56.0, HAND_WIDTH - 50.0, 26.0],
-            "No development cards yet.",
-            LABEL.coloured(MUTED),
-        );
-    }
-    let playable = state.playable_development_cards();
-    for (slot, kind) in held.into_iter().enumerate() {
-        let at = UiPoint::new(25.0 + (CARD_WIDTH + CARD_GAP) * slot as f32, CARDS_TOP);
-        card(&mut screen, at, kind);
-        play_control(&mut screen, state, at, kind, playable.contains(&kind.card));
-    }
-    buy_row(&mut screen, state);
-    screen.button(
-        [HAND_WIDTH - 205.0, HAND_HEIGHT - 62.0, 180.0, 42.0],
-        "Close",
-        Some(&DevelopmentClick::Close.id()),
-        false,
-    );
-    screen.root
+/// The left edge of a resource row centred in the dialog.
+fn row_left() -> f32 {
+    (WIDTH - ResourceRow::width(ROW_CARD_WIDTH)) * 0.5
 }
 
-/// One card of `kind.card`, with how many are held and how many are new.
-fn card(screen: &mut Screen<'_>, at: UiPoint, kind: HeldKind) {
-    screen.panel(
-        [at.x, at.y, CARD_WIDTH, CARD_HEIGHT],
-        CARD_FRAME,
-        radius::CARD,
-    );
-    screen.panel(
-        [at.x + 6.0, at.y + 6.0, CARD_WIDTH - 12.0, 86.0],
-        card_colour(kind.card),
-        radius::INSET,
-    );
-    screen.text(
-        [at.x + 12.0, at.y + 24.0, CARD_WIDTH - 24.0, 44.0],
-        format!("x{}", kind.ready + kind.new),
-        CARD_COUNT,
-    );
-    screen.text(
-        [at.x + 8.0, at.y + 98.0, CARD_WIDTH - 16.0, 22.0],
-        card_name(kind.card),
-        CARD_NAME,
-    );
-    if kind.new > 0 {
-        screen.text(
-            [at.x + 8.0, at.y + 122.0, CARD_WIDTH - 16.0, 20.0],
-            format!("{} new", kind.new),
-            CARD_NOTE,
-        );
-    }
-}
-
-/// The Play button under a card, or why it cannot be played now.
-fn play_control(
-    screen: &mut Screen<'_>,
-    state: &GameState,
-    at: UiPoint,
-    kind: HeldKind,
-    playable: bool,
-) {
-    let below = [at.x, at.y + CARD_HEIGHT + 10.0, CARD_WIDTH, 38.0];
-    if playable {
-        let id = DevelopmentClick::Play(kind.card).id();
-        screen.button(below, "Play", Some(&id), true);
-        return;
-    }
-    let note = play_note(state, kind);
-    screen.text([below[0], below[1] + 8.0, below[2], 22.0], note, CAPTION);
-}
-
-/// Why a held card the rules refuse cannot be played now.
-fn play_note(state: &GameState, kind: HeldKind) -> &'static str {
-    let Some(probe) = probe_action(state, kind.card) else {
-        return "Counts at the end";
-    };
-    if kind.ready == 0 {
-        return "Playable next turn";
-    }
-    match state.check(&probe) {
-        Err(Rejection::DevelopmentCardAlreadyPlayed) => "One card a turn",
-        Err(Rejection::WrongYearOfPlentyCount { .. } | Rejection::BankOut { .. }) => {
-            "The bank is empty"
-        }
-        _ => "Not playable now",
-    }
-}
-
-/// A play of `card` whose rejection says why the card cannot be played now, or `None` for
-/// a victory point, which is never played. Year of plenty names no cards, so the rules
-/// check its timing first and the bank after.
-fn probe_action(state: &GameState, card: DevelopmentCard) -> Option<Action> {
-    let player = state.active_player();
-    Some(match card {
-        DevelopmentCard::Knight => Action::play_knight(player),
-        DevelopmentCard::RoadBuilding => Action::play_road_building(player),
-        DevelopmentCard::YearOfPlenty => {
-            Action::play_year_of_plenty(player, ResourceCounts::default())
-        }
-        DevelopmentCard::Monopoly => Action::play_monopoly(player, Resource::Brick),
-        DevelopmentCard::VictoryPoint => return None,
-    })
-}
-
-/// The deck count, the cost and the Buy button, enabled only when the rules accept a
-/// purchase.
-fn buy_row(screen: &mut Screen<'_>, state: &GameState) {
-    let y = HAND_HEIGHT - 62.0;
-    let buy = state.check(&Action::buy_development_card(state.active_player()));
-    screen.text(
-        [25.0, y - 34.0, 420.0, 24.0],
-        format!(
-            "{} left in the deck · costs {}",
-            state.development_cards_remaining(),
-            cost_label(&DEVELOPMENT_COST)
-        ),
-        STATUS,
-    );
-    let id = buy.is_ok().then(|| DevelopmentClick::Buy.id());
-    screen.button([25.0, y, 180.0, 42.0], "Buy a card", id.as_deref(), false);
-    if let Err(rejection) = buy {
-        screen.text(
-            [220.0, y + 10.0, 300.0, 24.0],
-            buy_refusal(rejection),
-            STATUS,
-        );
-    }
-}
-
-fn buy_refusal(rejection: Rejection) -> &'static str {
-    match rejection {
-        Rejection::DevelopmentDeckEmpty => "The deck is empty.",
-        Rejection::CannotAfford { .. } => "Not enough cards to buy one.",
-        Rejection::WrongPhase { phase: Phase::Roll } => "Roll the dice before buying.",
-        _ => "Buying is not allowed now.",
-    }
+/// The top of the line under the resource row.
+fn below_row() -> f32 {
+    ROW_TOP + ResourceRow::height(ROW_CARD_WIDTH) + 16.0
 }
 
 fn year_of_plenty_view(
@@ -446,81 +271,66 @@ fn year_of_plenty_view(
     state: &GameState,
     picked: ResourceCounts,
 ) -> UiNodeHandle {
-    let height = ROW_TOP + ROW_HEIGHT * 5.0 + 110.0;
-    let mut screen = Screen::centered(ui, viewport, PICKER_WIDTH, height);
-    screen.frame(PICKER_WIDTH, height);
+    let counter_top = below_row();
+    let buttons = counter_top + 38.0;
+    let height = buttons + BUTTON_HEIGHT + 24.0;
+    let mut screen = Screen::centered(ui, viewport, WIDTH, height);
+    screen.frame(WIDTH, height);
     dialog_title(&mut screen, state, state.active_player(), "Year of plenty");
     let count = state.year_of_plenty_count();
+    let note =
+        format!("Click {count} cards to take from the bank, the same one twice if you like.");
+    screen.text([25.0, 66.0, WIDTH - 50.0, 24.0], note, NOTE);
+    let takes = |resource| can_pick(state, picked, resource);
+    let row = RowCards {
+        counts: Some(picked),
+        takes: &takes,
+    };
+    let at = UiPoint::new(row_left(), ROW_TOP);
+    screen.resource_row(PLENTY_ROW, at, ROW_CARD_WIDTH, row);
+    let complete = picked.total() == count;
     screen.text(
-        [25.0, 66.0, 510.0, 24.0],
-        format!("Take {count} cards from the bank."),
-        NOTE,
+        [25.0, counter_top, WIDTH - 50.0, 24.0],
+        format!("Picked {} of {count}", picked.total()),
+        STATUS.coloured(if complete { GOLD } else { MUTED }),
     );
-    screen.text([25.0, 92.0, 120.0, 22.0], "Resource", COLUMN);
-    screen.text([180.0, 92.0, 120.0, 22.0], "Take", COLUMN);
-    screen.text([400.0, 92.0, 120.0, 22.0], "In the bank", COLUMN);
-    for (row, resource) in Resource::ALL.into_iter().enumerate() {
-        let y = ROW_TOP + ROW_HEIGHT * row as f32;
-        screen.text([25.0, y + 8.0, 140.0, 24.0], resource_name(resource), BODY);
-        stepper(&mut screen, state, UiPoint::new(180.0, y), picked, resource);
-        screen.count(UiPoint::new(420.0, y), state.bank().get(resource));
-    }
-    let footer = ROW_TOP + ROW_HEIGHT * 5.0;
-    screen.text(
-        [25.0, footer + 6.0, 510.0, 24.0],
-        format!("Picked {} of {count}.", picked.total()),
-        STATUS.coloured(if picked.total() == count { GOLD } else { MUTED }),
-    );
-    let buttons = footer + 44.0;
     back_button(&mut screen, buttons);
-    let take = state
-        .check(&Action::play_year_of_plenty(state.active_player(), picked))
-        .is_ok();
-    let id = take.then(|| DevelopmentClick::Take.id());
-    screen.button(
-        [PICKER_WIDTH - 205.0, buttons, 180.0, 42.0],
-        "Take cards",
-        id.as_deref(),
-        take,
-    );
+    let clear = (picked.total() > 0).then(|| DialogButton::Clear.id());
+    let middle = (WIDTH - BUTTON_WIDTH) * 0.5;
+    let clear_rect = [middle, buttons, BUTTON_WIDTH, BUTTON_HEIGHT];
+    screen.button(clear_rect, "Clear", clear.as_deref(), false);
+    let action = Action::play_year_of_plenty(state.active_player(), picked);
+    let take = state.check(&action).is_ok();
+    let id = take.then(|| DialogButton::Take.id());
+    let take_rect = [
+        WIDTH - 25.0 - BUTTON_WIDTH,
+        buttons,
+        BUTTON_WIDTH,
+        BUTTON_HEIGHT,
+    ];
+    screen.button(take_rect, "Take cards", id.as_deref(), take);
     screen.root
 }
 
-fn stepper(
-    screen: &mut Screen<'_>,
-    state: &GameState,
-    at: UiPoint,
-    picked: ResourceCounts,
-    resource: Resource,
-) {
-    let held = picked.get(resource);
-    let fewer = (held > 0).then(|| DevelopmentClick::Unpick(resource).id());
-    let more = can_pick(state, picked, resource).then(|| DevelopmentClick::Pick(resource).id());
-    screen.button([at.x, at.y, 34.0, 34.0], "-", fewer.as_deref(), false);
-    screen.count(UiPoint::new(at.x + 46.0, at.y), held);
-    screen.button([at.x + 82.0, at.y, 34.0, 34.0], "+", more.as_deref(), false);
-}
-
 fn monopoly_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
-    let height = 250.0;
-    let mut screen = Screen::centered(ui, viewport, PICKER_WIDTH, height);
-    screen.frame(PICKER_WIDTH, height);
+    let buttons = below_row();
+    let height = buttons + BUTTON_HEIGHT + 24.0;
+    let mut screen = Screen::centered(ui, viewport, WIDTH, height);
+    screen.frame(WIDTH, height);
     dialog_title(&mut screen, state, state.active_player(), "Monopoly");
     screen.text(
-        [25.0, 66.0, 510.0, 24.0],
-        "Name a resource: every other player gives you all of theirs.",
+        [25.0, 66.0, WIDTH - 50.0, 24.0],
+        "Click a resource: every other player gives you all of theirs.",
         NOTE,
     );
-    for (slot, resource) in Resource::ALL.into_iter().enumerate() {
-        let id = DevelopmentClick::Pick(resource).id();
-        screen.button(
-            [25.0 + 104.0 * slot as f32, 104.0, 94.0, 48.0],
-            resource_name(resource),
-            Some(&id),
-            false,
-        );
-    }
-    back_button(&mut screen, height - 62.0);
+    let takes = |_| true;
+    let row = RowCards {
+        counts: None,
+        takes: &takes,
+    };
+    let at = UiPoint::new(row_left(), ROW_TOP);
+    screen.resource_row(MONOPOLY_ROW, at, ROW_CARD_WIDTH, row);
+    back_button(&mut screen, buttons);
     screen.root
 }
 
@@ -532,12 +342,12 @@ fn monopoly_taken_view(
     count: u32,
 ) -> UiNodeHandle {
     let height = 190.0;
-    let mut screen = Screen::centered(ui, viewport, PICKER_WIDTH, height);
-    screen.frame(PICKER_WIDTH, height);
+    let mut screen = Screen::centered(ui, viewport, WIDTH, height);
+    screen.frame(WIDTH, height);
     dialog_title(&mut screen, state, state.active_player(), "Monopoly");
     let cards = if count == 1 { "card" } else { "cards" };
     screen.text(
-        [25.0, 70.0, 510.0, 26.0],
+        [25.0, 70.0, WIDTH - 50.0, 26.0],
         format!(
             "Took {count} {} {cards} from the other players.",
             resource_name(resource).to_lowercase()
@@ -545,50 +355,23 @@ fn monopoly_taken_view(
         LABEL,
     );
     screen.button(
-        [25.0, height - 62.0, 510.0, 42.0],
+        [25.0, height - 62.0, WIDTH - 50.0, BUTTON_HEIGHT],
         "Done",
-        Some(&DevelopmentClick::Close.id()),
+        Some(&DialogButton::Close.id()),
         true,
     );
     screen.root
 }
 
-/// Leaves a picker for the hand, keeping the card.
+/// Leaves the dialog, keeping the card in the hand.
 fn back_button(screen: &mut Screen<'_>, y: f32) {
     screen.button(
-        [25.0, y, 180.0, 42.0],
+        [25.0, y, BUTTON_WIDTH, BUTTON_HEIGHT],
         "Back",
-        Some(&DevelopmentClick::Back.id()),
+        Some(&DialogButton::Back.id()),
         false,
     );
 }
 
-fn cost_label(cost: &ResourceCounts) -> String {
-    Resource::ALL
-        .into_iter()
-        .filter(|&resource| cost.get(resource) > 0)
-        .map(|resource| {
-            format!(
-                "{} {}",
-                cost.get(resource),
-                resource_name(resource).to_lowercase()
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-pub(super) fn card_name(card: DevelopmentCard) -> &'static str {
-    match card {
-        DevelopmentCard::Knight => "Knight",
-        DevelopmentCard::VictoryPoint => "Victory point",
-        DevelopmentCard::RoadBuilding => "Road building",
-        DevelopmentCard::YearOfPlenty => "Year of plenty",
-        DevelopmentCard::Monopoly => "Monopoly",
-    }
-}
-
-/// The card face. The HUD cannot draw textures yet, so the knight art is a colour field
-/// like the placeholder cards.
 #[cfg(test)]
 mod tests;

@@ -57,6 +57,7 @@ fn play_layout(
         tumbling: false,
         hovered: None,
         arriving: ResourceCounts::default(),
+        drag: crate::board_view::card_drag::CardDrag::default(),
     };
     let mut ui = UiArena::default();
     let view = FlightView { flights, origin };

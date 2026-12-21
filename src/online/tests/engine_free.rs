@@ -14,6 +14,10 @@ const SOURCES: &[(&str, &str)] = &[
     ("online/tests/lobby.rs", include_str!("lobby.rs")),
     ("online/tests/play.rs", include_str!("play.rs")),
     ("online/tests/rejoin.rs", include_str!("rejoin.rs")),
+    (
+        "online/tests/trade_and_discard.rs",
+        include_str!("trade_and_discard.rs"),
+    ),
 ];
 
 #[test]

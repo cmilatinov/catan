@@ -79,6 +79,7 @@ fn idle(build: Option<Placement>) -> TurnView {
         tumbling: false,
         hovered: None,
         arriving: ResourceCounts::default(),
+        drag: CardDrag::default(),
     }
 }
 
@@ -90,6 +91,7 @@ fn the_roll_waits_while_the_dice_tumble() {
         tumbling: true,
         hovered: None,
         arriving: ResourceCounts::default(),
+        drag: CardDrag::default(),
     };
     assert_eq!(status(&state, tumbling), "Rolling…");
 }
@@ -155,7 +157,7 @@ fn the_hand_leaves_out_the_cards_still_flying_to_it() {
         ..idle(None)
     };
     let all = hand_layout(&state, viewport, None);
-    let drawn = drawn_hand(&state, viewport, turn);
+    let drawn = landed_hand(&state, viewport, turn);
     assert_eq!(drawn.cards.len(), all.cards.len() - 1);
     let last_copy = held.get(resource) - 1;
     assert!(drawn

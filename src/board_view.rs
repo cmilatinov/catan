@@ -20,6 +20,7 @@ use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Ter
 
 mod animation;
 mod bank_trade;
+mod card_drag;
 mod development;
 mod dice_view;
 mod hand;
@@ -34,9 +35,10 @@ mod test_games;
 mod trade_hand;
 use animation::Flights;
 use bank_trade::BankDialog;
+use card_drag::CardDrag;
 use development::DevelopmentDialog;
 use dice_view::DiceView;
-use hand::CardId;
+use hand::{CardFace, CardId};
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
 use robber::RobberFlow;
@@ -76,6 +78,8 @@ struct BoardSession {
     hovered: Option<CardId>,
     /// The produced cards on their way to their receivers.
     flights: Flights,
+    /// The development card being dragged out of the hand or falling back into it.
+    drag: CardDrag,
 }
 
 impl BoardSession {
@@ -86,6 +90,7 @@ impl BoardSession {
     fn update(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input, seconds: f32) {
         self.flights.advance(seconds);
         self.pieces.animate(view.scene, seconds);
+        self.drag.advance(seconds);
         self.hovered = self.hover(input);
         if let Some(dice) = self.dice.advance(view.scene, seconds) {
             self.apply(&Action::roll(self.state.active_player(), dice));
@@ -104,6 +109,9 @@ impl BoardSession {
             if self.build.take().is_some() {
                 self.refresh_hints(view);
             }
+            return;
+        }
+        if self.update_drag(view, input) {
             return;
         }
         if let Some(command) = TurnCommand::clicked(input) {
@@ -132,9 +140,64 @@ impl BoardSession {
         changed || self.development.is_open()
     }
 
+    /// Passes the pointer to a drag of a development card out of the hand and returns
+    /// whether it took it: a press on a development card picks it up, and the card follows
+    /// the pointer until it is let go.
+    fn update_drag(&mut self, view: &mut BoardView<'_>, input: &Input) -> bool {
+        let Some(pointer) = screens::HudPointer::of(input) else {
+            return self.drag.holding();
+        };
+        let button = input.action(PLACE_ACTION);
+        if button.just_pressed() {
+            return self.grab(&pointer);
+        }
+        if !self.drag.holding() {
+            return false;
+        }
+        self.drag.follow(pointer.at);
+        if !button.pressed() {
+            if let Some(card) = self.drag.release(pointer.viewport.height()) {
+                self.play_dragged(view, card);
+            }
+        }
+        true
+    }
+
+    /// Picks up the development card under `pointer`, if any.
+    fn grab(&mut self, pointer: &screens::HudPointer) -> bool {
+        let layout = screens::hand_layout(&self.state, pointer.viewport, self.hovered);
+        match layout.card_at(pointer.at) {
+            Some(card) if matches!(card.face, CardFace::Development(_)) => {
+                self.drag.grab(card, pointer.at);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Plays `card`, let go above the hand, or lets it fall back when the rules refuse it.
+    fn play_dragged(&mut self, view: &mut BoardView<'_>, card: CardId) {
+        let CardFace::Development(kind) = card.face else {
+            self.drag.refused();
+            return;
+        };
+        if !development::can_play(&self.state, card)
+            || !self.development.play(&mut self.state, kind)
+        {
+            self.drag.refused();
+            return;
+        }
+        self.drag.played();
+        self.build = None;
+        self.refresh_hints(view);
+    }
+
     /// The card of the active player's hand under the pointer, given the card hovered
     /// last frame so a raised card keeps the hover.
     fn hover(&self, input: &Input) -> Option<CardId> {
+        if let Some(card) = self.drag.card() {
+            return Some(card);
+        }
         let pointer = screens::HudPointer::of(input)?;
         screens::hand_layout(&self.state, pointer.viewport, self.hovered).card_at(pointer.at)
     }
@@ -151,6 +214,7 @@ impl BoardSession {
             tumbling: self.dice.tumbling(),
             hovered: self.hovered,
             arriving: self.flights.arriving(self.state.active_player()),
+            drag: self.drag,
         };
         let origin = |tile| self.tile_on_screen(scene, viewport, tile);
         let flights = screens::FlightView {
@@ -300,6 +364,7 @@ impl BoardController {
             build: None,
             hovered: None,
             flights: Flights::default(),
+            drag: CardDrag::default(),
         })
     }
 }
