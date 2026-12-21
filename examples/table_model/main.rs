@@ -287,8 +287,14 @@ fn lamp_materials() -> Vec<Material> {
         green: 0.8,
         blue: 0.55,
     };
+    // The bulb shows faintly through the enamel, as through a cased-glass shade.
+    let enamel_glow = Colour {
+        red: 0.09,
+        green: 0.16,
+        blue: 0.07,
+    };
     vec![
-        plain("lamp_enamel", enamel, 0.0, 0.3, Colour::grey(0.0)),
+        plain("lamp_enamel", enamel, 0.0, 0.3, enamel_glow),
         plain("lamp_shade_inside", cream, 0.0, 0.6, warm),
         plain("lamp_brass", brass, 1.0, 0.35, Colour::grey(0.0)),
         plain("lamp_bulb", Colour::WHITE, 0.0, 0.2, warm),

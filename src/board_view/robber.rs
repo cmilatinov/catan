@@ -26,7 +26,7 @@ use super::screens::{
     self, colour_name, dialog_title, handover, player_label, resource_name, HudPointer, Screen,
 };
 use super::style::{radius, HIGHLIGHT, NOTE};
-use super::{model_transform, BoardView, ViewResult, TILE_RADIUS, TILE_TOP};
+use super::{model_transform, BoardView, Finish, ViewResult, TILE_RADIUS, TILE_TOP};
 
 mod discard;
 use discard::{DiscardHand, PICKED_ROW};
@@ -369,7 +369,7 @@ impl RobberBoard {
         let assets = view.registries.assets();
         let mesh: AssetRef<Mesh> = Some(assets.load("models/robber")?).into();
         let hint_mesh = Some(assets.cylinder()?).into();
-        let material = view.material("robber", None, ROBBER_TINT)?;
+        let material = view.material("robber", None, ROBBER_TINT, Finish::Sheen)?;
         let tile = state.board().robber;
         let model = view.place(
             mesh,
@@ -381,7 +381,7 @@ impl RobberBoard {
             model,
             tile,
             hint_mesh,
-            hint_material: view.material("robber_hint", None, HINT_TINT)?,
+            hint_material: view.material("robber_hint", None, HINT_TINT, Finish::Matte)?,
             hints: None,
         })
     }
