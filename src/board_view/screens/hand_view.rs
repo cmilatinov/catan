@@ -51,10 +51,12 @@ pub(in super::super) fn hand(
 /// The gold outline around a card selected for a dialog, tilted with the card.
 fn selected_outline(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
     let scale = card.rect.height() / card.slot.height();
-    tilted(ui, card.rect, card.rotation).style(
+    let width = CARD_SELECTED_WIDTH * scale;
+    let size = UiSize::new(card.rect.width() + width, card.rect.height() + width);
+    tilted(ui, centred(card.rect, size), card.rotation).style(
         ui,
         StylePatch {
-            border: Some(Border::solid(CARD_SELECTED, CARD_SELECTED_WIDTH * scale)),
+            border: Some(Border::solid(CARD_SELECTED, width)),
             radius: Some(CornerRadius::all(radius::CARD * scale)),
             ..Default::default()
         },

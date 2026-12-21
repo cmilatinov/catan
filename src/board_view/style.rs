@@ -28,10 +28,11 @@ pub(super) const CONTROL_EDGE: UiColor = UiColor::rgba(232, 186, 92, 70);
 pub(super) const CARD_FRAME: UiColor = UiColor::rgba(240, 229, 196, 255);
 /// The tint card art is drawn with: none, so the art keeps its own colours.
 pub(super) const CARD_ART_TINT: UiColor = UiColor::rgba(255, 255, 255, 255);
-/// The outline around a card selected for a dialog.
-pub(super) const CARD_SELECTED: UiColor = GOLD;
-/// The width of a selected card's outline.
-pub(super) const CARD_SELECTED_WIDTH: f32 = 4.0;
+/// The glowing outline around a card selected for a dialog: brighter and warmer than the
+/// gold of the card frames, so it stands out against them.
+pub(super) const CARD_SELECTED: UiColor = UiColor::rgba(255, 196, 36, 255);
+/// The width of a selected card's outline, drawn just outside the card.
+pub(super) const CARD_SELECTED_WIDTH: f32 = 6.0;
 /// The outline of a resource row card under the pointer.
 pub(super) const CARD_HOVER_EDGE: UiColor = UiColor::rgba(246, 239, 219, 200);
 /// The badge that counts a resource row card.
