@@ -125,8 +125,11 @@ mod metrics {
     pub(super) const DEVELOPMENT_GAP: f32 = 0.3;
     /// The widest the fan grows before it squeezes its cards tighter.
     pub(super) const MAX_FAN_WIDTH: f32 = 1000.0;
-    /// The space between the fan and the area's edges.
+    /// The space between the fan and the area's sides.
     pub(super) const MARGIN: f32 = 18.0;
+    /// The space under the middle of the fan, which leaves room for the arc and tilt
+    /// of the outer cards.
+    pub(super) const BOTTOM_MARGIN: f32 = 44.0;
     /// The tilt of a card one reference distance from the fan's centre, in radians.
     pub(super) const TILT: f32 = 0.11;
     /// How far a card one reference distance from the centre drops below the middle.
@@ -176,7 +179,7 @@ impl Fan {
             development_gap,
             left: centre - width * 0.5,
             centre,
-            bottom: area.max.y - metrics::MARGIN * scale,
+            bottom: area.max.y - metrics::BOTTOM_MARGIN * scale,
         }
     }
 
