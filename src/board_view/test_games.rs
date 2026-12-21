@@ -28,7 +28,8 @@ pub(super) fn play_until(
 ) -> Option<GameState> {
     for _ in 0..500 {
         let player = state.active_player();
-        state.apply(&Action::roll(player)).ok()?;
+        let dice = super::randomness::stand_in_dice(&state);
+        state.apply(&Action::roll(player, dice)).ok()?;
         if reached(&state) {
             return Some(state);
         }

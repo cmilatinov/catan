@@ -22,8 +22,9 @@ fn seven_rolled(seed: u64, active: PlayerId, hands: &[ResourceCounts]) -> GameSt
     for (seat, hand) in hands.iter().enumerate() {
         give(&mut state, PlayerId::from_index(seat), hand);
     }
-    rig_dice(&mut state, 7);
-    state.apply(&Action::roll(active)).unwrap();
+    state
+        .apply(&Action::roll(active, dice_totalling(7)))
+        .unwrap();
     state
 }
 
@@ -421,8 +422,9 @@ fn the_robbed_tile_stops_producing_after_the_move() {
         put_settlement(state, PlayerId(1), corners[0]);
     });
     state.apply(&Action::end_turn(PlayerId(0))).unwrap();
-    rig_dice(&mut state, 9);
-    let events = state.apply(&Action::roll(PlayerId(1))).unwrap();
+    let events = state
+        .apply(&Action::roll(PlayerId(1), dice_totalling(9)))
+        .unwrap();
     assert_eq!(granted(&events), Vec::new());
 }
 
@@ -438,8 +440,9 @@ fn four_players_over_seven_all_discard_in_turn_order_from_the_active_seat() {
             &cards(2, 2, 2, 2, seat as u32),
         );
     }
-    rig_dice(&mut state, 7);
-    state.apply(&Action::roll(PlayerId(2))).unwrap();
+    state
+        .apply(&Action::roll(PlayerId(2), dice_totalling(7)))
+        .unwrap();
     let mut order = Vec::new();
     while let Phase::Robber(RobberStep::Discard { player }) = state.phase() {
         order.push(player.0);
@@ -488,8 +491,9 @@ fn random_robber_steps_keep_the_queries_honest_and_replay_from_the_seed() {
                 &cards(2, 2, 2, 1, 1 + seat as u32),
             );
         }
-        rig_dice(&mut state, 7);
-        state.apply(&Action::roll(PlayerId(0))).unwrap();
+        state
+            .apply(&Action::roll(PlayerId(0), dice_totalling(7)))
+            .unwrap();
         let start = state.clone();
         let mut picks = Rng::new(Seed(seed ^ 0x0bbe));
         let mut actions = Vec::new();

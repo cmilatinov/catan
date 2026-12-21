@@ -105,7 +105,7 @@ fn only_the_recipient_can_respond_and_no_other_action_is_allowed() {
     for action in [
         proposal(),
         Action::end_turn(PROPOSER),
-        Action::roll(RECIPIENT),
+        Action::roll(RECIPIENT, dice_totalling(8)),
     ] {
         assert_rejected(
             &mut state,

@@ -20,13 +20,20 @@ struct Grant {
 }
 
 impl GameState {
-    /// Rolls two dice from the state's generator. A 7 hands over to the robber; any other
-    /// total produces, then the player builds.
-    pub(super) fn roll(&mut self, player: PlayerId) -> Vec<Event> {
-        let dice = Dice {
-            first: self.rng.below(6) + 1,
-            second: self.rng.below(6) + 1,
-        };
+    /// A roll is allowed at the start of a turn, with each die showing a face.
+    pub(super) fn check_roll(&self, dice: Dice) -> Result<(), Rejection> {
+        self.check_phase(Phase::Roll)?;
+        if !dice.is_valid() {
+            return Err(Rejection::InvalidDice { dice });
+        }
+        Ok(())
+    }
+
+    /// Takes the thrown `dice`. A 7 hands over to the robber; any other total produces,
+    /// then the player builds. The throw seed is drawn so the next throw starts from new
+    /// conditions.
+    pub(super) fn roll(&mut self, player: PlayerId, dice: Dice) -> Vec<Event> {
+        self.rng.throw_seed();
         self.last_roll = Some(dice);
         let mut events = vec![Event::DiceRolled { player, dice }];
         if dice.total() == ROBBER_ROLL {

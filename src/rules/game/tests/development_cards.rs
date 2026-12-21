@@ -140,7 +140,7 @@ fn a_before_roll_knight_uses_move_and_steal_without_discarding() {
     assert_eq!(state.cards_to_discard(OTHER), 0);
     assert_rejected(
         &mut state,
-        Action::roll(ACTIVE),
+        Action::roll(ACTIVE, dice_totalling(8)),
         Rejection::WrongPhase {
             phase: Phase::Robber(RobberStep::Move),
         },

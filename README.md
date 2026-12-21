@@ -101,3 +101,7 @@ With the `[patch]` override, `$engineRoot` is the local checkout instead.
 
 It opens the project's `startup_scene`. Right-drag orbits the camera around the
 table, and the scroll wheel zooms.
+
+Each new game draws a fresh random board. To replay a board, for tests or
+screenshots, set `CATAN_SEED` to a whole number before starting the player, such
+as `$env:CATAN_SEED = "7"`.

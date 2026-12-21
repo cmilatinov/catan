@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use super::board::{Board, Resource};
 use super::hex::{CornerId, EdgeId, HexGrid, TileId};
-use super::rng::{Rng, Seed};
+use super::rng::{Rng, Seed, ThrowSeed};
 
 /// The fewest players a game takes.
 pub const MIN_PLAYERS: usize = 3;
@@ -206,9 +206,29 @@ impl Pieces {
     }
 }
 
-/// One player's colour, hand and unplaced pieces.
+/// Who sits in one seat of a new game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seat {
+    pub colour: PlayerColour,
+    pub name: String,
+}
+
+impl Seat {
+    /// A seat named after its position, "Player 1" for the first seat, until setup lets
+    /// players type their names.
+    pub fn numbered(player: PlayerId, colour: PlayerColour) -> Self {
+        Self {
+            colour,
+            name: format!("Player {}", player.index() + 1),
+        }
+    }
+}
+
+/// One player's name, colour, hand and unplaced pieces.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Player {
+    #[serde(default)]
+    pub name: String,
     pub colour: PlayerColour,
     pub hand: ResourceCounts,
     pub pieces: Pieces,
@@ -310,6 +330,11 @@ pub enum RobberStep {
     Steal { tile: TileId },
 }
 
+/// The lowest face of a die.
+pub const LOWEST_FACE: u32 = 1;
+/// The highest face of a die.
+pub const HIGHEST_FACE: u32 = 6;
+
 /// The two dice of one roll, each 1 to 6.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dice {
@@ -318,6 +343,12 @@ pub struct Dice {
 }
 
 impl Dice {
+    /// Whether both dice show a face a die has.
+    pub fn is_valid(self) -> bool {
+        let face = LOWEST_FACE..=HIGHEST_FACE;
+        face.contains(&self.first) && face.contains(&self.second)
+    }
+
     pub fn total(self) -> u32 {
         self.first + self.second
     }
@@ -341,8 +372,11 @@ pub enum ActionKind {
     PlaceRoad {
         edge: EdgeId,
     },
-    /// Roll the dice at the start of a turn.
-    Roll,
+    /// Roll the dice at the start of a turn. The dice are what the thrown dice show; the
+    /// rules only check that each is a face from 1 to 6.
+    Roll {
+        dice: Dice,
+    },
     /// Pay for a road and build it on `edge`.
     BuildRoad {
         edge: EdgeId,
@@ -450,10 +484,10 @@ impl Action {
         }
     }
 
-    pub fn roll(player: PlayerId) -> Self {
+    pub fn roll(player: PlayerId, dice: Dice) -> Self {
         Self {
             player,
-            kind: ActionKind::Roll,
+            kind: ActionKind::Roll { dice },
         }
     }
 
@@ -772,6 +806,10 @@ pub enum Rejection {
         player: PlayerId,
         cost: ResourceCounts,
     },
+    /// A die in the roll shows a value outside 1 to 6.
+    InvalidDice {
+        dice: Dice,
+    },
 }
 
 impl fmt::Display for Rejection {
@@ -851,6 +889,11 @@ impl fmt::Display for Rejection {
             Rejection::TradeCannotAfford { player, cost } => {
                 write!(f, "player {}'s hand does not cover {cost:?}", player.0)
             }
+            Rejection::InvalidDice { dice } => write!(
+                f,
+                "dice show {} and {}; each must be {LOWEST_FACE} to {HIGHEST_FACE}",
+                dice.first, dice.second
+            ),
         }
     }
 }
@@ -917,18 +960,32 @@ pub struct GameState {
 
 impl GameState {
     /// A new game for one player per colour, in seat order, on a board drawn from `seed`.
-    /// The first player starts setup.
+    /// Each player is named after their seat, as [`Seat::numbered`] says. The first player
+    /// starts setup.
     pub fn new(colours: &[PlayerColour], seed: Seed) -> Result<Self, NewGameError> {
-        check_colours(colours)?;
+        let seats: Vec<Seat> = colours
+            .iter()
+            .enumerate()
+            .map(|(index, &colour)| Seat::numbered(PlayerId::from_index(index), colour))
+            .collect();
+        Self::with_seats(&seats, seed)
+    }
+
+    /// A new game for one player per seat, in seat order, on a board drawn from `seed`.
+    /// The first player starts setup.
+    pub fn with_seats(seats: &[Seat], seed: Seed) -> Result<Self, NewGameError> {
+        let colours: Vec<PlayerColour> = seats.iter().map(|seat| seat.colour).collect();
+        check_colours(&colours)?;
 
         let grid = HexGrid::standard();
         let mut rng = Rng::new(seed);
         let board = Board::generate(&grid, &mut rng);
         let development_deck = development::shuffled_deck(&mut rng);
-        let players = colours
+        let players = seats
             .iter()
-            .map(|&colour| Player {
-                colour,
+            .map(|seat| Player {
+                name: seat.name.clone(),
+                colour: seat.colour,
                 hand: ResourceCounts::default(),
                 pieces: Pieces::full(),
                 development_cards: Vec::new(),
@@ -965,9 +1022,16 @@ impl GameState {
         self.seed
     }
 
-    /// The generator later random draws (dice, steals) come from.
+    /// The generator later random draws (throw seeds, steals) come from.
     pub fn rng(&self) -> &Rng {
         &self.rng
+    }
+
+    /// What the next throw of the dice starts from. It stays the same until a roll is
+    /// applied, which draws it from the generator, so every machine replaying the game
+    /// throws the next dice from the same conditions.
+    pub fn throw_seed(&self) -> ThrowSeed {
+        self.rng.clone().throw_seed()
     }
 
     pub fn board(&self) -> &Board {
@@ -1095,7 +1159,7 @@ impl GameState {
                 Phase::RoadBuilding { .. } => self.check_free_road(player, edge),
                 _ => self.check_setup_road(player, edge),
             },
-            ActionKind::Roll => self.check_phase(Phase::Roll),
+            ActionKind::Roll { dice } => self.check_roll(dice),
             ActionKind::BuildRoad { edge } => self.check_build_road(player, edge),
             ActionKind::BuildSettlement { corner } => self.check_build_settlement(player, corner),
             ActionKind::BuildCity { corner } => self.check_build_city(player, corner),
@@ -1145,7 +1209,7 @@ impl GameState {
                 Phase::RoadBuilding { .. } => self.place_free_road(player, edge),
                 _ => self.place_setup_road(player, edge),
             },
-            ActionKind::Roll => self.roll(player),
+            ActionKind::Roll { dice } => self.roll(player, dice),
             ActionKind::BuildRoad { edge } => self.build_road(player, edge),
             ActionKind::BuildSettlement { corner } => self.build_settlement(player, corner),
             ActionKind::BuildCity { corner } => self.build_city(player, corner),

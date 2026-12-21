@@ -29,9 +29,9 @@ use std::fmt::Write as _;
 use catan::rules::board::is_red_number;
 use catan::rules::game::DEVELOPMENT_COST;
 use catan::rules::{
-    Action, Board, BuildingKind, DevelopmentCard, Event, GameState, HexGrid, Phase, PlanePoint,
-    PlayerColour, PlayerId, PortKind, Resource, ResourceCounts, Rng, RobberStep, Seed, SetupStep,
-    Terrain,
+    Action, Board, BuildingKind, DevelopmentCard, Dice, Event, GameState, HexGrid, Phase,
+    PlanePoint, PlayerColour, PlayerId, PortKind, Resource, ResourceCounts, Rng, RobberStep, Seed,
+    SetupStep, Terrain, HIGHEST_FACE, LOWEST_FACE,
 };
 
 const SIZE: f32 = 1200.0;
@@ -114,7 +114,7 @@ fn play_turns(state: &mut GameState, turns: u32, robbers: Option<u32>, picks: &m
             break;
         }
         state
-            .apply(&Action::roll(player))
+            .apply(&Action::roll(player, random_dice(picks)))
             .expect("the roll is legal");
         if matches!(state.phase(), Phase::Robber(_)) {
             summary.last_robber = play_robber(state, picks);
@@ -862,4 +862,12 @@ fn panel(s: &mut String, x: f32, y: f32, width: f32, height: f32) {
         s,
         r##"<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="10" fill="#10263a" opacity="0.8"/>"##
     );
+}
+
+/// Two dice drawn from `picks`, as a thrown pair would land.
+fn random_dice(picks: &mut Rng) -> Dice {
+    Dice {
+        first: picks.below(HIGHEST_FACE) + LOWEST_FACE,
+        second: picks.below(HIGHEST_FACE) + LOWEST_FACE,
+    }
 }

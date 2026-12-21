@@ -6,7 +6,7 @@ use calyx_engine::assets::texture::Texture;
 use calyx_engine::assets::{AssetHandle, AssetRef};
 use calyx_engine::component::{
     component, ComponentEventContext, ComponentHud, ComponentID, ComponentMesh,
-    ComponentReadContext, ComponentStart, ComponentTransform, ComponentUpdate, HookTarget,
+    ComponentReadContext, ComponentTransform, ComponentUpdate, HookTarget,
 };
 use calyx_engine::input::Input;
 use calyx_engine::math::Transform;
@@ -21,6 +21,7 @@ mod bank_trade;
 mod development;
 mod pieces;
 mod player_trade;
+mod randomness;
 mod robber;
 mod screens;
 mod style;
@@ -39,17 +40,11 @@ const TILE_TOP: f32 = TILE_RADIUS * 0.06951;
 const TOKEN_SCALE: f32 = TILE_RADIUS * 0.29;
 const TOKEN_Y: f32 = TILE_TOP + TOKEN_SCALE * 0.088366;
 
-#[component(
-    uuid = "aeb54437-9032-4ff8-98b0-d4a674058b31",
-    hooks(Start, Update, Hud)
-)]
+#[component(uuid = "aeb54437-9032-4ff8-98b0-d4a674058b31", hooks(Update, Hud))]
 #[derive(Default)]
 #[reflect_attr(name = "Board Controller")]
 #[serde(default)]
 pub struct BoardController {
-    /// Optional initial seed shown in the new-game screen.
-    #[reflect_skip]
-    seed: Option<u64>,
     #[serde(skip)]
     #[reflect_skip]
     lobby: Lobby,
@@ -130,7 +125,12 @@ impl BoardSession {
     fn run(&mut self, view: &mut BoardView<'_>, command: TurnCommand) {
         let player = self.state.active_player();
         match command {
-            TurnCommand::Roll => self.apply(&Action::roll(player)),
+            TurnCommand::Roll => {
+                self.apply(&Action::roll(
+                    player,
+                    randomness::stand_in_dice(&self.state),
+                ));
+            }
             TurnCommand::EndTurn => self.apply(&Action::end_turn(player)),
             TurnCommand::BuyDevelopmentCard => {
                 self.apply(&Action::buy_development_card(player));
@@ -174,14 +174,6 @@ impl BoardSession {
     }
 }
 
-impl ComponentStart for BoardController {
-    fn start(this: HookTarget<Self>, ctx: ComponentEventContext) {
-        this.write(ctx.scene, |controller| {
-            controller.lobby = Lobby::new(controller.seed)
-        });
-    }
-}
-
 impl ComponentHud for BoardController {
     fn build_hud(
         this: HookTarget<Self>,
@@ -204,7 +196,7 @@ impl BoardController {
         ctx: &mut ComponentEventContext<'_>,
         lobby: &Lobby,
     ) -> ViewResult<BoardSession> {
-        let state = GameState::new(lobby.colours(), lobby.game_seed())?;
+        let state = GameState::new(lobby.colours(), randomness::game_seed())?;
         let root = ctx.scene.create(
             Some(ComponentID {
                 name: "Generated board".into(),

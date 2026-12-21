@@ -48,3 +48,16 @@ fn a_restored_generator_continues_the_same_sequence() {
         assert_eq!(rng.next_u64(), restored.next_u64());
     }
 }
+
+#[test]
+fn a_throw_seed_is_the_next_draw() {
+    let mut rng = Rng::new(Seed(5));
+    let mut reference = rng.clone();
+    assert_eq!(
+        rng.throw_seed(),
+        ThrowSeed {
+            value: reference.next_u64()
+        }
+    );
+    assert_eq!(rng, reference);
+}

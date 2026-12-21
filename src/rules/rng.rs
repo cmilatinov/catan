@@ -9,6 +9,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Seed(pub u64);
 
+/// The value one throw of the dice starts from. The dice simulation turns it into the dice's
+/// starting position and spin; the rules never turn it into dice values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ThrowSeed {
+    pub value: u64,
+}
+
 /// A SplitMix64 generator. Its state is the only thing it holds, so two generators with the
 /// same state produce the same sequence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +34,13 @@ impl Rng {
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
+    }
+
+    /// The starting conditions of the next throw of the dice.
+    pub fn throw_seed(&mut self) -> ThrowSeed {
+        ThrowSeed {
+            value: self.next_u64(),
+        }
     }
 
     /// A uniformly distributed value in `0..bound`, without modulo bias (Lemire's method).

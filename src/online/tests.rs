@@ -1,7 +1,7 @@
 //! Matches played in one process over the in-memory transport. Tests drive machines
 //! through their public calls and assert on each machine's notices and game state.
 
-use crate::rules::{Action, PlayerId, Seed, SetupStep};
+use crate::rules::{Action, Dice, PlayerId, Seed, SetupStep};
 
 use super::*;
 
@@ -15,9 +15,16 @@ const HOST: PlayerId = PlayerId(0);
 const ALICE: PlayerId = PlayerId(1);
 const BOB: PlayerId = PlayerId(2);
 
-/// The roll action. Kept in one place so a change to how a roll is built touches one line.
+/// The roll action, an 8 so no roll brings out the robber. Kept in one place so a change
+/// to how a roll is built touches one line.
 fn roll(player: PlayerId) -> Action {
-    Action::roll(player)
+    Action::roll(
+        player,
+        Dice {
+            first: 3,
+            second: 5,
+        },
+    )
 }
 
 fn recording(bytes: &[u8]) -> Recording {
