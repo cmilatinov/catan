@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "c6c5cf1a-bf2d-4b83-6843-ff79560fe6fd",
+    "name": "card_victory_point",
+    "display_name": "card_victory_point",
+    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+  },
+  "inner": []
+}

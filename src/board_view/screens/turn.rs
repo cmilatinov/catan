@@ -1,6 +1,6 @@
 //! The active player's turn panel, with the dice, the phase button that rolls or ends the
-//! turn, the build bar and the trade, bank trade and cards entries, and their hand fanned
-//! out beside it.
+//! turn, the build bar and the trade and bank trade entries, and their hand fanned out
+//! beside it, from which they drag development cards to play them.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
@@ -8,8 +8,9 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 use crate::rules::{Dice, GameState, Phase, Resource, RobberStep, SetupStep};
 
 use super::super::bank_trade::BANK_OPEN;
-use super::super::development::DEVELOPMENT_OPEN;
-use super::super::hand::{self, CardId, HandLayout};
+use super::super::card_drag::CardDrag;
+use super::super::development;
+use super::super::hand::{self, CardFace, CardId, HandLayout};
 use super::super::pieces::Placement;
 use super::super::player_trade::TRADE_OPEN;
 use super::super::style::{radius, DARK, DIE_BLANK, DIE_FACE, LABEL, PHASE_TEXT_SIZE, STATUS};
@@ -150,8 +151,28 @@ pub(in super::super) fn hand_layout(
     hand::layout(&cards, hand_area(viewport), hovered)
 }
 
+/// The active player's hand as the turn panel draws it: the dragged card or else
+/// `hovered` raised, the dragged card moved with the pointer, and the development cards
+/// that cannot be played this turn dimmed.
+fn drawn_hand(
+    state: &GameState,
+    viewport: UiRect,
+    hovered: Option<CardId>,
+    drag: &CardDrag,
+) -> HandLayout {
+    let raised = drag.card().or(hovered);
+    let layout = hand_layout(state, viewport, raised).dimming(|card| match card.face {
+        CardFace::Resource(_) => true,
+        CardFace::Development(_) => development::can_play(state, card),
+    });
+    match drag.card() {
+        Some(card) => layout.dragging(card, drag.offset(card).unwrap_or_default()),
+        None => layout,
+    }
+}
+
 /// What the turn panel shows besides the game state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(in super::super) struct TurnView {
     /// The piece the active player picked to build, while they place it.
     pub(in super::super) build: Option<Placement>,
@@ -159,6 +180,8 @@ pub(in super::super) struct TurnView {
     pub(in super::super) tumbling: bool,
     /// The card of the hand under the pointer, drawn lifted and enlarged.
     pub(in super::super) hovered: Option<CardId>,
+    /// The card being dragged out of the hand or falling back into it.
+    pub(in super::super) drag: CardDrag,
 }
 
 pub(super) fn panel(
@@ -171,6 +194,7 @@ pub(super) fn panel(
         build,
         tumbling,
         hovered,
+        drag,
     } = turn;
     let frame = PanelFrame::new(viewport.width(), viewport.height());
     let mut screen = Screen::new(ui, viewport, frame.origin, frame.scale);
@@ -181,7 +205,7 @@ pub(super) fn panel(
     build_bar::bar(&mut screen, state, build, UiPoint::new(PADDING, BAR_Y));
     entries(&mut screen, state);
     let root = screen.root;
-    let hand = hand_view::hand(ui, viewport, &hand_layout(state, viewport, hovered));
+    let hand = hand_view::hand(ui, viewport, &drawn_hand(state, viewport, hovered, &drag));
     root.child(ui, hand)
 }
 
@@ -383,12 +407,9 @@ fn phase(screen: &mut Screen<'_>, state: &GameState, tumbling: bool) {
     );
 }
 
-/// The trade, bank trade and cards entries along the bottom: the trades after the roll,
-/// and the active player's own cards before or after it.
+/// The trade and bank trade entries along the bottom, which open after the roll.
 fn entries(screen: &mut Screen<'_>, state: &GameState) {
     let main = state.phase() == Phase::Main;
-    let cards = matches!(state.phase(), Phase::Roll | Phase::Main);
-    let count = state.development_cards(state.active_player()).len();
     let entries = [
         Entry {
             label: "Trade".to_owned(),
@@ -398,12 +419,8 @@ fn entries(screen: &mut Screen<'_>, state: &GameState) {
             label: "Bank trade".to_owned(),
             id: main.then_some(BANK_OPEN),
         },
-        Entry {
-            label: format!("Cards ({count})"),
-            id: cards.then_some(DEVELOPMENT_OPEN),
-        },
     ];
-    let width = (WIDTH - 2.0 * PADDING - 2.0 * ENTRY_GAP) / 3.0;
+    let width = (WIDTH - 2.0 * PADDING - ENTRY_GAP) / 2.0;
     for (index, entry) in entries.iter().enumerate() {
         let x = PADDING + (width + ENTRY_GAP) * index as f32;
         screen.button(

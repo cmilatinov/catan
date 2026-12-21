@@ -78,6 +78,7 @@ fn idle(build: Option<Placement>) -> TurnView {
         build,
         tumbling: false,
         hovered: None,
+        drag: CardDrag::default(),
     }
 }
 
@@ -88,6 +89,7 @@ fn the_roll_waits_while_the_dice_tumble() {
         build: None,
         tumbling: true,
         hovered: None,
+        drag: CardDrag::default(),
     };
     assert_eq!(status(&state, tumbling), "Rolling…");
 }
