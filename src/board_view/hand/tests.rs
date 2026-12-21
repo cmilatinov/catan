@@ -168,3 +168,109 @@ fn a_hovered_card_stays_hovered_over_its_raised_rect_and_leaving_returns_it() {
     assert_eq!(left, None);
     assert_eq!(layout(&cards, area(), left), rested);
 }
+
+#[test]
+fn a_selection_takes_cards_up_to_the_count_its_dialog_needs() {
+    let cards = resources(7);
+    let mut selection = Selection::of(2);
+    assert_eq!(selection.left(), 2);
+    assert!(!selection.is_complete());
+    selection.toggle(cards[0]);
+    selection.toggle(cards[5]);
+    assert!(selection.is_complete());
+    assert_eq!(selection.left(), 0);
+    selection.toggle(cards[6]);
+    assert!(
+        !selection.contains(cards[6]),
+        "a full selection takes no more"
+    );
+    assert_eq!(selection.count(), 2);
+}
+
+#[test]
+fn clicking_a_selected_card_drops_it() {
+    let cards = resources(7);
+    let mut selection = Selection::of(3);
+    selection.toggle(cards[1]);
+    selection.toggle(cards[2]);
+    selection.toggle(cards[1]);
+    assert!(!selection.contains(cards[1]));
+    assert!(selection.contains(cards[2]));
+    assert_eq!(selection.left(), 2);
+}
+
+#[test]
+fn a_selection_counts_its_resources() {
+    let cards = resources(7);
+    let mut selection = Selection::of(3);
+    for card in [cards[0], cards[1], cards[2]] {
+        selection.toggle(card);
+    }
+    let expected = ResourceCounts {
+        wood: 2,
+        wheat: 1,
+        ..ResourceCounts::default()
+    };
+    assert_eq!(selection.resources(), expected);
+}
+
+#[test]
+fn picking_a_face_selects_its_first_unselected_copy() {
+    let cards = resources(7);
+    let wood = CardFace::Resource(Resource::Wood);
+    let mut selection = Selection::of(3);
+    selection.toggle(cards[0]);
+    selection.pick(&cards, wood);
+    assert!(selection.contains(cards[1]));
+    selection.pick(&cards, wood);
+    assert_eq!(selection.count(), 2, "the hand has only two wood");
+}
+
+#[test]
+fn selected_cards_rise_out_of_the_fan_and_take_clicks_there() {
+    let cards = resources(7);
+    let mut selection = Selection::of(2);
+    selection.toggle(cards[3]);
+    let hand = layout(&cards, area(), None).selecting(&selection);
+    let card = hand.cards[3];
+    assert!(card.selected);
+    assert!(card.lift > 0.0);
+    assert_eq!(
+        card.rect.size(),
+        card.slot.size(),
+        "a selected card is not enlarged"
+    );
+    assert!(hand
+        .cards
+        .iter()
+        .filter(|card| !card.selected)
+        .all(|card| card.lift == 0.0));
+    let above_slot = UiPoint::new(centre(card.rect).x, card.rect.min.y + 4.0);
+    assert!(above_slot.y < card.slot.min.y);
+    assert_eq!(hand.card_at(above_slot), Some(cards[3]));
+}
+
+#[test]
+fn a_hovered_selected_card_stays_selected_and_enlarged() {
+    let cards = resources(7);
+    let mut selection = Selection::of(2);
+    selection.toggle(cards[3]);
+    let hand = layout(&cards, area(), Some(cards[3])).selecting(&selection);
+    let card = hand.cards[3];
+    assert!(card.selected && card.hovered);
+    assert!(card.rect.height() > card.slot.height() * 1.2);
+}
+
+#[test]
+fn no_card_reaches_above_the_hands_reach() {
+    let cards = resources(7);
+    let mut selection = Selection::of(1);
+    selection.toggle(cards[0]);
+    let hand = layout(&cards, area(), Some(cards[2])).selecting(&selection);
+    let top = hand
+        .cards
+        .iter()
+        .map(|card| card.rect.min.y)
+        .fold(f32::MAX, f32::min);
+    assert!(top >= reach(area()) - 0.5);
+}
