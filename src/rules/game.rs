@@ -19,7 +19,7 @@
 //! The state holds the seeded generator the board was drawn from, so a seed and an action
 //! list replay a whole game.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -293,7 +293,9 @@ pub enum Phase {
     Robber(RobberStep),
     /// The active player has rolled and may build, then ends the turn.
     Main,
-    /// The active player's offer is waiting for a response from its recipient.
+    /// The active player's offer is open to every other player, who each accept or
+    /// decline in any order; the proposer then trades with one who accepted, or cancels.
+    /// The answers so far are in [`GameState::trade_answers`].
     TradeResponse { offer: TradeOffer },
     /// The active player places `roads_left` free roads from a road building card, then
     /// returns to rolling or the main phase. It ends early when no road can be placed.
@@ -320,9 +322,9 @@ impl Phase {
 /// Where the robber sequence after a 7 is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RobberStep {
-    /// `player` holds more than 7 cards and discards half of them, rounded down. Players
-    /// after them in turn order who also hold more than 7 discard next.
-    Discard { player: PlayerId },
+    /// Every player who held more than 7 cards discards half of them, rounded down, in
+    /// any order. Those still to discard are [`GameState::discarding_players`].
+    Discard,
     /// The active player moves the robber to another tile.
     Move,
     /// The active player steals from a player with a building next to `tile`, where the
@@ -365,30 +367,18 @@ pub struct Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionKind {
     /// Place a settlement during setup.
-    PlaceSettlement {
-        corner: CornerId,
-    },
+    PlaceSettlement { corner: CornerId },
     /// Place a free road: during setup, or while playing road building.
-    PlaceRoad {
-        edge: EdgeId,
-    },
+    PlaceRoad { edge: EdgeId },
     /// Roll the dice at the start of a turn. The dice are what the thrown dice show; the
     /// rules only check that each is a face from 1 to 6.
-    Roll {
-        dice: Dice,
-    },
+    Roll { dice: Dice },
     /// Pay for a road and build it on `edge`.
-    BuildRoad {
-        edge: EdgeId,
-    },
+    BuildRoad { edge: EdgeId },
     /// Pay for a settlement and build it on `corner`.
-    BuildSettlement {
-        corner: CornerId,
-    },
+    BuildSettlement { corner: CornerId },
     /// Pay for a city and upgrade the player's settlement on `corner` to it.
-    BuildCity {
-        corner: CornerId,
-    },
+    BuildCity { corner: CornerId },
     /// End the turn; the next player rolls.
     EndTurn,
     /// Buy the next card from the development deck during the main phase.
@@ -398,25 +388,15 @@ pub enum ActionKind {
     /// Play road building: place up to two free roads next.
     PlayRoadBuilding,
     /// Play year of plenty: take `cards` from the bank, two or what the bank has left.
-    PlayYearOfPlenty {
-        cards: ResourceCounts,
-    },
+    PlayYearOfPlenty { cards: ResourceCounts },
     /// Play monopoly: every other player gives the player all their `resource`.
-    PlayMonopoly {
-        resource: Resource,
-    },
+    PlayMonopoly { resource: Resource },
     /// Discard `cards` after a 7: half the player's hand, rounded down.
-    Discard {
-        cards: ResourceCounts,
-    },
+    Discard { cards: ResourceCounts },
     /// Move the robber to `tile` after a 7.
-    MoveRobber {
-        tile: TileId,
-    },
+    MoveRobber { tile: TileId },
     /// Steal a random card from `victim`, who has a building next to the robber.
-    Steal {
-        victim: PlayerId,
-    },
+    Steal { victim: PlayerId },
     /// Give the bank `count` of `give` for one `receive`. `count` must be the player's
     /// trade ratio for `give`.
     TradeWithBank {
@@ -424,14 +404,19 @@ pub enum ActionKind {
         count: u32,
         receive: Resource,
     },
-    /// The active player gives `give` and asks `recipient` for `want`.
+    /// The active player offers every other player `give` for `want`.
     OfferTrade {
-        recipient: PlayerId,
         give: ResourceCounts,
         want: ResourceCounts,
     },
+    /// Another player accepts the open offer; the proposer may then trade with them.
     AcceptTrade,
+    /// Another player declines the open offer.
     DeclineTrade,
+    /// The proposer trades with `partner`, a player who accepted the open offer.
+    ConfirmTrade { partner: PlayerId },
+    /// The proposer withdraws the open offer.
+    CancelTrade,
 }
 
 impl Action {
@@ -556,19 +541,24 @@ impl Action {
         }
     }
 
-    pub fn offer_trade(
-        player: PlayerId,
-        recipient: PlayerId,
-        give: ResourceCounts,
-        want: ResourceCounts,
-    ) -> Self {
+    pub fn offer_trade(player: PlayerId, give: ResourceCounts, want: ResourceCounts) -> Self {
         Self {
             player,
-            kind: ActionKind::OfferTrade {
-                recipient,
-                give,
-                want,
-            },
+            kind: ActionKind::OfferTrade { give, want },
+        }
+    }
+
+    pub fn confirm_trade(player: PlayerId, partner: PlayerId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::ConfirmTrade { partner },
+        }
+    }
+
+    pub fn cancel_trade(player: PlayerId) -> Self {
+        Self {
+            player,
+            kind: ActionKind::CancelTrade,
         }
     }
 
@@ -696,10 +686,17 @@ pub enum Event {
     TradeOffered {
         offer: TradeOffer,
     },
+    TradeAnswered {
+        player: PlayerId,
+        answer: TradeAnswer,
+    },
+    /// The proposer traded with `partner`, who accepted.
     TradeAccepted {
         offer: TradeOffer,
+        partner: PlayerId,
     },
-    TradeDeclined {
+    /// The proposer withdrew the offer.
+    TradeCancelled {
         offer: TradeOffer,
     },
 }
@@ -721,8 +718,7 @@ pub enum Rejection {
     },
     /// The action names a player who is not in the game.
     UnknownPlayer,
-    /// `active` acts now, not the player who sent the action: the active player, or the
-    /// discarding player during discards after a 7.
+    /// `active` acts now, not the player who sent the action.
     NotYourTurn {
         active: PlayerId,
     },
@@ -773,6 +769,9 @@ pub enum Rejection {
     },
     /// The player does not hold the cards they tried to discard.
     DiscardNotInHand,
+    /// The player has no discard to make: they held 7 cards or fewer, or already
+    /// discarded.
+    NoDiscardOwed,
     /// The tile is not on the board.
     UnknownTile,
     /// The robber must move to a different tile from the one it stands on.
@@ -799,8 +798,17 @@ pub enum Rejection {
     },
     TradeWithSelf,
     EmptyTradeSide,
-    OnlyTradeRecipientMayRespond {
-        recipient: PlayerId,
+    /// The proposer does not answer their own offer.
+    ProposerCannotAnswer,
+    /// The player already answered the open offer.
+    TradeAlreadyAnswered,
+    /// Only `proposer` picks a partner for, or cancels, the open offer.
+    OnlyProposerMayChoose {
+        proposer: PlayerId,
+    },
+    /// The proposer may only trade with a player who accepted.
+    PartnerHasNotAccepted {
+        partner: PlayerId,
     },
     TradeCannotAfford {
         player: PlayerId,
@@ -864,6 +872,7 @@ impl fmt::Display for Rejection {
                 write!(f, "the discard must be exactly {required} cards")
             }
             Rejection::DiscardNotInHand => write!(f, "the hand does not hold those cards"),
+            Rejection::NoDiscardOwed => write!(f, "the player has no cards to discard"),
             Rejection::UnknownTile => write!(f, "no such tile"),
             Rejection::RobberMustMove => write!(f, "the robber must move to another tile"),
             Rejection::CannotStealFromYourself => write!(f, "a player cannot rob themselves"),
@@ -883,8 +892,15 @@ impl fmt::Display for Rejection {
             }
             Rejection::TradeWithSelf => write!(f, "a player must trade with another player"),
             Rejection::EmptyTradeSide => write!(f, "each side must offer at least one card"),
-            Rejection::OnlyTradeRecipientMayRespond { recipient } => {
-                write!(f, "only player {} may respond to the trade", recipient.0)
+            Rejection::ProposerCannotAnswer => {
+                write!(f, "the proposer does not answer their own offer")
+            }
+            Rejection::TradeAlreadyAnswered => write!(f, "the offer was already answered"),
+            Rejection::OnlyProposerMayChoose { proposer } => {
+                write!(f, "only player {} may choose the trade partner", proposer.0)
+            }
+            Rejection::PartnerHasNotAccepted { partner } => {
+                write!(f, "player {} has not accepted the offer", partner.0)
             }
             Rejection::TradeCannotAfford { player, cost } => {
                 write!(f, "player {}'s hand does not cover {cost:?}", player.0)
@@ -956,6 +972,12 @@ pub struct GameState {
     /// The phase to return to after a card or a 7 interrupted the turn.
     #[serde(default, alias = "robber_resume")]
     resume_phase: ResumePhase,
+    /// The answers to the open offer, while [`Phase::TradeResponse`] lasts.
+    #[serde(default)]
+    trade_answers: TradeAnswers,
+    /// The players still to discard, while [`RobberStep::Discard`] lasts.
+    #[serde(default)]
+    discarding: BTreeSet<PlayerId>,
 }
 
 impl GameState {
@@ -1011,6 +1033,8 @@ impl GameState {
             played_development_card: false,
             largest_army_holder: None,
             resume_phase: ResumePhase::default(),
+            trade_answers: TradeAnswers::new(),
+            discarding: BTreeSet::new(),
         })
     }
 
@@ -1148,8 +1172,10 @@ impl GameState {
         if action.player.index() >= self.players.len() {
             return Err(Rejection::UnknownPlayer);
         }
-        if let Phase::TradeResponse { offer } = self.phase {
-            return self.check_trade_response(action, offer);
+        match self.phase {
+            Phase::TradeResponse { offer } => return self.check_trade_response(action, offer),
+            Phase::Robber(RobberStep::Discard) => return self.check_discard_step(action),
+            _ => {}
         }
         self.check_turn(action.player)?;
         let player = action.player;
@@ -1173,7 +1199,6 @@ impl GameState {
             ActionKind::PlayMonopoly { .. } => {
                 self.check_play_card(player, DevelopmentCard::Monopoly)
             }
-            ActionKind::Discard { cards } => self.check_discard(player, &cards),
             ActionKind::MoveRobber { tile } => self.check_move_robber(tile),
             ActionKind::Steal { victim } => self.check_steal(player, victim),
             ActionKind::TradeWithBank {
@@ -1181,22 +1206,19 @@ impl GameState {
                 count,
                 receive,
             } => self.check_bank_trade(player, give, count, receive),
-            ActionKind::OfferTrade {
-                recipient,
-                give,
-                want,
-            } => {
+            ActionKind::OfferTrade { give, want } => {
                 self.check_phase(Phase::Main)?;
                 self.check_trade_offer(TradeOffer {
                     proposer: player,
-                    recipient,
                     give,
                     want,
                 })
             }
-            ActionKind::AcceptTrade | ActionKind::DeclineTrade => {
-                Err(Rejection::WrongPhase { phase: self.phase })
-            }
+            ActionKind::Discard { .. }
+            | ActionKind::AcceptTrade
+            | ActionKind::DeclineTrade
+            | ActionKind::ConfirmTrade { .. }
+            | ActionKind::CancelTrade => Err(Rejection::WrongPhase { phase: self.phase }),
         }
     }
 
@@ -1227,18 +1249,15 @@ impl GameState {
                 count,
                 receive,
             } => self.bank_trade(player, give, count, receive),
-            ActionKind::OfferTrade {
-                recipient,
-                give,
-                want,
-            } => self.offer_trade(TradeOffer {
+            ActionKind::OfferTrade { give, want } => self.offer_trade(TradeOffer {
                 proposer: player,
-                recipient,
                 give,
                 want,
             }),
-            ActionKind::AcceptTrade => self.resolve_trade(true),
-            ActionKind::DeclineTrade => self.resolve_trade(false),
+            ActionKind::AcceptTrade => self.answer_trade(player, TradeAnswer::Accept),
+            ActionKind::DeclineTrade => self.answer_trade(player, TradeAnswer::Decline),
+            ActionKind::ConfirmTrade { partner } => self.confirm_trade(partner),
+            ActionKind::CancelTrade => self.cancel_trade(),
         }
     }
 
@@ -1277,9 +1296,10 @@ impl GameState {
     }
 
     fn check_turn(&self, player: PlayerId) -> Result<(), Rejection> {
-        let acting = self.acting_player();
-        if player != acting {
-            return Err(Rejection::NotYourTurn { active: acting });
+        if player != self.active {
+            return Err(Rejection::NotYourTurn {
+                active: self.active,
+            });
         }
         Ok(())
     }
@@ -1481,7 +1501,7 @@ pub use development::{
     LARGEST_ARMY_POINTS,
 };
 pub use longest_road::{LONGEST_ROAD_MIN_LENGTH, LONGEST_ROAD_POINTS};
-pub use player_trade::TradeOffer;
+pub use player_trade::{TradeAnswer, TradeAnswers, TradeOffer};
 pub use progress::{ROAD_BUILDING_ROADS, YEAR_OF_PLENTY_CARDS};
 pub use trade::{TradeRatios, BANK_RATIO};
 

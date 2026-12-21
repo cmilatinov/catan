@@ -56,7 +56,8 @@ fn first_cards(hand: &ResourceCounts, count: u32) -> ResourceCounts {
 /// a random tile and a random victim.
 pub(super) fn play_robber_step(state: &mut GameState, picks: &mut Rng) -> Vec<Event> {
     let action = match state.phase() {
-        Phase::Robber(RobberStep::Discard { player }) => {
+        Phase::Robber(RobberStep::Discard) => {
+            let player = pick(&state.discarding_players(), picks);
             let mut hand = state.player(player).hand;
             let mut chosen = ResourceCounts::default();
             for _ in 0..state.cards_to_discard(player) {
@@ -104,7 +105,7 @@ fn a_seven_with_no_hand_over_seven_cards_goes_straight_to_the_move() {
 }
 
 #[test]
-fn players_over_seven_discard_half_rounded_down_in_turn_order_from_the_active_player() {
+fn one_discard_step_holds_every_player_over_seven_who_discard_half_rounded_down() {
     let hands = [
         cards(9, 0, 0, 0, 0),
         cards(2, 2, 2, 2, 0),
@@ -113,42 +114,51 @@ fn players_over_seven_discard_half_rounded_down_in_turn_order_from_the_active_pl
     let mut state = seven_rolled(31, PlayerId(1), &hands);
     let bank = state.bank().total();
 
-    // Player 1 rolled, so discards first: 8 cards, 4 to go.
-    assert_eq!(
-        state.phase(),
-        Phase::Robber(RobberStep::Discard {
-            player: PlayerId(1)
-        })
-    );
+    // Player 2 holds exactly 7 and owes nothing; the others are listed from the roller.
+    assert_eq!(state.phase(), Phase::Robber(RobberStep::Discard));
+    assert_eq!(state.discarding_players(), vec![PlayerId(1), PlayerId(0)]);
+    assert_eq!(state.cards_to_discard(PlayerId(0)), 4);
     assert_eq!(state.cards_to_discard(PlayerId(1)), 4);
-    let discard = cards(2, 2, 0, 0, 0);
-    let events = state.apply(&Action::discard(PlayerId(1), discard)).unwrap();
+    assert_eq!(state.cards_to_discard(PlayerId(2)), 0);
+
+    // Player 0 discards first, out of turn order.
+    let discard = cards(4, 0, 0, 0, 0);
+    let events = state.apply(&Action::discard(PlayerId(0), discard)).unwrap();
     assert_eq!(
         events,
         vec![Event::CardsDiscarded {
-            player: PlayerId(1),
+            player: PlayerId(0),
             cards: discard
         }]
     );
-    assert_eq!(state.player(PlayerId(1)).hand, cards(0, 0, 2, 2, 0));
-
-    // Player 2 holds exactly 7 and is skipped; play wraps to player 0: 9 cards, 4 to go.
-    assert_eq!(
-        state.phase(),
-        Phase::Robber(RobberStep::Discard {
-            player: PlayerId(0)
-        })
-    );
-    assert_eq!(state.cards_to_discard(PlayerId(0)), 4);
-    state
-        .apply(&Action::discard(PlayerId(0), cards(4, 0, 0, 0, 0)))
-        .unwrap();
     assert_eq!(state.player(PlayerId(0)).hand, cards(5, 0, 0, 0, 0));
+    assert_eq!(state.phase(), Phase::Robber(RobberStep::Discard));
+    assert_eq!(state.discarding_players(), vec![PlayerId(1)]);
+    assert_eq!(state.cards_to_discard(PlayerId(0)), 0);
+
+    state
+        .apply(&Action::discard(PlayerId(1), cards(2, 2, 0, 0, 0)))
+        .unwrap();
+    assert_eq!(state.player(PlayerId(1)).hand, cards(0, 0, 2, 2, 0));
     assert_eq!(state.player(PlayerId(2)).hand, hands[2]);
     assert_eq!(state.bank().total(), bank + 8, "discards go to the bank");
 
     assert_eq!(state.phase(), Phase::Robber(RobberStep::Move));
+    assert_eq!(state.discarding_players(), Vec::new());
     assert_eq!(state.active_player(), PlayerId(1));
+}
+
+#[test]
+fn the_discard_step_serializes_with_who_is_still_to_discard() {
+    let hands = [cards(9, 0, 0, 0, 0), cards(0, 8, 0, 0, 0)];
+    let mut state = seven_rolled(35, PlayerId(0), &hands);
+    state
+        .apply(&Action::discard(PlayerId(1), cards(0, 4, 0, 0, 0)))
+        .unwrap();
+    let saved = serde_json::to_string(&state).unwrap();
+    let restored: GameState = serde_json::from_str(&saved).unwrap();
+    assert_eq!(restored, state);
+    assert_eq!(restored.discarding_players(), vec![PlayerId(0)]);
 }
 
 #[test]
@@ -182,16 +192,14 @@ fn a_discard_must_be_exactly_half_rounded_down_of_cards_the_player_holds() {
 }
 
 #[test]
-fn only_the_discarding_player_acts_and_the_robber_waits_for_every_discard() {
+fn only_players_owing_a_discard_act_and_the_robber_waits_for_every_discard() {
     let mut state = seven_rolled(
         33,
         PlayerId(0),
         &[cards(8, 0, 0, 0, 0), cards(0, 10, 0, 0, 0)],
     );
     let tile = centre(&state);
-    let discarding = Phase::Robber(RobberStep::Discard {
-        player: PlayerId(0),
-    });
+    let discarding = Phase::Robber(RobberStep::Discard);
     assert_rejected(
         &mut state,
         Action::move_robber(PlayerId(0), tile),
@@ -204,23 +212,24 @@ fn only_the_discarding_player_acts_and_the_robber_waits_for_every_discard() {
     );
     assert_rejected(
         &mut state,
-        Action::discard(PlayerId(1), cards(0, 5, 0, 0, 0)),
-        Rejection::NotYourTurn {
-            active: PlayerId(0),
-        },
+        Action::discard(PlayerId(2), ResourceCounts::default()),
+        Rejection::NoDiscardOwed,
     );
     assert_eq!(state.legal_robber_tiles(), Vec::new());
 
     state
         .apply(&Action::discard(PlayerId(0), cards(4, 0, 0, 0, 0)))
         .unwrap();
-    // Now only player 1 may act, even though it is player 0's turn.
+    // Player 0 has discarded; the robber still waits on player 1.
+    assert_rejected(
+        &mut state,
+        Action::discard(PlayerId(0), cards(4, 0, 0, 0, 0)),
+        Rejection::NoDiscardOwed,
+    );
     assert_rejected(
         &mut state,
         Action::move_robber(PlayerId(0), tile),
-        Rejection::NotYourTurn {
-            active: PlayerId(1),
-        },
+        Rejection::WrongPhase { phase: discarding },
     );
     state
         .apply(&Action::discard(PlayerId(1), cards(0, 5, 0, 0, 0)))
@@ -429,7 +438,7 @@ fn the_robbed_tile_stops_producing_after_the_move() {
 }
 
 #[test]
-fn four_players_over_seven_all_discard_in_turn_order_from_the_active_seat() {
+fn four_players_over_seven_all_discard_listed_in_turn_order_from_the_active_seat() {
     let mut state = game(&FOUR, 40);
     state.phase = Phase::Roll;
     state.active = PlayerId(2);
@@ -444,7 +453,8 @@ fn four_players_over_seven_all_discard_in_turn_order_from_the_active_seat() {
         .apply(&Action::roll(PlayerId(2), dice_totalling(7)))
         .unwrap();
     let mut order = Vec::new();
-    while let Phase::Robber(RobberStep::Discard { player }) = state.phase() {
+    while state.phase() == Phase::Robber(RobberStep::Discard) {
+        let player = state.discarding_players()[0];
         order.push(player.0);
         let count = state.cards_to_discard(player);
         let chosen = first_cards(&state.player(player).hand, count);
@@ -521,7 +531,12 @@ fn random_robber_steps_keep_the_queries_honest_and_replay_from_the_seed() {
 fn recover_robber_action(before: &GameState, after: &GameState) -> Action {
     let active = before.active_player();
     match before.phase() {
-        Phase::Robber(RobberStep::Discard { player }) => {
+        Phase::Robber(RobberStep::Discard) => {
+            let player = before
+                .discarding_players()
+                .into_iter()
+                .find(|&p| after.player(p).hand != before.player(p).hand)
+                .unwrap();
             let mut cards = before.player(player).hand;
             cards.remove_counts(&after.player(player).hand);
             Action::discard(player, cards)

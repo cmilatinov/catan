@@ -6,7 +6,8 @@ use crate::board_view::screens::HudPointer;
 use crate::rules::{PlayerColour, Seed, SetupStep};
 
 const PROPOSER: PlayerId = PlayerId(0);
-const RECIPIENT: PlayerId = PlayerId(1);
+const FIRST: PlayerId = PlayerId(1);
+const SECOND: PlayerId = PlayerId(2);
 
 /// A three-player game played through setup with the first legal spots, then rolled into
 /// the main phase, or `None` when the roll is a 7.
@@ -38,16 +39,16 @@ fn held(state: &GameState, player: PlayerId) -> Vec<Resource> {
         .collect()
 }
 
-/// A main-phase game with a resource the proposer can give and a different one the
-/// recipient can give back.
+/// A main-phase game with a resource the proposer can give and a different one both
+/// other players can give back.
 fn tradeable_game() -> (GameState, Resource, Resource) {
     (0..)
         .filter_map(rolled_game)
         .find_map(|state| {
             let give = *held(&state, PROPOSER).first()?;
-            let want = held(&state, RECIPIENT)
+            let want = held(&state, FIRST)
                 .into_iter()
-                .find(|&resource| resource != give)?;
+                .find(|&resource| resource != give && held(&state, SECOND).contains(&resource))?;
             Some((state, give, want))
         })
         .expect("some seed deals tradeable hands")
@@ -122,11 +123,10 @@ fn click_at(dialog: &mut TradeDialog, state: &mut GameState, x: f32, y: f32) {
 }
 
 /// Opens the dialog and offers one `give`, clicked in the hand, for one `want`, clicked in
-/// the want row, to the recipient.
+/// the want row, to every other player.
 fn offer(state: &mut GameState, give: Resource, want: Resource) -> TradeDialog {
     let mut dialog = TradeDialog::Closed;
     dialog.handle(state, TradeClick::Open);
-    dialog.handle(state, TradeClick::Recipient(RECIPIENT));
     click_card(&mut dialog, state, give);
     dialog.handle(state, TradeClick::Want(want));
     dialog.handle(state, TradeClick::Send);
@@ -150,7 +150,6 @@ fn clicking_cards_builds_the_offer_and_a_second_click_takes_one_back() {
     let (mut state, give, want) = tradeable_game();
     let mut dialog = TradeDialog::Closed;
     dialog.handle(&mut state, TradeClick::Open);
-    dialog.handle(&mut state, TradeClick::Recipient(RECIPIENT));
     let card = click_card(&mut dialog, &mut state, give);
     assert_eq!(draft(&dialog).give(), single(give, 1));
     click_given(&mut dialog, &mut state, card);
@@ -165,13 +164,12 @@ fn clicking_cards_builds_the_offer_and_a_second_click_takes_one_back() {
     ] {
         dialog.handle(&mut state, click);
     }
-    let expected = Action::offer_trade(PROPOSER, RECIPIENT, single(give, 1), single(want, 1));
+    let expected = Action::offer_trade(PROPOSER, single(give, 1), single(want, 1));
     assert_eq!(draft(&dialog).action(&state), expected);
     dialog.handle(&mut state, TradeClick::Send);
-    assert_eq!(dialog, TradeDialog::PassToRecipient);
+    assert_eq!(dialog, TradeDialog::PassTo { player: FIRST });
     let offer = TradeOffer {
         proposer: PROPOSER,
-        recipient: RECIPIENT,
         give: single(give, 1),
         want: single(want, 1),
     };
@@ -210,15 +208,6 @@ fn one_resource_both_ways_is_refused_with_its_reason() {
 }
 
 #[test]
-fn the_proposer_cannot_pick_themselves() {
-    let (mut state, _, _) = tradeable_game();
-    let mut dialog = TradeDialog::Closed;
-    dialog.handle(&mut state, TradeClick::Open);
-    dialog.handle(&mut state, TradeClick::Recipient(PROPOSER));
-    assert_eq!(draft(&dialog).recipient, RECIPIENT);
-}
-
-#[test]
 fn the_dialog_opens_only_in_the_main_phase() {
     let (mut state, _, _) = tradeable_game();
     state.apply(&Action::end_turn(PROPOSER)).unwrap();
@@ -227,51 +216,89 @@ fn the_dialog_opens_only_in_the_main_phase() {
     assert_eq!(dialog, TradeDialog::Closed);
 }
 
-#[test]
-fn an_accepted_offer_hands_over_and_swaps_both_hands() {
-    let (mut state, give, want) = tradeable_game();
-    let before = state.clone();
-    let mut dialog = offer(&mut state, give, want);
-    assert_eq!(dialog, TradeDialog::PassToRecipient);
-    assert_eq!(dialog.shown_hand(&state), None);
-    dialog.handle(&mut state, TradeClick::Accept);
-    assert_eq!(dialog, TradeDialog::PassToRecipient);
-    dialog.handle(&mut state, TradeClick::Reveal);
-    assert_eq!(dialog.shown_hand(&state), Some(RECIPIENT));
-    dialog.handle(&mut state, TradeClick::Accept);
-    assert!(matches!(
-        dialog,
-        TradeDialog::PassBack { accepted: true, .. }
-    ));
-    assert_eq!(dialog.shown_hand(&state), None);
-    let proposer = state.player(PROPOSER).hand;
-    let recipient = state.player(RECIPIENT).hand;
-    let proposer_before = before.player(PROPOSER).hand;
-    let recipient_before = before.player(RECIPIENT).hand;
-    assert_eq!(proposer.get(give) + 1, proposer_before.get(give));
-    assert_eq!(proposer.get(want), proposer_before.get(want) + 1);
-    assert_eq!(recipient.get(give), recipient_before.get(give) + 1);
-    assert_eq!(recipient.get(want) + 1, recipient_before.get(want));
-    dialog.handle(&mut state, TradeClick::Continue);
-    assert_eq!(dialog, TradeDialog::Closed);
-    assert_eq!(state.phase(), Phase::Main);
+/// Hands the screen to `player` and gives their answer.
+fn respond(dialog: &mut TradeDialog, state: &mut GameState, player: PlayerId, click: TradeClick) {
+    assert_eq!(*dialog, TradeDialog::PassTo { player });
+    assert_eq!(dialog.shown_hand(state), None);
+    dialog.handle(state, TradeClick::Reveal);
+    assert_eq!(dialog.shown_hand(state), Some(player));
+    dialog.handle(state, click);
 }
 
 #[test]
-fn a_declined_offer_leaves_both_hands() {
+fn the_offer_passes_to_each_other_player_then_back_to_the_proposer_who_picks_one() {
     let (mut state, give, want) = tradeable_game();
     let before = state.clone();
     let mut dialog = offer(&mut state, give, want);
-    dialog.handle(&mut state, TradeClick::Reveal);
-    dialog.handle(&mut state, TradeClick::Decline);
-    assert!(matches!(
+    dialog.handle(&mut state, TradeClick::Accept);
+    assert_eq!(
         dialog,
-        TradeDialog::PassBack {
-            accepted: false,
-            ..
-        }
-    ));
+        TradeDialog::PassTo { player: FIRST },
+        "not yet revealed"
+    );
+    respond(&mut dialog, &mut state, FIRST, TradeClick::Accept);
+    respond(&mut dialog, &mut state, SECOND, TradeClick::Accept);
+    assert_eq!(dialog, TradeDialog::PassBack);
+    assert_eq!(dialog.shown_hand(&state), None);
+    assert_eq!(state.players(), before.players(), "answers move no cards");
+
+    dialog.handle(&mut state, TradeClick::Continue);
+    assert_eq!(dialog, TradeDialog::Choosing);
+    assert_eq!(dialog.shown_hand(&state), Some(PROPOSER));
+    dialog.handle(&mut state, TradeClick::Partner(SECOND));
+    assert_eq!(dialog, TradeDialog::Closed);
+    assert_eq!(state.phase(), Phase::Main);
+
+    let hand = |state: &GameState, player| state.player(player).hand;
+    assert_eq!(
+        hand(&state, PROPOSER).get(give) + 1,
+        hand(&before, PROPOSER).get(give)
+    );
+    assert_eq!(
+        hand(&state, PROPOSER).get(want),
+        hand(&before, PROPOSER).get(want) + 1
+    );
+    assert_eq!(
+        hand(&state, SECOND).get(give),
+        hand(&before, SECOND).get(give) + 1
+    );
+    assert_eq!(
+        hand(&state, SECOND).get(want) + 1,
+        hand(&before, SECOND).get(want)
+    );
+    assert_eq!(hand(&state, FIRST), hand(&before, FIRST));
+}
+
+#[test]
+fn the_proposer_picks_only_an_acceptor_and_may_withdraw() {
+    let (mut state, give, want) = tradeable_game();
+    let before = state.clone();
+    let mut dialog = offer(&mut state, give, want);
+    respond(&mut dialog, &mut state, FIRST, TradeClick::Decline);
+    respond(&mut dialog, &mut state, SECOND, TradeClick::Decline);
+    dialog.handle(&mut state, TradeClick::Continue);
+    dialog.handle(&mut state, TradeClick::Partner(FIRST));
+    assert_eq!(dialog, TradeDialog::Choosing);
+    assert!(state.pending_trade().is_some());
+    dialog.handle(&mut state, TradeClick::Withdraw);
+    assert_eq!(dialog, TradeDialog::Closed);
+    assert_eq!(state.phase(), Phase::Main);
     assert_eq!(state.players(), before.players());
+}
+
+#[test]
+fn answers_applied_outside_the_dialog_move_it_on() {
+    let (mut state, give, want) = tradeable_game();
+    let mut dialog = offer(&mut state, give, want);
+    state.apply(&Action::decline_trade(FIRST)).unwrap();
+    dialog.follow(&state);
+    assert_eq!(dialog, TradeDialog::PassTo { player: SECOND });
+    state.apply(&Action::accept_trade(SECOND)).unwrap();
+    dialog.follow(&state);
+    assert_eq!(dialog, TradeDialog::PassBack);
+    state.apply(&Action::cancel_trade(PROPOSER)).unwrap();
+    dialog.follow(&state);
+    assert_eq!(dialog, TradeDialog::Closed);
 }
 
 #[test]

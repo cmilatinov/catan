@@ -228,8 +228,8 @@ fn status(state: &GameState, turn: TurnView) -> String {
                 None => format!("{prefix}Build or end the turn"),
             }
         }
-        Phase::Robber(step) => robber_status(step),
-        Phase::TradeResponse { .. } => "Trade offer pending".into(),
+        Phase::Robber(step) => robber_status(state, step),
+        Phase::TradeResponse { .. } => trade_status(state),
         Phase::RoadBuilding { roads_left: 1 } => "Place a free road".into(),
         Phase::RoadBuilding { roads_left } => format!("Place {roads_left} free roads"),
         Phase::GameOver { .. } => String::new(),
@@ -238,14 +238,32 @@ fn status(state: &GameState, turn: TurnView) -> String {
 
 /// The robber step in a few words. A knight starts at the move, so only a discard says a
 /// 7 was rolled.
-fn robber_status(step: RobberStep) -> String {
+fn robber_status(state: &GameState, step: RobberStep) -> String {
     match step {
-        RobberStep::Discard { player } => {
-            format!("Rolled 7 · Player {} discards", player.index() + 1)
+        RobberStep::Discard => {
+            let players: Vec<String> = state
+                .discarding_players()
+                .into_iter()
+                .map(|player| (player.index() + 1).to_string())
+                .collect();
+            format!("Rolled 7 · Players {} discard", players.join(", "))
         }
         RobberStep::Move => "Move the robber to a highlighted tile".into(),
         RobberStep::Steal { .. } => "Pick a player to steal from".into(),
     }
+}
+
+/// Who the open offer still waits on, or that the proposer picks.
+fn trade_status(state: &GameState) -> String {
+    let left = state.trade_responders_left();
+    if left.is_empty() {
+        return "Trade answered · proposer picks".into();
+    }
+    let players: Vec<String> = left
+        .into_iter()
+        .map(|player| (player.index() + 1).to_string())
+        .collect();
+    format!("Trade offer · waiting on {}", players.join(", "))
 }
 
 /// The dice rolled on the current turn, once the active player has rolled.
