@@ -1183,7 +1183,7 @@ dependencies = [
 [[package]]
 name = "calyx_editor"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#85d85ea69e316de8a9b62ca31117965bf1419661"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#93d896e00d9c1a41b8a3aadd3b236253ce7a073b"
 dependencies = [
  "calyx_engine",
  "calyx_project",
@@ -1226,7 +1226,7 @@ dependencies = [
 [[package]]
 name = "calyx_engine"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#85d85ea69e316de8a9b62ca31117965bf1419661"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#93d896e00d9c1a41b8a3aadd3b236253ce7a073b"
 dependencies = [
  "approx",
  "bimap",
@@ -1287,7 +1287,7 @@ dependencies = [
 [[package]]
 name = "calyx_engine_derive"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#85d85ea69e316de8a9b62ca31117965bf1419661"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#93d896e00d9c1a41b8a3aadd3b236253ce7a073b"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -1300,7 +1300,7 @@ dependencies = [
 [[package]]
 name = "calyx_engine_feature_pins"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#85d85ea69e316de8a9b62ca31117965bf1419661"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#93d896e00d9c1a41b8a3aadd3b236253ce7a073b"
 dependencies = [
  "bytemuck",
  "ecolor",
@@ -1342,7 +1342,7 @@ dependencies = [
 [[package]]
 name = "calyx_project"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#85d85ea69e316de8a9b62ca31117965bf1419661"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#93d896e00d9c1a41b8a3aadd3b236253ce7a073b"
 dependencies = [
  "chrono",
  "serde",
@@ -1354,7 +1354,7 @@ dependencies = [
 [[package]]
 name = "calyx_remote_protocol"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#85d85ea69e316de8a9b62ca31117965bf1419661"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#93d896e00d9c1a41b8a3aadd3b236253ce7a073b"
 dependencies = [
  "serde",
  "serde_json",
@@ -1363,7 +1363,7 @@ dependencies = [
 [[package]]
 name = "calyx_shader"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#85d85ea69e316de8a9b62ca31117965bf1419661"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#93d896e00d9c1a41b8a3aadd3b236253ce7a073b"
 dependencies = [
  "regex",
  "thiserror 2.0.18",
@@ -1381,7 +1381,6 @@ dependencies = [
  "image",
  "nalgebra",
  "nalgebra-glm",
- "rapier3d",
  "serde",
  "serde_json",
 ]
@@ -3876,9 +3875,9 @@ dependencies = [
 
 [[package]]
 name = "lz4_flex"
-version = "0.11.7"
+version = "0.11.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "13591d77a9b6d941f7e6fcade7f9dfd9e801308752bde50c0a9bb5852778c22c"
+checksum = "08ab2867e3eeeca90e844d1940eab391c9dc5228783db2ed999acbc0a9ed375a"
 dependencies = [
  "twox-hash",
 ]
@@ -6131,9 +6130,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.49"
+version = "0.23.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
+checksum = "758025cb5fccfd3bc2fd74708fd4682be41d99e5dff73c377c0646c6012c73a4"
 dependencies = [
  "log",
  "once_cell",
@@ -6155,9 +6154,9 @@ dependencies = [
 
 [[package]]
 name = "rustls-webpki"
-version = "0.103.17"
+version = "0.103.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
+checksum = "d7df23109aa6c1567d1c575b9952556388da57401e4ace1d15f79eedad0d8f53"
 dependencies = [
  "ring",
  "rustls-pki-types",

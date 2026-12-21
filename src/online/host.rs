@@ -59,6 +59,11 @@ impl<T: Transport> Host<T> {
         }
     }
 
+    /// The host's transport, for a game that moves its messages once a frame.
+    pub fn transport_mut(&mut self) -> &mut T {
+        &mut self.transport
+    }
+
     /// Handles everything the transport delivered, and returns what happened since the
     /// last call.
     pub fn update(&mut self) -> Vec<Notice> {
