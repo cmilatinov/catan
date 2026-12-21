@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "b9e1cc8a-9cd7-904d-1d1d-54d462cb48a5",
+    "name": "card_monopoly",
+    "display_name": "card_monopoly",
+    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+  },
+  "inner": []
+}
