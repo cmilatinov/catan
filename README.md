@@ -105,3 +105,27 @@ table, and the scroll wheel zooms.
 Each new game draws a fresh random board. To replay a board, for tests or
 screenshots, set `CATAN_SEED` to a whole number before starting the player, such
 as `$env:CATAN_SEED = "7"`.
+
+## Table and lamp models
+
+`assets/models/table.glb` and `assets/models/lamp.glb` are generated, not modelled
+by hand. To change them, edit `examples/table_model/` and run:
+
+```
+cargo run --example table_model
+```
+
+The table's materials read the textures in `assets/textures` by relative path, so
+keep the model and the textures where they are. The glTF import keeps the
+textures' repeat wrapping, which a texture loaded on its own does not.
+
+## Asset credits
+
+These assets come from [Poly Haven](https://polyhaven.com) under
+[CC0](https://polyhaven.com/license):
+
+| Asset | Used for | Source |
+| --- | --- | --- |
+| Pine Attic HDRI, 2k (`assets/sky/pine_attic_2k.hdr`) | The room: sky light and background | https://polyhaven.com/a/pine_attic |
+| Dark Wood texture, 2k (`assets/textures/dark_wood_*`) | The table's wood | https://polyhaven.com/a/dark_wood |
+| Stretch Poplin texture, 2k (`assets/textures/stretch_poplin_*`) | The table's felt, tinted green | https://polyhaven.com/a/stretch_poplin |
