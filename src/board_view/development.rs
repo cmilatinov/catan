@@ -578,7 +578,7 @@ fn cost_label(cost: &ResourceCounts) -> String {
         .join(", ")
 }
 
-fn card_name(card: DevelopmentCard) -> &'static str {
+pub(super) fn card_name(card: DevelopmentCard) -> &'static str {
     match card {
         DevelopmentCard::Knight => "Knight",
         DevelopmentCard::VictoryPoint => "Victory point",
