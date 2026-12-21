@@ -48,7 +48,10 @@ pub(super) fn play_out_robber(state: &mut GameState) {
     while let Phase::Robber(step) = state.phase() {
         let active = state.active_player();
         let action = match step {
-            RobberStep::Discard { player } => Action::discard(player, first_cards(state, player)),
+            RobberStep::Discard => {
+                let player = state.discarding_players()[0];
+                Action::discard(player, first_cards(state, player))
+            }
             RobberStep::Move => Action::move_robber(active, state.legal_robber_tiles()[0]),
             RobberStep::Steal { .. } => Action::steal(active, state.legal_steal_targets()[0]),
         };
