@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "74d75fca-a7af-d246-3669-768d086aeeff",
+    "name": "models/die",
+    "display_name": "die",
+    "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+  },
+  "inner": []
+}

@@ -9,6 +9,7 @@ pub mod orbit_camera;
 
 use calyx_engine::reflect::type_registry::TypeRegistry;
 
+pub mod dice;
 pub mod online;
 pub mod rules;
 

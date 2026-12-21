@@ -19,6 +19,7 @@ use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Ter
 
 mod bank_trade;
 mod development;
+mod dice_view;
 mod pieces;
 mod player_trade;
 mod randomness;
@@ -29,6 +30,7 @@ mod style;
 mod test_games;
 use bank_trade::BankDialog;
 use development::DevelopmentDialog;
+use dice_view::DiceView;
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
 use robber::RobberFlow;
@@ -60,15 +62,24 @@ struct BoardSession {
     bank: BankDialog,
     development: DevelopmentDialog,
     robber: RobberFlow,
+    dice: DiceView,
     root: GameObject,
     /// The piece the active player picked to build, while they place it.
     build: Option<Placement>,
 }
 
 impl BoardSession {
-    /// Carries out a HUD command or a click on the board. While the cards dialog is open,
+    /// Carries out a HUD command or a click on the board. While the dice tumble nothing
+    /// takes input, and the roll applies once they rest. While the cards dialog is open,
     /// the robber is out or a trade is open, only that dialog takes input.
-    fn update(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input) {
+    fn update(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input, seconds: f32) {
+        if let Some(dice) = self.dice.advance(view.scene, seconds) {
+            self.apply(&Action::roll(self.state.active_player(), dice));
+            self.refresh_hints(view);
+        }
+        if self.dice.tumbling() {
+            return;
+        }
         if self.update_development(view, input) {
             return;
         }
@@ -112,7 +123,11 @@ impl BoardSession {
             bank: &self.bank,
             robber: self.robber.dialog(),
         };
-        screens::play(ui, viewport, &self.state, self.build, dialogs)
+        let turn = screens::TurnView {
+            build: self.build,
+            tumbling: self.dice.tumbling(),
+        };
+        screens::play(ui, viewport, &self.state, turn, dialogs)
     }
 
     /// Whether a trade dialog is open or an offer waits for its answer.
@@ -126,10 +141,8 @@ impl BoardSession {
         let player = self.state.active_player();
         match command {
             TurnCommand::Roll => {
-                self.apply(&Action::roll(
-                    player,
-                    randomness::stand_in_dice(&self.state),
-                ));
+                self.build = None;
+                self.dice.throw(view, self.state.throw_seed());
             }
             TurnCommand::EndTurn => self.apply(&Action::end_turn(player)),
             TurnCommand::BuyDevelopmentCard => {
@@ -210,12 +223,17 @@ impl BoardController {
             root,
         };
         let spawned = view.spawn(&state).and_then(|()| {
-            Ok((
-                BoardPieces::new(&mut view, &state)?,
-                RobberFlow::new(&mut view, &state)?,
-            ))
+            Ok(SpawnedPieces {
+                pieces: BoardPieces::new(&mut view, &state)?,
+                robber: RobberFlow::new(&mut view, &state)?,
+                dice: DiceView::new(&mut view)?,
+            })
         });
-        let (pieces, robber) = match spawned {
+        let SpawnedPieces {
+            pieces,
+            robber,
+            dice,
+        } = match spawned {
             Ok(spawned) => spawned,
             Err(error) => {
                 view.scene.delete(root);
@@ -229,17 +247,25 @@ impl BoardController {
             bank: BankDialog::default(),
             development: DevelopmentDialog::default(),
             robber,
+            dice,
             root,
             build: None,
         })
     }
 }
 
+/// The session's models besides the board itself.
+struct SpawnedPieces {
+    pieces: BoardPieces,
+    robber: RobberFlow,
+    dice: DiceView,
+}
+
 impl ComponentUpdate for BoardController {
     fn update(
         this: HookTarget<Self>,
         mut ctx: ComponentEventContext,
-        _resources: &mut Resources,
+        resources: &mut Resources,
         input: &Input,
     ) {
         let Some(play_phase) = this.read(ctx.scene, |controller| {
@@ -295,7 +321,8 @@ impl ComponentUpdate for BoardController {
             registries: ctx.registries,
             root: session.root,
         };
-        session.update(&mut view, ctx.game_object, input);
+        let seconds = resources.time.delta_time;
+        session.update(&mut view, ctx.game_object, input, seconds);
         this.write(view.scene, |controller| controller.session = Some(session));
     }
 }

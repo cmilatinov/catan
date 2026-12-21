@@ -14,15 +14,15 @@ fn dice_show_only_once_the_active_player_rolled() {
     assert_eq!(rolled_this_turn(&state), None);
     let rolled = play_until(state, |state| state.phase() == Phase::Main).unwrap();
     assert_eq!(rolled_this_turn(&rolled), rolled.last_roll());
-    assert!(status(&rolled, None).starts_with("Rolled "));
+    assert!(status(&rolled, idle(None)).starts_with("Rolled "));
 }
 
 #[test]
 fn status_names_the_next_step() {
     let state = after_setup(7);
-    assert_eq!(status(&state, None), "Roll the dice");
+    assert_eq!(status(&state, idle(None)), "Roll the dice");
     let main = play_until(state, |state| state.phase() == Phase::Main).unwrap();
-    assert!(status(&main, Some(Placement::City)).ends_with("spot for the city"));
+    assert!(status(&main, idle(Some(Placement::City))).ends_with("spot for the city"));
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn the_robber_move_asks_for_a_tile() {
     })
     .expect("a 7 within 500 turns");
     assert_eq!(
-        status(&moving, None),
+        status(&moving, idle(None)),
         "Move the robber to a highlighted tile"
     );
 }
@@ -49,4 +49,22 @@ fn the_panel_sits_at_the_bottom_centre_and_shrinks_to_fit() {
     assert!(narrow.scale < 1.0);
     assert!(narrow.origin.0 >= 0.0);
     assert!(narrow.origin.1 + HEIGHT * narrow.scale <= 360.0);
+}
+
+/// The panel with no dice tumbling and `build` picked.
+fn idle(build: Option<Placement>) -> TurnView {
+    TurnView {
+        build,
+        tumbling: false,
+    }
+}
+
+#[test]
+fn the_roll_waits_while_the_dice_tumble() {
+    let state = after_setup(7);
+    let tumbling = TurnView {
+        build: None,
+        tumbling: true,
+    };
+    assert_eq!(status(&state, tumbling), "Rolling…");
 }

@@ -20,7 +20,7 @@ fn rolled_game(seed: u64) -> Option<GameState> {
     state
         .apply(&Action::roll(
             PROPOSER,
-            crate::board_view::randomness::stand_in_dice(&state),
+            crate::board_view::test_games::seeded_dice(&state),
         ))
         .expect("the first roll");
     (state.phase() == Phase::Main).then_some(state)

@@ -34,6 +34,8 @@ nalgebra-glm = "0.19.0"
 serde = { version = "1.0.189", features = ["derive"] }
 
 [dev-dependencies]
+# The dice tests step the physics in a headless scene from the engine's test support.
+calyx_engine = { git = "https://github.com/cmilatinov/calyx-rust", branch = "main", features = ["test-support"] }
 # The hud_icons example reads the card art and writes the HUD icons.
 image = "0.25.1"
 serde_json = "1.0.107"
