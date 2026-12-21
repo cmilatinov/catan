@@ -1,22 +1,18 @@
-//! The active player's turn panel: the dice, their hand, and the roll, build, trade,
-//! development card and end-turn buttons.
+//! The active player's turn panel, with the dice and the roll, build, trade, development
+//! card and end-turn buttons, and their hand fanned out beside it.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
+use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 
-use crate::rules::{
-    Action, Dice, GameState, Phase, Resource, ResourceCounts, RobberStep, SetupStep,
-};
+use crate::rules::{Action, Dice, GameState, Phase, Resource, RobberStep, SetupStep};
 
 use super::super::bank_trade::BANK_OPEN;
 use super::super::development::DEVELOPMENT_OPEN;
+use super::super::hand::{self, CardId, HandLayout};
 use super::super::pieces::Placement;
 use super::super::player_trade::TRADE_OPEN;
-use super::super::style::{
-    radius, resource_colour, CARD_COUNT, CARD_FRAME, CARD_NAME, DARK, DIE_BLANK, DIE_FACE,
-    EMPTY_CARD_ALPHA, LABEL, STATUS,
-};
-use super::{colour_name, colour_swatch, Screen};
+use super::super::style::{radius, DARK, DIE_BLANK, DIE_FACE, LABEL, STATUS};
+use super::{colour_name, colour_swatch, hand_view, Screen};
 
 const ROLL: &str = "catan-roll";
 const BUILD_ROAD: &str = "catan-build-road";
@@ -25,21 +21,19 @@ const BUILD_CITY: &str = "catan-build-city";
 const END_TURN: &str = "catan-end-turn";
 const BUY_DEVELOPMENT: &str = "catan-buy-development";
 
-const WIDTH: f32 = 1050.0;
-const HEIGHT: f32 = 172.0;
+const WIDTH: f32 = 618.0;
+const HEIGHT: f32 = 192.0;
 const MARGIN: f32 = 14.0;
-const CARD_WIDTH: f32 = 76.0;
-const CARD_HEIGHT: f32 = 104.0;
 const DIE_SIZE: f32 = 52.0;
-const DICE_X: f32 = 448.0;
-const BUTTONS_X: f32 = 584.0;
+const DICE_X: f32 = 16.0;
+const BUTTONS_X: f32 = 152.0;
 const BUILD_WIDTH: f32 = 104.0;
 /// The development card column, right of the build buttons.
 const DEVELOPMENT_X: f32 = BUTTONS_X + 3.0 * BUILD_WIDTH + 3.0 * BUTTON_GAP;
 const DEVELOPMENT_WIDTH: f32 = 120.0;
 const BUTTON_GAP: f32 = 6.0;
-const TOP_ROW_Y: f32 = 52.0;
-const BOTTOM_ROW_Y: f32 = 116.0;
+const TOP_ROW_Y: f32 = 72.0;
+const BOTTOM_ROW_Y: f32 = 136.0;
 
 /// A turn-panel button the player clicked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,7 +63,7 @@ impl TurnCommand {
     }
 }
 
-/// Where the panel sits in a viewport: bottom centre, scaled down to fit.
+/// Where the panel sits in a viewport: bottom right, scaled down to fit in half its width.
 struct PanelFrame {
     origin: (f32, f32),
     scale: f32,
@@ -78,11 +72,11 @@ struct PanelFrame {
 impl PanelFrame {
     fn new(viewport_width: f32, viewport_height: f32) -> Self {
         let scale = 1.0_f32
-            .min(viewport_width / (WIDTH + 2.0 * MARGIN))
+            .min(viewport_width / (2.0 * (WIDTH + 2.0 * MARGIN)))
             .min(viewport_height / (3.0 * HEIGHT));
         Self {
             origin: (
-                (viewport_width - WIDTH * scale) * 0.5,
+                viewport_width - (WIDTH + MARGIN) * scale,
                 viewport_height - (HEIGHT + MARGIN) * scale,
             ),
             scale,
@@ -96,13 +90,59 @@ impl PanelFrame {
     }
 }
 
+/// The pointer in HUD coordinates, with the viewport it is in.
+pub(in super::super) struct HudPointer {
+    pub(in super::super) viewport: UiRect,
+    pub(in super::super) at: UiPoint,
+}
+
+impl HudPointer {
+    /// The pointer over the game's surface, while it is there.
+    pub(in super::super) fn of(input: &Input) -> Option<Self> {
+        let (surface, pointer) = (input.surface_rect()?, input.pointer_pos()?);
+        Some(Self {
+            viewport: UiRect {
+                min: UiPoint::ZERO,
+                max: UiPoint::new(surface.width(), surface.height()),
+            },
+            at: UiPoint::new(pointer.x - surface.min.x, pointer.y - surface.min.y),
+        })
+    }
+}
+
 /// Whether the pointer is over the turn panel, so a click there is not a board pick.
 pub(in super::super) fn pointer_on_panel(input: &Input) -> bool {
-    let (Some(rect), Some(pointer)) = (input.surface_rect(), input.pointer_pos()) else {
-        return false;
-    };
-    PanelFrame::new(rect.width(), rect.height())
-        .contains(pointer.x - rect.min.x, pointer.y - rect.min.y)
+    HudPointer::of(input).is_some_and(|pointer| {
+        PanelFrame::new(pointer.viewport.width(), pointer.viewport.height())
+            .contains(pointer.at.x, pointer.at.y)
+    })
+}
+
+/// Whether the pointer is over a card of the active player's hand at rest.
+pub(in super::super) fn pointer_on_hand(input: &Input, state: &GameState) -> bool {
+    HudPointer::of(input)
+        .is_some_and(|pointer| hand_layout(state, pointer.viewport, None).contains(pointer.at))
+}
+
+/// The part of a viewport the hand may fill: left of the turn panel, full height.
+fn hand_area(viewport: UiRect) -> UiRect {
+    let frame = PanelFrame::new(viewport.width(), viewport.height());
+    let right = frame.origin.0 - MARGIN * frame.scale;
+    UiRect {
+        min: UiPoint::ZERO,
+        max: UiPoint::new(right.max(0.0), viewport.height()),
+    }
+}
+
+/// The active player's hand laid out in `viewport`, with `hovered` raised.
+pub(in super::super) fn hand_layout(
+    state: &GameState,
+    viewport: UiRect,
+    hovered: Option<CardId>,
+) -> HandLayout {
+    let player = state.active_player();
+    let cards = hand::hand_cards(&state.player(player).hand, state.development_cards(player));
+    hand::layout(&cards, hand_area(viewport), hovered)
 }
 
 /// What the turn panel shows besides the game state.
@@ -112,6 +152,8 @@ pub(in super::super) struct TurnView {
     pub(in super::super) build: Option<Placement>,
     /// Whether the dice are tumbling, so the roll is not in yet.
     pub(in super::super) tumbling: bool,
+    /// The card of the hand under the pointer, drawn lifted and enlarged.
+    pub(in super::super) hovered: Option<CardId>,
 }
 
 pub(super) fn panel(
@@ -120,15 +162,20 @@ pub(super) fn panel(
     state: &GameState,
     turn: TurnView,
 ) -> UiNodeHandle {
-    let TurnView { build, tumbling } = turn;
+    let TurnView {
+        build,
+        tumbling,
+        hovered,
+    } = turn;
     let frame = PanelFrame::new(viewport.width(), viewport.height());
     let mut screen = Screen::new(ui, viewport, frame.origin, frame.scale);
     screen.frame(WIDTH, HEIGHT);
     header(&mut screen, state, turn);
-    hand(&mut screen, &state.player(state.active_player()).hand);
     dice(&mut screen, rolled_this_turn(state));
     controls(&mut screen, state, build, tumbling);
-    screen.root
+    let root = screen.root;
+    let hand = hand_view::hand(ui, viewport, &hand_layout(state, viewport, hovered));
+    root.child(ui, hand)
 }
 
 fn header(screen: &mut Screen<'_>, state: &GameState, turn: TurnView) {
@@ -140,16 +187,22 @@ fn header(screen: &mut Screen<'_>, state: &GameState, turn: TurnView) {
         radius::SWATCH,
     );
     screen.text(
-        [38.0, 12.0, 190.0, 26.0],
+        [38.0, 12.0, WIDTH - 54.0, 26.0],
         format!("Player {} · {}", player.index() + 1, colour_name(colour)),
         LABEL,
     );
-    screen.text([232.0, 14.0, 640.0, 24.0], status(state, turn), STATUS);
+    screen.text(
+        [16.0, 40.0, WIDTH - 32.0, 24.0],
+        status(state, turn),
+        STATUS,
+    );
 }
 
 /// What the active player does next, in a few words.
 fn status(state: &GameState, turn: TurnView) -> String {
-    let TurnView { build, tumbling } = turn;
+    let TurnView {
+        build, tumbling, ..
+    } = turn;
     let rolled = rolled_this_turn(state).map(Dice::total);
     match state.phase() {
         Phase::SetupForward(step) | Phase::SetupReverse(step) => match step {
@@ -194,36 +247,6 @@ fn rolled_this_turn(state: &GameState) -> Option<Dice> {
         .rolled_this_turn()
         .then(|| state.last_roll())
         .flatten()
-}
-
-/// One card per resource with the number held. The engine HUD paints images with a
-/// placeholder texture, so cards are drawn as framed colour fields with a label.
-fn hand(screen: &mut Screen<'_>, hand: &ResourceCounts) {
-    for (index, resource) in Resource::ALL.into_iter().enumerate() {
-        let x = 16.0 + (CARD_WIDTH + 8.0) * index as f32;
-        let count = hand.get(resource);
-        let alpha = if count == 0 { EMPTY_CARD_ALPHA } else { 1.0 };
-        screen.panel(
-            [x, TOP_ROW_Y, CARD_WIDTH, CARD_HEIGHT],
-            CARD_FRAME.with_alpha(alpha),
-            radius::CARD,
-        );
-        screen.panel(
-            [x + 5.0, TOP_ROW_Y + 5.0, CARD_WIDTH - 10.0, 62.0],
-            resource_colour(resource).with_alpha(alpha),
-            radius::INSET,
-        );
-        screen.text(
-            [x + 10.0, TOP_ROW_Y + 18.0, CARD_WIDTH - 20.0, 36.0],
-            count.to_string(),
-            CARD_COUNT.faded(alpha),
-        );
-        screen.text(
-            [x + 6.0, TOP_ROW_Y + 74.0, CARD_WIDTH - 12.0, 22.0],
-            resource_name(resource),
-            CARD_NAME.faded(alpha),
-        );
-    }
 }
 
 fn dice(screen: &mut Screen<'_>, dice: Option<Dice>) {

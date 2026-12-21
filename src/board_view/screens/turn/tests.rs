@@ -38,17 +38,38 @@ fn the_robber_move_asks_for_a_tile() {
 }
 
 #[test]
-fn the_panel_sits_at_the_bottom_centre_and_shrinks_to_fit() {
+fn the_panel_sits_at_the_bottom_right_and_shrinks_to_fit() {
     let frame = PanelFrame::new(1920.0, 1080.0);
     assert_eq!(frame.scale, 1.0);
-    assert!(frame.contains(960.0, 1080.0 - MARGIN - HEIGHT * 0.5));
-    assert!(!frame.contains(960.0, 500.0));
-    assert!(!frame.contains(10.0, 1060.0));
+    let middle_y = 1080.0 - MARGIN - HEIGHT * 0.5;
+    assert!(frame.contains(1920.0 - MARGIN - WIDTH * 0.5, middle_y));
+    assert!(!frame.contains(960.0, middle_y));
+    assert!(!frame.contains(1900.0, 500.0));
 
     let narrow = PanelFrame::new(640.0, 360.0);
     assert!(narrow.scale < 1.0);
-    assert!(narrow.origin.0 >= 0.0);
+    assert!(narrow.origin.0 >= 320.0);
     assert!(narrow.origin.1 + HEIGHT * narrow.scale <= 360.0);
+}
+
+#[test]
+fn the_hand_fills_the_bottom_left_of_the_panel() {
+    let viewport = UiRect {
+        min: UiPoint::ZERO,
+        max: UiPoint::new(1920.0, 1080.0),
+    };
+    let frame = PanelFrame::new(1920.0, 1080.0);
+    let area = hand_area(viewport);
+    assert!(area.max.x < frame.origin.0);
+    assert_eq!(area.max.y, 1080.0);
+    let state = after_setup(7);
+    let hand = hand_layout(&state, viewport, None);
+    let held = state.player(state.active_player()).hand.total();
+    assert_eq!(hand.cards.len(), held as usize);
+    assert!(hand
+        .cards
+        .iter()
+        .all(|card| card.rect.max.x < frame.origin.0));
 }
 
 /// The panel with no dice tumbling and `build` picked.
@@ -56,6 +77,7 @@ fn idle(build: Option<Placement>) -> TurnView {
     TurnView {
         build,
         tumbling: false,
+        hovered: None,
     }
 }
 
@@ -65,6 +87,7 @@ fn the_roll_waits_while_the_dice_tumble() {
     let tumbling = TurnView {
         build: None,
         tumbling: true,
+        hovered: None,
     };
     assert_eq!(status(&state, tumbling), "Rolling…");
 }

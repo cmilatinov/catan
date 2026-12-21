@@ -571,7 +571,7 @@ impl RobberFlow {
         // A pick on release: on press, the release would land on the steal dialog the
         // move opens under the pointer and count as a click on it.
         let released = input.action(PLACE_ACTION).just_released();
-        if !picking || !released || screens::pointer_on_hud(input) {
+        if !picking || !released || screens::pointer_on_hud(input, state) {
             return None;
         }
         let point = pick_pointer(view.scene, board, input)?;

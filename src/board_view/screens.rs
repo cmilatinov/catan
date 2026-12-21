@@ -20,8 +20,9 @@ use super::style::{
 };
 
 mod awards;
+mod hand_view;
 mod turn;
-pub(super) use turn::{resource_name, TurnCommand, TurnView};
+pub(super) use turn::{hand_layout, resource_name, HudPointer, TurnCommand, TurnView};
 
 /// The dialogs that can cover the turn panel during play.
 #[derive(Clone, Copy)]
@@ -198,9 +199,10 @@ pub(super) fn play(
     }
 }
 
-/// Whether the pointer is over a play-screen panel that takes clicks.
-pub(super) fn pointer_on_hud(input: &Input) -> bool {
-    turn::pointer_on_panel(input)
+/// Whether the pointer is over a play-screen panel that takes clicks, or over a card of
+/// the active player's hand.
+pub(super) fn pointer_on_hud(input: &Input, state: &GameState) -> bool {
+    turn::pointer_on_panel(input) || turn::pointer_on_hand(input, state)
 }
 
 fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {

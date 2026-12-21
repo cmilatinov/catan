@@ -20,6 +20,7 @@ use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Ter
 mod bank_trade;
 mod development;
 mod dice_view;
+mod hand;
 mod pieces;
 mod player_trade;
 mod randomness;
@@ -31,6 +32,7 @@ mod test_games;
 use bank_trade::BankDialog;
 use development::DevelopmentDialog;
 use dice_view::DiceView;
+use hand::CardId;
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
 use robber::RobberFlow;
@@ -66,6 +68,8 @@ struct BoardSession {
     root: GameObject,
     /// The piece the active player picked to build, while they place it.
     build: Option<Placement>,
+    /// The card of the active player's hand under the pointer.
+    hovered: Option<CardId>,
 }
 
 impl BoardSession {
@@ -73,6 +77,7 @@ impl BoardSession {
     /// takes input, and the roll applies once they rest. While the cards dialog is open,
     /// the robber is out or a trade is open, only that dialog takes input.
     fn update(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input, seconds: f32) {
+        self.hovered = self.hover(input);
         if let Some(dice) = self.dice.advance(view.scene, seconds) {
             self.apply(&Action::roll(self.state.active_player(), dice));
             self.refresh_hints(view);
@@ -94,7 +99,9 @@ impl BoardSession {
         }
         if let Some(command) = TurnCommand::clicked(input) {
             self.run(view, command);
-        } else if input.action(PLACE_ACTION).just_pressed() && !screens::pointer_on_hud(input) {
+        } else if input.action(PLACE_ACTION).just_pressed()
+            && !screens::pointer_on_hud(input, &self.state)
+        {
             if let Some(point) = pick_pointer(view.scene, board, input) {
                 self.place_at(view, point);
             }
@@ -116,6 +123,13 @@ impl BoardSession {
         changed || self.development.is_open()
     }
 
+    /// The card of the active player's hand under the pointer, given the card hovered
+    /// last frame so a raised card keeps the hover.
+    fn hover(&self, input: &Input) -> Option<CardId> {
+        let pointer = screens::HudPointer::of(input)?;
+        screens::hand_layout(&self.state, pointer.viewport, self.hovered).card_at(pointer.at)
+    }
+
     fn play_screen(&self, ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
         let dialogs = Dialogs {
             development: &self.development,
@@ -126,6 +140,7 @@ impl BoardSession {
         let turn = screens::TurnView {
             build: self.build,
             tumbling: self.dice.tumbling(),
+            hovered: self.hovered,
         };
         screens::play(ui, viewport, &self.state, turn, dialogs)
     }
@@ -250,6 +265,7 @@ impl BoardController {
             dice,
             root,
             build: None,
+            hovered: None,
         })
     }
 }

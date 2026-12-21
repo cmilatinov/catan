@@ -4,7 +4,7 @@
 
 use calyx_engine::ui::UiColor;
 
-use crate::rules::{DevelopmentCard, PlayerColour, Resource};
+use crate::rules::{DevelopmentCard, PlayerColour};
 
 /// Body text on a panel.
 pub(super) const INK: UiColor = UiColor::rgba(246, 239, 219, 255);
@@ -26,6 +26,8 @@ pub(super) const CONTROL_HOVER: UiColor = UiColor::rgba(82, 72, 52, 245);
 pub(super) const CONTROL_EDGE: UiColor = UiColor::rgba(232, 186, 92, 70);
 /// The cream frame of a card.
 pub(super) const CARD_FRAME: UiColor = UiColor::rgba(240, 229, 196, 255);
+/// The tint card art is drawn with: none, so the art keeps its own colours.
+pub(super) const CARD_ART_TINT: UiColor = UiColor::rgba(255, 255, 255, 255);
 /// The face of a rolled die.
 pub(super) const DIE_FACE: UiColor = INK;
 /// A die before the roll.
@@ -43,8 +45,6 @@ pub(super) const ACCENT_HEIGHT: f32 = 3.0;
 pub(super) const BUTTON_PADDING: f32 = 8.0;
 /// The label size of a button.
 pub(super) const BUTTON_TEXT_SIZE: f32 = 15.0;
-/// How opaque a card is when the player holds none of it.
-pub(super) const EMPTY_CARD_ALPHA: f32 = 0.35;
 
 /// Corner radii, from the largest panel down to a die pip.
 pub(super) mod radius {
@@ -77,11 +77,6 @@ impl TextStyle {
     /// The same size in another colour, for text whose colour carries a state.
     pub(super) const fn coloured(self, colour: UiColor) -> Self {
         Self { colour, ..self }
-    }
-
-    /// The same style at `alpha` opacity, for a card the player holds none of.
-    pub(super) fn faded(self, alpha: f32) -> Self {
-        self.coloured(self.colour.with_alpha(alpha))
     }
 }
 
@@ -128,17 +123,6 @@ pub(super) fn colour_swatch(colour: PlayerColour) -> UiColor {
         PlayerColour::Green => UiColor::rgba(140, 211, 111, 255),
         PlayerColour::Orange => UiColor::rgba(247, 154, 69, 255),
         PlayerColour::Purple => UiColor::rgba(192, 137, 245, 255),
-    }
-}
-
-/// The illustration colour of a resource card, until the HUD draws the card art.
-pub(super) fn resource_colour(resource: Resource) -> UiColor {
-    match resource {
-        Resource::Wood => UiColor::rgba(96, 158, 88, 255),
-        Resource::Wheat => UiColor::rgba(236, 190, 84, 255),
-        Resource::Sheep => UiColor::rgba(178, 216, 120, 255),
-        Resource::Brick => UiColor::rgba(206, 108, 78, 255),
-        Resource::Stone => UiColor::rgba(160, 174, 186, 255),
     }
 }
 
