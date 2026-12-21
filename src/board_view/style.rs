@@ -109,8 +109,6 @@ pub(super) const HEADING: TextStyle = TextStyle::new(19.0, INK);
 pub(super) const SUBTITLE: TextStyle = TextStyle::new(18.0, MUTED);
 /// A player's name on a panel.
 pub(super) const LABEL: TextStyle = TextStyle::new(17.0, INK);
-/// A row's name, such as a resource in a dialog.
-pub(super) const BODY: TextStyle = TextStyle::new(16.0, INK);
 /// An explanation under a title.
 pub(super) const NOTE: TextStyle = TextStyle::new(16.0, MUTED);
 /// A note that calls for attention.

@@ -561,11 +561,6 @@ impl<'a> Screen<'a> {
         );
     }
 
-    /// A card count in a dialog row whose top left is `at`.
-    pub(super) fn count(&mut self, at: UiPoint, value: u32) {
-        self.text([at.x, at.y + 7.0, 40.0, 24.0], value.to_string(), LABEL);
-    }
-
     /// A button with `label`. It takes clicks as `id`, or is drawn disabled without one,
     /// and is filled gold while `selected`.
     pub(super) fn button(&mut self, rect: [f32; 4], label: &str, id: Option<&str>, selected: bool) {
