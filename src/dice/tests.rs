@@ -220,3 +220,16 @@ fn the_dice_leave_the_hand_moving_down_the_tray_and_spinning() {
         assert!(start.rotation.angle_to(&pose.rotation) > 0.05, "spins");
     }
 }
+
+#[test]
+fn every_seeded_throw_repeats_exactly() {
+    let registries = registries();
+    let tray = DiceTray::beside_board();
+    let differing: Vec<u64> = (0..40)
+        .filter(|&value| {
+            let seed = ThrowSeed { value };
+            throw_dice(&registries, &tray, seed) != throw_dice(&registries, &tray, seed)
+        })
+        .collect();
+    assert_eq!(differing, Vec::<u64>::new(), "seeds whose throws differ");
+}
