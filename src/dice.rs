@@ -17,7 +17,7 @@ pub use conditions::{DieStart, ThrowConditions, ThrowDraws};
 pub use faces::{up_face, UpFace};
 pub use recording::{DiceFrame, DiceRecording, DiePose, RecordingError};
 pub use simulation::{throw_dice, throw_with, DiceThrow, MAX_ATTEMPTS};
-pub use tray::{DiceTray, TrayBox};
+pub use tray::{DiceTray, TrayBox, TrayPoint};
 
 /// Half the edge of a die, in world units.
 pub const DIE_HALF_EXTENT: f32 = 0.25;
