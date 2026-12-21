@@ -138,7 +138,10 @@ impl RobberDialog {
     fn following(self, state: &GameState) -> Self {
         let active = state.active_player();
         match state.phase() {
-            Phase::Robber(RobberStep::Discard { player }) => self.toward_discard(state, player),
+            Phase::Robber(RobberStep::Discard) => match state.discarding_players().first() {
+                Some(&player) => self.toward_discard(state, player),
+                None => self,
+            },
             Phase::Robber(_) => match self.discarder() {
                 Some(player) if player == active => Self::Closed,
                 Some(_) => Self::PassBack,

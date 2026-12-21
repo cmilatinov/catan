@@ -4,52 +4,60 @@
 use super::super::board::Resource;
 use super::super::hex::TileId;
 use super::{
-    Event, GameState, Phase, PlayerId, Rejection, ResourceCounts, ResumePhase, RobberStep,
+    Action, ActionKind, Event, GameState, Phase, PlayerId, Rejection, ResourceCounts, ResumePhase,
+    RobberStep,
 };
 
 /// A player holding more than this many cards discards when a 7 is rolled.
 const DISCARD_LIMIT: u32 = 7;
 
 impl GameState {
-    /// The cards `player` must discard now: half their hand, rounded down, while it is
-    /// their discard step; none otherwise.
+    /// The cards `player` must discard now: half their hand, rounded down, while they are
+    /// still to discard after a 7; none otherwise.
     pub fn cards_to_discard(&self, player: PlayerId) -> u32 {
-        match self.phase {
-            Phase::Robber(RobberStep::Discard { player: discarding }) if discarding == player => {
-                self.player(player).hand.total() / 2
-            }
-            _ => 0,
+        if self.discarding.contains(&player) {
+            self.player(player).hand.total() / 2
+        } else {
+            0
         }
     }
 
-    /// The player who acts next: the discarding player during discards, otherwise the
-    /// active player.
-    pub(super) fn acting_player(&self) -> PlayerId {
-        match self.phase {
-            Phase::Robber(RobberStep::Discard { player }) => player,
-            _ => self.active,
-        }
+    /// The players still to discard after a 7, in turn order from the active player.
+    pub fn discarding_players(&self) -> Vec<PlayerId> {
+        std::iter::once(self.active)
+            .chain(self.seats_after(self.active))
+            .filter(|player| self.discarding.contains(player))
+            .collect()
     }
 
-    /// The robber step a 7 starts with: the first discard, or the move when nobody holds
-    /// more than 7 cards.
+    /// The robber step a 7 starts with: one discard step for everyone holding more than
+    /// 7 cards, or the move when nobody does.
     pub(super) fn start_robber(&mut self) {
         self.resume_phase = ResumePhase::Main;
-        self.phase = self.robber_step_after(None);
+        self.discarding = (0..self.players.len())
+            .map(PlayerId::from_index)
+            .filter(|&player| self.player(player).hand.total() > DISCARD_LIMIT)
+            .collect();
+        self.phase = self.robber_step_after_discards();
     }
 
     pub(super) fn start_knight_robber(&mut self) {
         self.interrupt(Phase::Robber(RobberStep::Move));
     }
 
-    pub(super) fn check_discard(
-        &self,
-        player: PlayerId,
-        cards: &ResourceCounts,
-    ) -> Result<(), Rejection> {
-        let Phase::Robber(RobberStep::Discard { .. }) = self.phase else {
-            return Err(Rejection::WrongPhase { phase: self.phase });
-        };
+    /// Every action during the discard step: only discards, from players still to make
+    /// one, in any order.
+    pub(super) fn check_discard_step(&self, action: &Action) -> Result<(), Rejection> {
+        match action.kind {
+            ActionKind::Discard { cards } => self.check_discard(action.player, &cards),
+            _ => Err(Rejection::WrongPhase { phase: self.phase }),
+        }
+    }
+
+    fn check_discard(&self, player: PlayerId, cards: &ResourceCounts) -> Result<(), Rejection> {
+        if !self.discarding.contains(&player) {
+            return Err(Rejection::NoDiscardOwed);
+        }
         let required = self.cards_to_discard(player);
         if cards.total() != required {
             return Err(Rejection::WrongDiscardCount { required });
@@ -106,12 +114,13 @@ impl GameState {
         Ok(())
     }
 
-    /// Moves checked cards from the player's hand to the bank, then hands over to the
-    /// next discarding player or to the robber move.
+    /// Moves checked cards from the player's hand to the bank. The robber moves once
+    /// every player has discarded.
     pub(super) fn discard(&mut self, player: PlayerId, cards: &ResourceCounts) -> Vec<Event> {
         self.players[player.index()].hand.remove_counts(cards);
         self.bank.add_counts(cards);
-        self.phase = self.robber_step_after(Some(player));
+        self.discarding.remove(&player);
+        self.phase = self.robber_step_after_discards();
         vec![Event::CardsDiscarded {
             player,
             cards: *cards,
@@ -150,23 +159,13 @@ impl GameState {
         }]
     }
 
-    /// The robber step after `discarded` has discarded, or at the start with `None`: the
-    /// next player in turn order from the active player who holds more than 7 cards, or
-    /// the move once every such player has discarded.
-    fn robber_step_after(&self, discarded: Option<PlayerId>) -> Phase {
-        let count = self.players.len();
-        let active = self.active.index();
-        // Seats in turn order from the active player, as offsets from them.
-        let first = match discarded {
-            Some(player) => (player.index() + count - active) % count + 1,
-            None => 0,
-        };
-        (first..count)
-            .map(|offset| PlayerId::from_index((active + offset) % count))
-            .find(|&player| self.player(player).hand.total() > DISCARD_LIMIT)
-            .map_or(Phase::Robber(RobberStep::Move), |player| {
-                Phase::Robber(RobberStep::Discard { player })
-            })
+    /// The discard step while anyone is still to discard, the move after.
+    fn robber_step_after_discards(&self) -> Phase {
+        if self.discarding.is_empty() {
+            Phase::Robber(RobberStep::Move)
+        } else {
+            Phase::Robber(RobberStep::Discard)
+        }
     }
 }
 

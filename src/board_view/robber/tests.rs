@@ -9,12 +9,23 @@ use crate::rules::ResourceCounts;
 fn discarding_game() -> GameState {
     (0..)
         .find_map(|seed| {
-            play_until(after_setup(seed), |state| match state.phase() {
-                Phase::Robber(RobberStep::Discard { player }) => player != state.active_player(),
-                _ => false,
+            play_until(after_setup(seed), |state| {
+                discarding_player(state).is_some_and(|player| player != state.active_player())
             })
         })
         .expect("some seed rolls a 7 against a full hand")
+}
+
+/// A game just after a 7 that two or more players must discard on.
+fn two_discarders_game() -> GameState {
+    (0..)
+        .find_map(|seed| {
+            play_until(after_setup(seed), |state| {
+                state.phase() == Phase::Robber(RobberStep::Discard)
+                    && state.discarding_players().len() >= 2
+            })
+        })
+        .expect("some seed rolls a 7 against two full hands")
 }
 
 /// A game waiting on the robber move, every discard done.
@@ -69,11 +80,9 @@ fn knight_game_on(mut state: GameState) -> Option<GameState> {
     None
 }
 
+/// The player the hot-seat dialog hands the screen to next during the discards.
 fn discarding_player(state: &GameState) -> Option<PlayerId> {
-    match state.phase() {
-        Phase::Robber(RobberStep::Discard { player }) => Some(player),
-        _ => None,
-    }
+    state.discarding_players().first().copied()
 }
 
 /// A 1920x1080 viewport, as the player opens.
@@ -166,6 +175,31 @@ fn each_discarder_takes_the_screen_in_turn_and_hands_it_back() {
     dialog.handle(&mut state, RobberClick::Continue);
     assert_eq!(dialog, RobberDialog::Closed);
     assert!(dialog.holds_screen(&state));
+}
+
+#[test]
+fn a_discard_made_elsewhere_drops_that_player_from_the_hand_overs() {
+    let mut state = two_discarders_game();
+    let mut dialog = RobberDialog::Closed;
+    dialog.follow(&state);
+    let players = state.discarding_players();
+    let first = players[0];
+    let last = *players.last().unwrap();
+    assert_eq!(dialog.discarder(), Some(first));
+    // The last player discards first, as another machine may in an online game.
+    let mut owed = state.cards_to_discard(last);
+    let mut cards = ResourceCounts::default();
+    for resource in Resource::ALL {
+        let take = state.player(last).hand.get(resource).min(owed);
+        cards.add(resource, take);
+        owed -= take;
+    }
+    state.apply(&Action::discard(last, cards)).unwrap();
+    dialog.follow(&state);
+    assert_eq!(dialog.discarder(), Some(first));
+    assert!(!state.discarding_players().contains(&last));
+    discard_all(&mut state, &mut dialog);
+    assert_eq!(state.phase(), Phase::Robber(RobberStep::Move));
 }
 
 #[test]

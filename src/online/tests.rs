@@ -9,6 +9,7 @@ mod engine_free;
 mod lobby;
 mod play;
 mod rejoin;
+mod trade_and_discard;
 
 const SEED: Seed = Seed(7);
 const HOST: PlayerId = PlayerId(0);
