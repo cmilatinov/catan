@@ -1,7 +1,7 @@
 use super::*;
 use calyx_engine::ui::{UiPoint, UiSize};
 
-use crate::board_view::hand::{CardFace, HandLayout};
+use crate::board_view::hand::{self, CardFace, HandLayout};
 use crate::board_view::test_games::{after_setup, play_out_robber, play_until};
 use crate::rules::ResourceCounts;
 
@@ -333,4 +333,19 @@ fn every_button_has_its_own_id() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), ids.len());
+}
+
+#[test]
+fn the_discard_dialog_sits_between_the_scoreboard_and_the_hand() {
+    let (state, _, _) = revealed();
+    for size in [UiSize::new(1920.0, 1080.0), UiSize::new(1280.0, 720.0)] {
+        let viewport = UiRect::from_min_size(UiPoint::ZERO, size);
+        let area = discard::dialog_area(viewport, &state);
+        let scoreboard = screens::scoreboard_rect(viewport, &state);
+        let clear_of_scoreboard = area.min.y >= scoreboard.max.y || area.min.x >= scoreboard.max.x;
+        assert!(clear_of_scoreboard, "{area:?} overlaps {scoreboard:?}");
+        assert!(area.max.y <= hand::reach(viewport));
+        let scale = Screen::fit_scale(area, 520.0, 300.0);
+        assert!(scale >= 0.9, "the dialog shrinks to {scale} at {size:?}");
+    }
 }

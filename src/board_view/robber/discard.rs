@@ -120,11 +120,8 @@ impl DiscardHand {
         viewport: UiRect,
         state: &GameState,
     ) -> UiNodeHandle {
-        let above_hand = UiRect {
-            min: UiPoint::ZERO,
-            max: UiPoint::new(viewport.width(), hand::reach(viewport)),
-        };
-        let mut screen = Screen::centered_in(ui, viewport, above_hand, WIDTH, HEIGHT);
+        let area = dialog_area(viewport, state);
+        let mut screen = Screen::centered_in(ui, viewport, area, WIDTH, HEIGHT);
         screen.frame(WIDTH, HEIGHT);
         self.dialog(&mut screen, state);
         let root = screen.root;
@@ -164,5 +161,27 @@ impl DiscardHand {
         let id = confirm.then(|| RobberClick::Confirm.id());
         let rect = [25.0, CONFIRM_TOP, WIDTH - 50.0, 42.0];
         screen.button(rect, "Discard", id.as_deref(), confirm);
+    }
+}
+
+/// Where the discard dialog is centred, clear of the scoreboard and of the highest a card
+/// of the hand reaches: across the viewport below the scoreboard, which keeps it over the
+/// hand, or right of the scoreboard when that fits the dialog larger.
+pub(super) fn dialog_area(viewport: UiRect, state: &GameState) -> UiRect {
+    let scoreboard = screens::scoreboard_rect(viewport, state);
+    let reach = hand::reach(viewport);
+    let below = UiRect {
+        min: UiPoint::new(0.0, scoreboard.max.y),
+        max: UiPoint::new(viewport.width(), reach),
+    };
+    let beside = UiRect {
+        min: UiPoint::new(scoreboard.max.x, 0.0),
+        max: UiPoint::new(viewport.width(), reach),
+    };
+    let fit = |area| Screen::fit_scale(area, WIDTH, HEIGHT);
+    if fit(beside) > fit(below) {
+        beside
+    } else {
+        below
     }
 }
