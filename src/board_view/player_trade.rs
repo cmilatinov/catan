@@ -13,9 +13,8 @@ use crate::rules::{
     Action, GameState, Phase, PlayerId, Rejection, Resource, ResourceCounts, TradeOffer,
 };
 
-use super::screens::{
-    colour_name, dialog_title, handover, player_label, Screen, GOLD, INK, MUTED, PANEL,
-};
+use super::screens::{colour_name, dialog_title, handover, player_label, Screen};
+use super::style::{BODY, COLUMN, GOLD, MUTED, NOTE, STATUS};
 
 /// The turn panel's Trade button, which opens the offer dialog during the main phase.
 pub(super) const TRADE_OPEN: &str = "catan-trade-open";
@@ -314,7 +313,7 @@ fn offer_view(
     let proposer = state.active_player();
     let height = ROW_TOP + ROW_HEIGHT * 5.0 + 110.0;
     let mut screen = Screen::centered(ui, viewport, OFFER_WIDTH, height);
-    screen.panel([0.0, 0.0, OFFER_WIDTH, height], PANEL, 18.0);
+    screen.frame(OFFER_WIDTH, height);
     dialog_title(
         &mut screen,
         state,
@@ -326,12 +325,7 @@ fn offer_view(
     let hand = state.player(proposer).hand;
     for (row, resource) in Resource::ALL.into_iter().enumerate() {
         let y = ROW_TOP + ROW_HEIGHT * row as f32;
-        screen.text(
-            [25.0, y + 8.0, 120.0, 24.0],
-            resource_name(resource),
-            16.0,
-            INK,
-        );
+        screen.text([25.0, y + 8.0, 120.0, 24.0], resource_name(resource), BODY);
         for (x, side) in [(160.0, Side::Give), (320.0, Side::Want)] {
             stepper(
                 &mut screen,
@@ -351,7 +345,11 @@ fn offer_view(
         Err(rejection) => rejection_message(rejection, proposer),
     };
     let colour = if status.is_ok() { GOLD } else { MUTED };
-    screen.text([25.0, footer + 6.0, 550.0, 24.0], message, 15.0, colour);
+    screen.text(
+        [25.0, footer + 6.0, 550.0, 24.0],
+        message,
+        STATUS.coloured(colour),
+    );
     let send = status.is_ok().then(|| TradeClick::Send.id());
     let buttons = footer + 44.0;
     screen.button(
@@ -378,7 +376,7 @@ fn response_view(
 ) -> UiNodeHandle {
     let height = ROW_TOP + ROW_HEIGHT * 5.0 + 110.0;
     let mut screen = Screen::centered(ui, viewport, OFFER_WIDTH, height);
-    screen.panel([0.0, 0.0, OFFER_WIDTH, height], PANEL, 18.0);
+    screen.frame(OFFER_WIDTH, height);
     dialog_title(
         &mut screen,
         state,
@@ -388,19 +386,13 @@ fn response_view(
     screen.text(
         [25.0, 76.0, 550.0, 26.0],
         format!("Showing the hand of {}", player_label(recipient)),
-        16.0,
-        MUTED,
+        NOTE,
     );
     headers(&mut screen, "You get", "You give");
     let hand = state.player(recipient).hand;
     for (row, resource) in Resource::ALL.into_iter().enumerate() {
         let y = ROW_TOP + ROW_HEIGHT * row as f32;
-        screen.text(
-            [25.0, y + 8.0, 120.0, 24.0],
-            resource_name(resource),
-            16.0,
-            INK,
-        );
+        screen.text([25.0, y + 8.0, 120.0, 24.0], resource_name(resource), BODY);
         screen.count(UiPoint::new(200.0, y), offer.give.get(resource));
         screen.count(UiPoint::new(360.0, y), offer.want.get(resource));
         screen.count(UiPoint::new(500.0, y), hand.get(resource));
@@ -409,7 +401,7 @@ fn response_view(
     let accept = state.check_accept();
     if let Err(rejection) = accept {
         let message = rejection_message(rejection, offer.proposer);
-        screen.text([25.0, footer + 6.0, 550.0, 24.0], message, 15.0, MUTED);
+        screen.text([25.0, footer + 6.0, 550.0, 24.0], message, STATUS);
     }
     let buttons = footer + 44.0;
     screen.button(
@@ -429,7 +421,7 @@ fn response_view(
 }
 
 fn recipient_buttons(screen: &mut Screen<'_>, state: &GameState, draft: &OfferDraft) {
-    screen.text([25.0, 82.0, 110.0, 24.0], "Trade with", 16.0, MUTED);
+    screen.text([25.0, 82.0, 110.0, 24.0], "Trade with", NOTE);
     let others = (0..state.players().len())
         .map(PlayerId::from_index)
         .filter(|&player| player != state.active_player());
@@ -443,10 +435,10 @@ fn recipient_buttons(screen: &mut Screen<'_>, state: &GameState, draft: &OfferDr
 }
 
 fn headers(screen: &mut Screen<'_>, left: &str, middle: &str) {
-    screen.text([25.0, 124.0, 120.0, 24.0], "Resource", 14.0, MUTED);
-    screen.text([160.0, 124.0, 120.0, 24.0], left, 14.0, MUTED);
-    screen.text([320.0, 124.0, 120.0, 24.0], middle, 14.0, MUTED);
-    screen.text([480.0, 124.0, 100.0, 24.0], "Your hand", 14.0, MUTED);
+    screen.text([25.0, 124.0, 120.0, 24.0], "Resource", COLUMN);
+    screen.text([160.0, 124.0, 120.0, 24.0], left, COLUMN);
+    screen.text([320.0, 124.0, 120.0, 24.0], middle, COLUMN);
+    screen.text([480.0, 124.0, 100.0, 24.0], "Your hand", COLUMN);
 }
 
 fn stepper(

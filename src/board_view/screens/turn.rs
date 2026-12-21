@@ -2,7 +2,7 @@
 //! development card and end-turn buttons.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{UiArena, UiColor, UiNodeHandle, UiRect};
+use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
 
 use crate::rules::{
     Action, Dice, GameState, Phase, Resource, ResourceCounts, RobberStep, SetupStep,
@@ -12,7 +12,11 @@ use super::super::bank_trade::BANK_OPEN;
 use super::super::development::DEVELOPMENT_OPEN;
 use super::super::pieces::Placement;
 use super::super::player_trade::TRADE_OPEN;
-use super::{colour_name, colour_swatch, Screen, CONTROL, DARK, INK, MUTED, PANEL};
+use super::super::style::{
+    radius, resource_colour, CARD_COUNT, CARD_FRAME, CARD_NAME, DARK, DIE_BLANK, DIE_FACE,
+    EMPTY_CARD_ALPHA, LABEL, STATUS,
+};
+use super::{colour_name, colour_swatch, Screen};
 
 const ROLL: &str = "catan-roll";
 const BUILD_ROAD: &str = "catan-build-road";
@@ -109,7 +113,7 @@ pub(super) fn panel(
 ) -> UiNodeHandle {
     let frame = PanelFrame::new(viewport.width(), viewport.height());
     let mut screen = Screen::new(ui, viewport, frame.origin, frame.scale);
-    screen.panel([0.0, 0.0, WIDTH, HEIGHT], PANEL, 12.0);
+    screen.frame(WIDTH, HEIGHT);
     header(&mut screen, state, build);
     hand(&mut screen, &state.player(state.active_player()).hand);
     dice(&mut screen, rolled_this_turn(state));
@@ -120,19 +124,17 @@ pub(super) fn panel(
 fn header(screen: &mut Screen<'_>, state: &GameState, build: Option<Placement>) {
     let player = state.active_player();
     let colour = state.player(player).colour;
-    screen.panel([16.0, 18.0, 14.0, 14.0], colour_swatch(colour), 3.0);
+    screen.panel(
+        [16.0, 18.0, 14.0, 14.0],
+        colour_swatch(colour),
+        radius::SWATCH,
+    );
     screen.text(
         [38.0, 12.0, 190.0, 26.0],
         format!("Player {} · {}", player.index() + 1, colour_name(colour)),
-        17.0,
-        INK,
+        LABEL,
     );
-    screen.text(
-        [232.0, 14.0, 640.0, 24.0],
-        status(state, build),
-        15.0,
-        MUTED,
-    );
+    screen.text([232.0, 14.0, 640.0, 24.0], status(state, build), STATUS);
 }
 
 /// What the active player does next, in a few words.
@@ -188,33 +190,29 @@ fn hand(screen: &mut Screen<'_>, hand: &ResourceCounts) {
     for (index, resource) in Resource::ALL.into_iter().enumerate() {
         let x = 16.0 + (CARD_WIDTH + 8.0) * index as f32;
         let count = hand.get(resource);
-        let alpha = if count == 0 { 0.35 } else { 1.0 };
+        let alpha = if count == 0 { EMPTY_CARD_ALPHA } else { 1.0 };
         screen.panel(
             [x, TOP_ROW_Y, CARD_WIDTH, CARD_HEIGHT],
             CARD_FRAME.with_alpha(alpha),
-            7.0,
+            radius::CARD,
         );
         screen.panel(
             [x + 5.0, TOP_ROW_Y + 5.0, CARD_WIDTH - 10.0, 62.0],
             resource_colour(resource).with_alpha(alpha),
-            4.0,
+            radius::INSET,
         );
         screen.text(
             [x + 10.0, TOP_ROW_Y + 18.0, CARD_WIDTH - 20.0, 36.0],
             count.to_string(),
-            30.0,
-            DARK.with_alpha(alpha),
+            CARD_COUNT.faded(alpha),
         );
         screen.text(
             [x + 6.0, TOP_ROW_Y + 74.0, CARD_WIDTH - 12.0, 22.0],
             resource_name(resource),
-            14.0,
-            DARK.with_alpha(alpha),
+            CARD_NAME.faded(alpha),
         );
     }
 }
-
-const CARD_FRAME: UiColor = UiColor::rgba(240, 229, 196, 255);
 
 fn dice(screen: &mut Screen<'_>, dice: Option<Dice>) {
     die(screen, DICE_X, dice.map(|dice| dice.first));
@@ -227,16 +225,12 @@ fn dice(screen: &mut Screen<'_>, dice: Option<Dice>) {
 
 /// One die at `x` showing `face`, or blank before the roll.
 fn die(screen: &mut Screen<'_>, x: f32, face: Option<u32>) {
-    let colour = if face.is_some() {
-        INK
-    } else {
-        CONTROL.with_alpha(0.6)
-    };
-    screen.panel([x, TOP_ROW_Y, DIE_SIZE, DIE_SIZE], colour, 8.0);
+    let colour = if face.is_some() { DIE_FACE } else { DIE_BLANK };
+    screen.panel([x, TOP_ROW_Y, DIE_SIZE, DIE_SIZE], colour, radius::CARD);
     for pip in face.map_or(&[][..], pips) {
         let pip_x = x + 10.0 + 13.0 * pip.column as f32;
         let pip_y = TOP_ROW_Y + 10.0 + 13.0 * pip.row as f32;
-        screen.panel([pip_x, pip_y, 6.0, 6.0], DARK, 3.0);
+        screen.panel([pip_x, pip_y, 6.0, 6.0], DARK, radius::PIP);
     }
 }
 
@@ -365,16 +359,6 @@ pub(in super::super) fn resource_name(resource: Resource) -> &'static str {
         Resource::Sheep => "Sheep",
         Resource::Brick => "Brick",
         Resource::Stone => "Stone",
-    }
-}
-
-fn resource_colour(resource: Resource) -> UiColor {
-    match resource {
-        Resource::Wood => UiColor::rgba(96, 158, 88, 255),
-        Resource::Wheat => UiColor::rgba(236, 190, 84, 255),
-        Resource::Sheep => UiColor::rgba(178, 216, 120, 255),
-        Resource::Brick => UiColor::rgba(206, 108, 78, 255),
-        Resource::Stone => UiColor::rgba(160, 174, 186, 255),
     }
 }
 

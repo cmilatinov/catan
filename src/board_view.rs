@@ -23,6 +23,7 @@ mod pieces;
 mod player_trade;
 mod robber;
 mod screens;
+mod style;
 #[cfg(test)]
 mod test_games;
 use bank_trade::BankDialog;
