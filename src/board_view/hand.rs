@@ -1,6 +1,9 @@
 //! The active player's hand as a fan of cards along the bottom of the screen. The layout
 //! is pure: it turns the hand's cards, the area the hand may fill and the hovered card
 //! into where each card is drawn, so it is tested without rendering.
+//!
+//! A dialog that asks for cards, such as the discard on a 7, holds a [`Selection`]: the
+//! player clicks cards to raise them as selected and clicks again to drop them.
 
 use calyx_engine::ui::{UiPoint, UiRect, UiSize};
 
@@ -60,18 +63,106 @@ pub(super) struct CardPlacement {
     /// How far the card's bottom edge rose above its slot's.
     pub(super) lift: f32,
     pub(super) hovered: bool,
+    /// Whether the card is in the dialog's selection, so it is raised out of the fan.
+    pub(super) selected: bool,
 }
 
 impl CardPlacement {
     /// Whether `point` is on the card in its slot, tilted as it is drawn there.
     fn slot_contains(&self, point: UiPoint) -> bool {
-        let centre = centre(self.slot);
-        let (sin, cos) = (-self.rotation).sin_cos();
-        let x = point.x - centre.x;
-        let y = point.y - centre.y;
-        let local_x = x * cos - y * sin;
-        let local_y = x * sin + y * cos;
-        local_x.abs() <= self.slot.width() * 0.5 && local_y.abs() <= self.slot.height() * 0.5
+        tilted_contains(self.slot, self.rotation, point)
+    }
+
+    /// Whether `point` is on the card where it is drawn.
+    fn drawn_contains(&self, point: UiPoint) -> bool {
+        tilted_contains(self.rect, self.rotation, point)
+    }
+}
+
+/// Whether `point` is on `rect` tilted clockwise by `rotation` about its centre.
+fn tilted_contains(rect: UiRect, rotation: f32, point: UiPoint) -> bool {
+    let centre = centre(rect);
+    let (sin, cos) = (-rotation).sin_cos();
+    let x = point.x - centre.x;
+    let y = point.y - centre.y;
+    let local_x = x * cos - y * sin;
+    let local_y = x * sin + y * cos;
+    local_x.abs() <= rect.width() * 0.5 && local_y.abs() <= rect.height() * 0.5
+}
+
+/// The cards a dialog picked from the hand. The dialog sets how many it needs, and the
+/// selection takes no more than that.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Selection {
+    needed: u32,
+    cards: Vec<CardId>,
+}
+
+impl Selection {
+    /// An empty selection for a dialog that needs `needed` cards.
+    pub(super) fn of(needed: u32) -> Self {
+        Self {
+            needed,
+            cards: Vec::new(),
+        }
+    }
+
+    /// Drops `card` if it is selected, or selects it while the selection has room.
+    pub(super) fn toggle(&mut self, card: CardId) {
+        if self.contains(card) {
+            self.cards.retain(|&selected| selected != card);
+        } else if self.left() > 0 {
+            self.cards.push(card);
+        }
+    }
+
+    /// Selects the first copy of `face` in `hand` that is not selected yet, while the
+    /// selection has room.
+    pub(super) fn pick(&mut self, hand: &[CardId], face: CardFace) {
+        let next = hand
+            .iter()
+            .find(|&&card| card.face == face && !self.contains(card));
+        if let Some(&card) = next {
+            self.toggle(card);
+        }
+    }
+
+    /// Whether the selection holds a copy of `face` from `hand` and room for another.
+    pub(super) fn can_pick(&self, hand: &[CardId], face: CardFace) -> bool {
+        self.left() > 0
+            && hand
+                .iter()
+                .any(|&card| card.face == face && !self.contains(card))
+    }
+
+    pub(super) fn contains(&self, card: CardId) -> bool {
+        self.cards.contains(&card)
+    }
+
+    /// How many cards are selected.
+    pub(super) fn count(&self) -> u32 {
+        self.cards.len() as u32
+    }
+
+    /// How many more cards the dialog needs.
+    pub(super) fn left(&self) -> u32 {
+        self.needed.saturating_sub(self.count())
+    }
+
+    /// Whether the selection holds exactly the cards the dialog needs.
+    pub(super) fn is_complete(&self) -> bool {
+        self.count() == self.needed
+    }
+
+    /// The selected resource cards, counted by resource.
+    pub(super) fn resources(&self) -> ResourceCounts {
+        let mut counts = ResourceCounts::default();
+        for card in &self.cards {
+            if let CardFace::Resource(resource) = card.face {
+                counts.add(resource, 1);
+            }
+        }
+        counts
     }
 }
 
@@ -102,8 +193,23 @@ impl HandLayout {
         self.cards
             .iter()
             .rev()
-            .find(|card| card.slot_contains(point))
+            .find(|card| card.drawn_contains(point))
             .map(|card| card.id)
+    }
+
+    /// The same hand with the cards in `selection` marked and raised out of the fan. A
+    /// hovered card keeps its hover rect.
+    pub(super) fn selecting(mut self, selection: &Selection) -> Self {
+        for card in &mut self.cards {
+            card.selected = selection.contains(card.id);
+            if card.selected && !card.hovered {
+                let rise = card.slot.height() * metrics::SELECT_LIFT / metrics::CARD_HEIGHT;
+                let min = UiPoint::new(card.slot.min.x, card.slot.min.y - rise);
+                card.rect = UiRect::from_min_size(min, card.slot.size());
+                card.lift = rise;
+            }
+        }
+        self
     }
 
     /// Whether `point` is on any card, so a click there is not a board pick.
@@ -140,6 +246,8 @@ mod metrics {
     pub(super) const HOVER_SCALE: f32 = 1.45;
     /// How far a hovered card's bottom edge rises.
     pub(super) const HOVER_LIFT: f32 = 40.0;
+    /// How far a selected card rises out of the fan.
+    pub(super) const SELECT_LIFT: f32 = 52.0;
     /// The height the metrics are given at.
     pub(super) const REFERENCE_HEIGHT: f32 = 1080.0;
 }
@@ -259,11 +367,24 @@ pub(super) fn layout(cards: &[CardId], area: UiRect, hovered: Option<CardId>) ->
                 rotation: if hovered { 0.0 } else { tilt },
                 lift: slot.max.y - rect.max.y,
                 hovered,
+                selected: false,
             }
         })
         .collect();
     HandLayout { cards }
 }
+
+/// The highest a card of a hand laid out in `area` reaches, hovered or selected, so a
+/// dialog above the hand can keep clear of it.
+pub(super) fn reach(area: UiRect) -> f32 {
+    let scale = area.height() / metrics::REFERENCE_HEIGHT;
+    let hovered_top =
+        metrics::BOTTOM_MARGIN + metrics::HOVER_LIFT + metrics::CARD_HEIGHT * metrics::HOVER_SCALE;
+    area.max.y - hovered_top * scale
+}
+
+/// A card's width over its height, for widgets that draw cards outside the hand.
+pub(super) const CARD_ASPECT: f32 = metrics::CARD_ASPECT;
 
 #[cfg(test)]
 mod tests;

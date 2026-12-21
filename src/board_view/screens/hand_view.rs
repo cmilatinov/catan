@@ -2,15 +2,17 @@
 //! places it.
 
 use calyx_engine::ui::{
-    EdgeInsets, PointerEvents, StylePatch, UiArena, UiLength, UiNodeHandle, UiPoint, UiRect,
-    UiSize, UiTransform,
+    Border, CornerRadius, EdgeInsets, PointerEvents, StylePatch, UiArena, UiLength, UiNodeHandle,
+    UiPoint, UiRect, UiSize, UiTransform,
 };
 
 use crate::rules::{DevelopmentCard, Resource};
 
 use super::super::development::card_name;
 use super::super::hand::{CardFace, CardPlacement, HandLayout};
-use super::super::style::{card_colour, CARD_ART_TINT, CARD_FRAME, CARD_NAME};
+use super::super::style::{
+    card_colour, radius, CARD_ART_TINT, CARD_FRAME, CARD_NAME, CARD_SELECTED, CARD_SELECTED_WIDTH,
+};
 
 /// Where the card sits in its art texture, which is square with the card in the middle:
 /// the card's share of the texture's width and height.
@@ -25,7 +27,11 @@ const NAME_TOP: f32 = 0.78;
 const NAME_SIZE: f32 = 0.075;
 
 /// The hand as a full-viewport layer, cards back to front.
-pub(super) fn hand(ui: &mut UiArena, viewport: UiRect, layout: &HandLayout) -> UiNodeHandle {
+pub(in super::super) fn hand(
+    ui: &mut UiArena,
+    viewport: UiRect,
+    layout: &HandLayout,
+) -> UiNodeHandle {
     let root = ui
         .stack()
         .width(ui, UiLength::Px(viewport.width()))
@@ -34,8 +40,27 @@ pub(super) fn hand(ui: &mut UiArena, viewport: UiRect, layout: &HandLayout) -> U
     for card in layout.paint_order() {
         let node = card_node(ui, card);
         root.child(ui, node);
+        if card.selected {
+            let outline = selected_outline(ui, card);
+            root.child(ui, outline);
+        }
     }
     root
+}
+
+/// The gold outline around a card selected for a dialog, tilted with the card.
+fn selected_outline(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
+    let scale = card.rect.height() / card.slot.height();
+    let width = CARD_SELECTED_WIDTH * scale;
+    let size = UiSize::new(card.rect.width() + width, card.rect.height() + width);
+    tilted(ui, centred(card.rect, size), card.rotation).style(
+        ui,
+        StylePatch {
+            border: Some(Border::solid(CARD_SELECTED, width)),
+            radius: Some(CornerRadius::all(radius::CARD * scale)),
+            ..Default::default()
+        },
+    )
 }
 
 /// The texture key of a card's art, for the cards that have art.
@@ -47,7 +72,7 @@ fn art(face: CardFace) -> Option<&'static str> {
     }
 }
 
-fn resource_art(resource: Resource) -> &'static str {
+pub(super) fn resource_art(resource: Resource) -> &'static str {
     match resource {
         Resource::Wood => "card_forest",
         Resource::Wheat => "card_wheat",
@@ -67,11 +92,8 @@ fn card_node(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
 
 /// A card drawn from its art texture, which reaches past the card on every side.
 fn art_card(ui: &mut UiArena, card: &CardPlacement, texture: &str) -> UiNodeHandle {
-    let size = UiSize::new(
-        card.rect.width() / ART_CARD_WIDTH,
-        card.rect.height() / ART_CARD_HEIGHT,
-    );
-    let texture_rect = centred(card.rect, size);
+    let texture_rect = art_rect(card.rect);
+    let size = texture_rect.size();
     let node = tilted(ui, texture_rect, card.rotation);
     let image = ui
         .image(texture)
@@ -169,6 +191,16 @@ fn placed(ui: &mut UiArena, node: UiNodeHandle, rect: UiRect) -> UiNodeHandle {
     .width(ui, UiLength::Px(rect.width()))
     .height(ui, UiLength::Px(rect.height()))
     .pointer_events(ui, PointerEvents::None)
+}
+
+/// Where a card's art texture is drawn so the card in it fills `card`: the texture reaches
+/// past the card on every side.
+pub(super) fn art_rect(card: UiRect) -> UiRect {
+    let size = UiSize::new(
+        card.width() / ART_CARD_WIDTH,
+        card.height() / ART_CARD_HEIGHT,
+    );
+    centred(card, size)
 }
 
 /// A rect of `size` with the same centre as `rect`.

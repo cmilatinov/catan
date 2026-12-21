@@ -1,5 +1,9 @@
 use super::*;
+use calyx_engine::ui::{UiPoint, UiSize};
+
+use crate::board_view::hand::{self, CardFace, HandLayout};
 use crate::board_view::test_games::{after_setup, play_out_robber, play_until};
+use crate::rules::ResourceCounts;
 
 /// A game just after a 7, waiting on a discard from a player other than the roller.
 fn discarding_game() -> GameState {
@@ -72,7 +76,55 @@ fn discarding_player(state: &GameState) -> Option<PlayerId> {
     }
 }
 
-/// Plays every discard through the dialog, checking each hand-over on the way.
+/// A 1920x1080 viewport, as the player opens.
+fn viewport() -> UiRect {
+    UiRect::from_min_size(UiPoint::ZERO, UiSize::new(1920.0, 1080.0))
+}
+
+/// The discarding hand as the dialog lays it out, with no card under the pointer.
+fn discard_layout(dialog: &RobberDialog, state: &GameState) -> HandLayout {
+    match dialog.followed(state) {
+        RobberDialog::Discarding(hand) => hand.layout(state, viewport()),
+        other => panic!("expected the discard dialog, found {other:?}"),
+    }
+}
+
+/// Clicks the card at `index` in the discarding hand, near its left edge where no other
+/// card covers it, the way a player's click reaches the dialog.
+fn click_card(dialog: &mut RobberDialog, state: &mut GameState, index: usize) -> CardId {
+    let card = discard_layout(dialog, state).cards[index];
+    let middle = (card.rect.min.y + card.rect.max.y) * 0.5;
+    let pointer = HudPointer {
+        viewport: viewport(),
+        at: UiPoint::new(card.rect.min.x + 6.0, middle),
+    };
+    let click = dialog.card_click(state, &pointer);
+    assert_eq!(click, Some(RobberClick::Card(card.id)));
+    dialog.handle(state, click.unwrap());
+    card.id
+}
+
+/// The resources on `cards`, counted.
+fn faces(cards: &[CardId]) -> ResourceCounts {
+    let mut counts = ResourceCounts::default();
+    for card in cards {
+        if let CardFace::Resource(resource) = card.face {
+            counts.add(resource, 1);
+        }
+    }
+    counts
+}
+
+/// Whether the discard dialog's confirm button takes clicks.
+fn confirm_enabled(dialog: &RobberDialog, state: &GameState) -> bool {
+    match dialog.followed(state) {
+        RobberDialog::Discarding(hand) => hand.can_confirm(state),
+        other => panic!("expected the discard dialog, found {other:?}"),
+    }
+}
+
+/// Plays every discard through the dialog by clicking the first cards owed, checking each
+/// hand-over on the way.
 fn discard_all(state: &mut GameState, dialog: &mut RobberDialog) {
     while let Some(player) = discarding_player(state) {
         if player != state.active_player() {
@@ -81,27 +133,20 @@ fn discard_all(state: &mut GameState, dialog: &mut RobberDialog) {
             dialog.handle(state, RobberClick::Reveal);
         }
         assert_eq!(dialog.shown_hand(state), Some(player));
-        for resource in Resource::ALL {
-            for _ in 0..state.player(player).hand.get(resource) {
-                dialog.handle(state, more(resource));
-            }
+        for index in 0..state.cards_to_discard(player) as usize {
+            click_card(dialog, state, index);
         }
         dialog.handle(state, RobberClick::Confirm);
     }
 }
 
-fn more(resource: Resource) -> RobberClick {
-    RobberClick::Adjust {
-        resource,
-        step: Step::More,
-    }
-}
-
-fn chosen(dialog: RobberDialog) -> ResourceCounts {
-    match dialog {
-        RobberDialog::Discarding { cards, .. } => cards,
-        other => panic!("expected the discard dialog, found {other:?}"),
-    }
+/// A discarding game with the dialog revealed to the discarding player.
+fn revealed() -> (GameState, RobberDialog, PlayerId) {
+    let mut state = discarding_game();
+    let player = discarding_player(&state).unwrap();
+    let mut dialog = RobberDialog::Closed;
+    dialog.handle(&mut state, RobberClick::Reveal);
+    (state, dialog, player)
 }
 
 #[test]
@@ -124,38 +169,88 @@ fn each_discarder_takes_the_screen_in_turn_and_hands_it_back() {
 }
 
 #[test]
-fn the_discard_takes_only_held_cards_up_to_the_count_owed() {
-    let mut state = discarding_game();
-    let player = discarding_player(&state).unwrap();
+fn clicking_cards_discards_exactly_the_clicked_cards() {
+    let (mut state, mut dialog, player) = revealed();
     let owed = state.cards_to_discard(player);
-    let mut dialog = RobberDialog::Closed;
-    dialog.handle(&mut state, RobberClick::Reveal);
+    let before = state.player(player).hand;
+    let last = owed as usize;
+    let mut clicked = Vec::new();
+    // Pick one card too many, then drop the first: the discard is the rest.
+    let first = click_card(&mut dialog, &mut state, 0);
+    for index in 1..=last {
+        let card = click_card(&mut dialog, &mut state, index);
+        if (index as u32) < owed {
+            clicked.push(card);
+        }
+    }
+    let raised = discard_layout(&dialog, &state);
+    assert!(
+        raised.cards[last].lift == 0.0,
+        "a full pick takes no more cards"
+    );
+    assert!(raised.cards[0].selected && raised.cards[0].lift > 0.0);
+    assert_eq!(click_card(&mut dialog, &mut state, 0), first);
+    assert!(!discard_layout(&dialog, &state).cards[0].selected);
+    assert!(!confirm_enabled(&dialog, &state));
+    clicked.push(click_card(&mut dialog, &mut state, last));
+    assert!(confirm_enabled(&dialog, &state));
+    dialog.handle(&mut state, RobberClick::Confirm);
+    let mut expected = before;
+    for resource in Resource::ALL {
+        expected.remove(resource, faces(&clicked).get(resource));
+    }
+    assert_eq!(state.player(player).hand, expected);
+    assert_ne!(discarding_player(&state), Some(player));
+}
+
+#[test]
+fn a_short_discard_keeps_confirm_disabled_and_is_refused() {
+    let (mut state, mut dialog, player) = revealed();
+    assert!(!confirm_enabled(&dialog, &state));
+    click_card(&mut dialog, &mut state, 0);
+    assert!(!confirm_enabled(&dialog, &state));
+    let before = state.player(player).hand;
+    dialog.handle(&mut state, RobberClick::Confirm);
+    assert_eq!(discarding_player(&state), Some(player));
+    assert_eq!(state.player(player).hand, before);
+    assert!(matches!(dialog, RobberDialog::Discarding(_)));
+}
+
+#[test]
+fn the_picked_row_picks_held_cards_up_to_the_count_owed() {
+    let (mut state, mut dialog, player) = revealed();
+    let owed = state.cards_to_discard(player);
     let resource = Resource::ALL
         .into_iter()
         .max_by_key(|&resource| state.player(player).hand.get(resource))
         .unwrap();
     let held = state.player(player).hand.get(resource);
     for _ in 0..held + 2 {
-        dialog.handle(&mut state, more(resource));
+        dialog.handle(&mut state, RobberClick::Pick(resource));
     }
-    assert_eq!(chosen(dialog).get(resource), held.min(owed));
-    for resource in Resource::ALL {
-        for _ in 0..10 {
-            dialog.handle(&mut state, more(resource));
-        }
-    }
-    assert_eq!(chosen(dialog).total(), owed);
+    let picked: Vec<CardId> = discard_layout(&dialog, &state)
+        .cards
+        .iter()
+        .filter(|card| card.selected)
+        .map(|card| card.id)
+        .collect();
+    assert_eq!(faces(&picked).get(resource), held.min(owed));
+    assert_eq!(picked.len() as u32, held.min(owed));
 }
 
 #[test]
-fn a_short_discard_is_refused() {
-    let mut state = discarding_game();
-    let player = discarding_player(&state).unwrap();
-    let mut dialog = RobberDialog::Closed;
-    dialog.handle(&mut state, RobberClick::Reveal);
-    dialog.handle(&mut state, RobberClick::Confirm);
-    assert_eq!(discarding_player(&state), Some(player));
-    assert!(matches!(dialog, RobberDialog::Discarding { .. }));
+fn the_discarding_hand_shows_only_resource_cards_with_none_raised() {
+    let (state, dialog, player) = revealed();
+    let hand = discard_layout(&dialog, &state);
+    assert_eq!(hand.cards.len() as u32, state.player(player).hand.total());
+    assert!(hand
+        .cards
+        .iter()
+        .all(|card| !card.selected && card.lift == 0.0));
+    assert!(hand
+        .cards
+        .iter()
+        .all(|card| matches!(card.id.face, CardFace::Resource(_))));
 }
 
 #[test]
@@ -238,4 +333,34 @@ fn every_button_has_its_own_id() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), ids.len());
+}
+
+#[test]
+fn the_discard_dialog_sits_between_the_scoreboard_and_the_hand() {
+    let (state, _, _) = revealed();
+    // The HUD at 1920x1080 is 1536x864 points on a 125% display.
+    for size in [UiSize::new(1920.0, 1080.0), UiSize::new(1536.0, 864.0)] {
+        let viewport = UiRect::from_min_size(UiPoint::ZERO, size);
+        let area = discard::dialog_area(viewport, &state);
+        let centre = (area.min.x + area.max.x) * 0.5;
+        assert_eq!(
+            centre,
+            size.width * 0.5,
+            "centred over the hand at {size:?}"
+        );
+    }
+    for size in [
+        UiSize::new(1920.0, 1080.0),
+        UiSize::new(1536.0, 864.0),
+        UiSize::new(1280.0, 720.0),
+    ] {
+        let viewport = UiRect::from_min_size(UiPoint::ZERO, size);
+        let area = discard::dialog_area(viewport, &state);
+        let scoreboard = screens::scoreboard_rect(viewport, &state);
+        let clear_of_scoreboard = area.min.y >= scoreboard.max.y || area.min.x >= scoreboard.max.x;
+        assert!(clear_of_scoreboard, "{area:?} overlaps {scoreboard:?}");
+        assert!(area.max.y <= hand::reach(viewport));
+        let scale = Screen::fit_scale(area, 520.0, 300.0);
+        assert!(scale >= 0.9, "the dialog shrinks to {scale} at {size:?}");
+    }
 }

@@ -3,7 +3,7 @@
 use calyx_engine::input::Input;
 use calyx_engine::ui::{
     Border, CornerRadius, EdgeInsets, PointerEvents, StylePatch, UiArena, UiColor, UiLength,
-    UiNodeHandle, UiPoint, UiRect,
+    UiNodeHandle, UiPoint, UiRect, UiSize,
 };
 
 use crate::rules::{DevelopmentCard, GameState, Phase, PlayerColour, PlayerId};
@@ -22,7 +22,10 @@ use super::style::{
 mod awards;
 mod build_bar;
 mod hand_view;
+mod resource_row;
 mod turn;
+pub(super) use hand_view::hand;
+pub(super) use resource_row::{ResourceRow, RowCards};
 pub(super) use turn::{hand_layout, resource_name, HudPointer, TurnCommand, TurnView};
 
 /// The dialogs that can cover the turn panel during play.
@@ -206,20 +209,44 @@ pub(super) fn pointer_on_hud(input: &Input, state: &GameState) -> bool {
     turn::pointer_on_panel(input) || turn::pointer_on_hand(input, state)
 }
 
-fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
-    let height = 49.0 + 37.0 * state.players().len() as f32;
-    let scale = 1.0_f32
+/// The scoreboard's scale in a viewport.
+fn scoreboard_scale(viewport: UiRect) -> f32 {
+    1.0_f32
         .min(viewport.width() / SCOREBOARD_FIT_WIDTH)
-        .min(viewport.height() / 340.0);
+        .min(viewport.height() / 340.0)
+}
+
+/// The scoreboard's height in its own units, before scaling.
+fn scoreboard_height(state: &GameState) -> f32 {
+    49.0 + 37.0 * state.players().len() as f32
+}
+
+/// The scoreboard's width in its own units, before scaling.
+const SCOREBOARD_WIDTH: f32 = 326.0 + DEVELOPMENT_COLUMN_WIDTH + awards::COLUMNS_WIDTH;
+
+/// Where the scoreboard sits in `viewport`, so a dialog can keep clear of it.
+pub(super) fn scoreboard_rect(viewport: UiRect, state: &GameState) -> UiRect {
+    let scale = scoreboard_scale(viewport);
+    let height = scoreboard_height(state) + awards::FOOTER_HEIGHT;
+    let min = UiPoint::new(14.0 * scale, 14.0 * scale);
+    UiRect::from_min_size(min, UiSize::new(SCOREBOARD_WIDTH * scale, height * scale))
+}
+
+fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
+    let height = scoreboard_height(state);
+    let scale = scoreboard_scale(viewport);
     let mut screen = Screen::new(ui, viewport, (14.0 * scale, 14.0 * scale), scale);
-    let width = 326.0 + DEVELOPMENT_COLUMN_WIDTH + awards::COLUMNS_WIDTH;
-    screen.frame(width, height + awards::FOOTER_HEIGHT);
+    screen.frame(SCOREBOARD_WIDTH, height + awards::FOOTER_HEIGHT);
     screen.text([14.0, 11.0, 280.0, 26.0], "Scoreboard", HEADING);
     for (seat, player) in state.players().iter().enumerate() {
         let player_id = PlayerId::from_index(seat);
         let y = 42.0 + 37.0 * seat as f32;
         if player_id == state.active_player() {
-            screen.panel([9.0, y, width - 19.0, 32.0], CONTROL, radius::CONTROL);
+            screen.panel(
+                [9.0, y, SCOREBOARD_WIDTH - 19.0, 32.0],
+                CONTROL,
+                radius::CONTROL,
+            );
             screen.panel([9.0, y + 3.0, 3.0, 26.0], GOLD, radius::PIP);
         }
         screen.panel(
@@ -260,7 +287,7 @@ fn scoreboard(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
         &mut screen,
         state,
         UiPoint::new(17.0, height - 4.0),
-        width - 34.0,
+        SCOREBOARD_WIDTH - 34.0,
     );
     screen.root
 }
@@ -410,14 +437,31 @@ impl<'a> Screen<'a> {
     }
 
     pub(super) fn centered(ui: &'a mut UiArena, viewport: UiRect, width: f32, height: f32) -> Self {
-        let scale = (viewport.width() / (width + 28.0))
-            .min(viewport.height() / (height + 28.0))
-            .min(1.20);
+        Self::centered_in(ui, viewport, viewport, width, height)
+    }
+
+    /// A screen of `width` by `height` centred in `area`, a part of `viewport`.
+    pub(super) fn centered_in(
+        ui: &'a mut UiArena,
+        viewport: UiRect,
+        area: UiRect,
+        width: f32,
+        height: f32,
+    ) -> Self {
+        let scale = Self::fit_scale(area, width, height);
         let origin = (
-            (viewport.width() - width * scale) * 0.5,
-            (viewport.height() - height * scale) * 0.5,
+            area.min.x + (area.width() - width * scale) * 0.5,
+            area.min.y + (area.height() - height * scale) * 0.5,
         );
         Self::new(ui, viewport, origin, scale)
+    }
+
+    /// The scale a screen of `width` by `height` centred in `area` is drawn at: as large
+    /// as fits with a margin, up to 1.2.
+    pub(super) fn fit_scale(area: UiRect, width: f32, height: f32) -> f32 {
+        (area.width() / (width + 28.0))
+            .min(area.height() / (height + 28.0))
+            .min(1.20)
     }
 
     fn place(&mut self, node: UiNodeHandle, [x, y, w, h]: [f32; 4], style: StylePatch) {

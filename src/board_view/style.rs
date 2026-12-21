@@ -28,6 +28,17 @@ pub(super) const CONTROL_EDGE: UiColor = UiColor::rgba(232, 186, 92, 70);
 pub(super) const CARD_FRAME: UiColor = UiColor::rgba(240, 229, 196, 255);
 /// The tint card art is drawn with: none, so the art keeps its own colours.
 pub(super) const CARD_ART_TINT: UiColor = UiColor::rgba(255, 255, 255, 255);
+/// The glowing outline around a card selected for a dialog: brighter and warmer than the
+/// gold of the card frames, so it stands out against them.
+pub(super) const CARD_SELECTED: UiColor = UiColor::rgba(255, 196, 36, 255);
+/// The width of a selected card's outline, drawn just outside the card.
+pub(super) const CARD_SELECTED_WIDTH: f32 = 6.0;
+/// The outline of a resource row card under the pointer.
+pub(super) const CARD_HOVER_EDGE: UiColor = UiColor::rgba(246, 239, 219, 200);
+/// The badge that counts a resource row card.
+pub(super) const CARD_BADGE: UiColor = GOLD;
+/// The veil over a resource row card that takes no clicks.
+pub(super) const CARD_VEIL: UiColor = UiColor::rgba(20, 18, 14, 150);
 /// The tint HUD icons are drawn with: none, like card art.
 pub(super) const ICON_TINT: UiColor = CARD_ART_TINT;
 /// The face of a rolled die.
