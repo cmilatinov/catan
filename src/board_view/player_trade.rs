@@ -349,7 +349,7 @@ fn accepted_note(state: &GameState) -> String {
     match acceptors.as_slice() {
         [] => "Nobody accepted.".to_owned(),
         [one] => format!("{one} accepted."),
-        many => format!("{} accepted.", many.join(", ")),
+        [many @ .., last] => format!("{} and {last} accepted.", many.join(", ")),
     }
 }
 
