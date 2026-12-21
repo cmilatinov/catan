@@ -36,9 +36,6 @@ pub(super) enum Placement {
 }
 
 impl Placement {
-    pub(super) const BUILDS: [Placement; 3] =
-        [Placement::Road, Placement::Settlement, Placement::City];
-
     /// What the active player places now, given the piece picked to build, if any: the
     /// rules' choice in setup and while placing free roads, the player's in the main phase.
     pub(super) fn current(state: &GameState, build: Option<Placement>) -> Option<Self> {

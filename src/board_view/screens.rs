@@ -20,6 +20,7 @@ use super::style::{
 };
 
 mod awards;
+mod build_bar;
 mod hand_view;
 mod turn;
 pub(super) use turn::{hand_layout, resource_name, HudPointer, TurnCommand, TurnView};
@@ -495,6 +496,62 @@ impl<'a> Screen<'a> {
     /// A button with `label`. It takes clicks as `id`, or is drawn disabled without one,
     /// and is filled gold while `selected`.
     pub(super) fn button(&mut self, rect: [f32; 4], label: &str, id: Option<&str>, selected: bool) {
+        self.sized_button(rect, label, id, selected, style::BUTTON_TEXT_SIZE);
+    }
+
+    /// The image `texture` stretched over `rect`, drawn at `opacity`. It lets clicks
+    /// through to whatever is under it.
+    pub(super) fn image(&mut self, rect: UiRect, texture: &str, opacity: f32) {
+        let node = self.ui.image(texture);
+        self.place(
+            node,
+            corners(rect),
+            StylePatch {
+                text_color: Some(style::ICON_TINT),
+                opacity: Some(opacity),
+                pointer_events: Some(PointerEvents::None),
+                ..Default::default()
+            },
+        );
+    }
+
+    /// A clickable tile over `rect` for icons drawn on top of it. It takes clicks as
+    /// `id`, or is drawn disabled without one, and is edged in gold while `selected`.
+    pub(super) fn tile(&mut self, rect: UiRect, id: Option<&str>, selected: bool) {
+        let mut node = self.ui.sized_box();
+        if let Some(id) = id {
+            node = node
+                .id(self.ui, id)
+                .hover_style(self.ui, hover_style(selected));
+        }
+        let look = TileLook::of(selected, id.is_some());
+        let events = if id.is_some() {
+            PointerEvents::Auto
+        } else {
+            PointerEvents::None
+        };
+        self.place(
+            node,
+            corners(rect),
+            StylePatch {
+                background: Some(look.background),
+                border: Some(look.edge),
+                radius: Some(CornerRadius::all(radius::CONTROL * self.scale)),
+                pointer_events: Some(events),
+                ..Default::default()
+            },
+        );
+    }
+
+    /// A button whose label is `text_size` high; see [`Self::button`].
+    pub(super) fn sized_button(
+        &mut self,
+        rect: [f32; 4],
+        label: &str,
+        id: Option<&str>,
+        selected: bool,
+        text_size: f32,
+    ) {
         let mut node = self.ui.button(label);
         if let Some(id) = id {
             node = node
@@ -509,7 +566,7 @@ impl<'a> Screen<'a> {
                 background: Some(look.background),
                 text_color: Some(look.label),
                 border: Some(Border::solid(look.edge, style::EDGE_WIDTH)),
-                font_size: Some(style::BUTTON_TEXT_SIZE * self.scale),
+                font_size: Some(text_size * self.scale),
                 radius: Some(CornerRadius::all(radius::CONTROL * self.scale)),
                 padding: Some(EdgeInsets::all(style::BUTTON_PADDING * self.scale)),
                 pointer_events: Some(if id.is_some() {
@@ -520,6 +577,36 @@ impl<'a> Screen<'a> {
                 ..Default::default()
             },
         );
+    }
+}
+
+/// A rect in the `[x, y, width, height]` form [`Screen`] places nodes with.
+fn corners(rect: UiRect) -> [f32; 4] {
+    [rect.min.x, rect.min.y, rect.width(), rect.height()]
+}
+
+/// The colours of a tile in one of its states.
+struct TileLook {
+    background: UiColor,
+    edge: Border,
+}
+
+impl TileLook {
+    fn of(selected: bool, enabled: bool) -> Self {
+        match (selected, enabled) {
+            (true, _) => Self {
+                background: CONTROL_HOVER,
+                edge: Border::solid(GOLD, style::SELECTED_EDGE_WIDTH),
+            },
+            (false, true) => Self {
+                background: CONTROL,
+                edge: Border::solid(CONTROL_EDGE, style::EDGE_WIDTH),
+            },
+            (false, false) => Self {
+                background: CONTROL_DISABLED,
+                edge: Border::solid(UiColor::TRANSPARENT, style::EDGE_WIDTH),
+            },
+        }
     }
 }
 
