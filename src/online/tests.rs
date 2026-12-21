@@ -11,10 +11,10 @@ mod play;
 mod rejoin;
 mod trade_and_discard;
 
-const SEED: Seed = Seed(7);
-const HOST: PlayerId = PlayerId(0);
-const ALICE: PlayerId = PlayerId(1);
-const BOB: PlayerId = PlayerId(2);
+pub(super) const SEED: Seed = Seed(7);
+pub(super) const HOST: PlayerId = PlayerId(0);
+pub(super) const ALICE: PlayerId = PlayerId(1);
+pub(super) const BOB: PlayerId = PlayerId(2);
 
 /// The roll action, an 8 so no roll brings out the robber. Kept in one place so a change
 /// to how a roll is built touches one line.
@@ -146,7 +146,7 @@ impl Table {
 }
 
 /// The active player's next setup placement, with the first legal pick.
-fn setup_action(state: &MatchState, step: SetupStep) -> Action {
+pub(super) fn setup_action(state: &MatchState, step: SetupStep) -> Action {
     let game = state.game();
     let player = game.active_player();
     match step {

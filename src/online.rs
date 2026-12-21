@@ -7,9 +7,11 @@
 //! back to its sender only. Nothing is hidden from other machines.
 //!
 //! The module is free of the engine: machines talk through the [`Transport`] trait, which
-//! [`MemoryNetwork`] implements in one process for tests.
+//! [`MemoryNetwork`] implements in one process for tests. [`EngineTransport`], the one
+//! adapter that knows the engine, implements it over the engine's network.
 
 mod client;
+mod engine;
 mod host;
 mod lobby;
 mod match_state;
@@ -18,6 +20,7 @@ mod message;
 mod transport;
 
 pub use client::Client;
+pub use engine::EngineTransport;
 pub use host::Host;
 pub use lobby::{JoinRefusal, LobbyPlayer, StartRefusal, MAX_LOBBY_PLAYERS};
 pub use match_state::{MatchState, ReplayError};
