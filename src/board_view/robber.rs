@@ -1,10 +1,11 @@
 //! The robber on one shared screen, whether a 7 or a knight called it.
 //!
 //! After a 7, the screen is handed to each player who must discard, who sees only their
-//! own hand and picks the cards. It is then handed back to the active player, who clicks
-//! a highlighted tile to move the robber and picks whom to steal from. A knight starts at
-//! the move. Every step goes through [`GameState::apply`], so the dialogs allow only what
-//! the rules accept, and the dialog follows [`Phase::Robber`] however the game entered it.
+//! own hand and clicks the cards to discard in it. It is then handed back to the active
+//! player, who clicks a highlighted tile to move the robber and picks whom to steal from.
+//! A knight starts at the move. Every step goes through [`GameState::apply`], so the
+//! dialogs allow only what the rules accept, and the dialog follows [`Phase::Robber`]
+//! however the game entered it.
 
 use calyx_engine::assets::material::Material;
 use calyx_engine::assets::mesh::Mesh;
@@ -13,23 +14,23 @@ use calyx_engine::component::{ComponentID, ComponentTransform};
 use calyx_engine::input::Input;
 use calyx_engine::math::Transform;
 use calyx_engine::scene::GameObject;
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
+use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
 
 use crate::rules::{
-    Action, Event, GameState, HexGrid, Phase, PlanePoint, PlayerId, Resource, ResourceCounts,
-    RobberStep, TileId,
+    Action, Event, GameState, HexGrid, Phase, PlanePoint, PlayerId, Resource, RobberStep, TileId,
 };
 
+use super::hand::CardId;
 use super::pieces::{pick_pointer, PLACE_ACTION};
 use super::screens::{
-    self, colour_name, dialog_title, handover, player_label, resource_name, Screen,
+    self, colour_name, dialog_title, handover, player_label, resource_name, HudPointer, Screen,
 };
-use super::style::{radius, BODY, COLUMN, HIGHLIGHT, NOTE, STATUS};
+use super::style::{radius, HIGHLIGHT, NOTE};
 use super::{model_transform, BoardView, ViewResult, TILE_RADIUS, TILE_TOP};
 
-const DISCARD_WIDTH: f32 = 520.0;
-const ROW_TOP: f32 = 148.0;
-const ROW_HEIGHT: f32 = 42.0;
+mod discard;
+use discard::{DiscardHand, PICKED_ROW};
+
 const STEAL_WIDTH: f32 = 460.0;
 const VICTIM_TOP: f32 = 120.0;
 const VICTIM_HEIGHT: f32 = 50.0;
@@ -46,18 +47,15 @@ const ROBBER_TINT: [f32; 4] = [0.038, 0.052, 0.076, 1.0];
 
 /// Who the robber dialogs are shown to. The robber step itself lives in the rules'
 /// [`Phase::Robber`]; this only tracks the hand-overs and the choices being made.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) enum RobberDialog {
     /// No robber dialog: the robber is not out, or the active player picks a tile.
     #[default]
     Closed,
     /// The screen waits to be handed to `player`, who discards next.
     PassTo { player: PlayerId },
-    /// `player` picks the cards to discard from their own hand.
-    Discarding {
-        player: PlayerId,
-        cards: ResourceCounts,
-    },
+    /// A player picks the cards to discard from their own hand.
+    Discarding(DiscardHand),
     /// Every discard is in and the screen waits to be handed back to the active player.
     PassBack,
     /// What the robber did, until the active player continues the turn.
@@ -75,17 +73,15 @@ pub(super) enum RobberOutcome {
     NothingToSteal,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
-    More,
-    Fewer,
-}
-
-/// A choice in the robber flow: a dialog button, or a tile clicked on the board.
+/// A choice in the robber flow: a dialog button, a card of the discarding hand, or a tile
+/// clicked on the board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RobberClick {
     Reveal,
-    Adjust { resource: Resource, step: Step },
+    /// A card of the discarding player's hand, to pick or drop.
+    Card(CardId),
+    /// A card of the picked row, to pick one more of its resource.
+    Pick(Resource),
     Confirm,
     Continue,
     Victim(PlayerId),
@@ -96,7 +92,8 @@ impl RobberClick {
     fn id(self) -> String {
         match self {
             Self::Reveal => "catan-robber-reveal".to_owned(),
-            Self::Adjust { resource, step } => format!("catan-robber-{resource:?}-{step:?}"),
+            Self::Card(card) => format!("catan-robber-card-{:?}-{}", card.face, card.copy),
+            Self::Pick(resource) => PICKED_ROW.card_id(resource),
             Self::Confirm => "catan-robber-confirm".to_owned(),
             Self::Continue => "catan-robber-continue".to_owned(),
             Self::Victim(player) => format!("catan-robber-victim-{}", player.0),
@@ -108,10 +105,7 @@ impl RobberClick {
     fn buttons(players: usize) -> impl Iterator<Item = RobberClick> {
         let fixed = [Self::Reveal, Self::Confirm, Self::Continue];
         let victims = (0..players).map(|seat| Self::Victim(PlayerId::from_index(seat)));
-        let adjustments = Resource::ALL.into_iter().flat_map(|resource| {
-            [Step::More, Step::Fewer].map(|step| Self::Adjust { resource, step })
-        });
-        fixed.into_iter().chain(victims).chain(adjustments)
+        fixed.into_iter().chain(victims)
     }
 }
 
@@ -123,24 +117,11 @@ impl RobberDialog {
 
     fn handle(&mut self, state: &mut GameState, click: RobberClick) {
         self.follow(state);
-        *self = match (*self, click) {
-            (Self::PassTo { player }, RobberClick::Reveal) => Self::Discarding {
-                player,
-                cards: ResourceCounts::default(),
-            },
-            (Self::Discarding { player, cards }, RobberClick::Adjust { resource, step }) => {
-                Self::Discarding {
-                    player,
-                    cards: adjusted(state, player, cards, resource, step),
-                }
+        *self = match (std::mem::take(self), click) {
+            (Self::PassTo { player }, RobberClick::Reveal) => {
+                Self::Discarding(DiscardHand::new(state, player))
             }
-            (Self::Discarding { player, cards }, RobberClick::Confirm) => {
-                // On success `follow` hands the screen on; on rejection the dialog stays.
-                if let Err(rejection) = state.apply(&Action::discard(player, cards)) {
-                    eprintln!("Discard refused: {rejection:?}");
-                }
-                *self
-            }
+            (Self::Discarding(hand), click) => Self::Discarding(discard_click(state, hand, click)),
             (Self::PassBack | Self::Outcome(_), RobberClick::Continue) => Self::Closed,
             (Self::Closed, RobberClick::Tile(tile)) => move_robber(state, tile),
             (Self::Closed, RobberClick::Victim(victim)) => steal(state, victim),
@@ -151,45 +132,72 @@ impl RobberDialog {
 
     /// Keeps the dialog in step with the rules' robber step.
     fn follow(&mut self, state: &GameState) {
+        *self = std::mem::take(self).following(state);
+    }
+
+    fn following(self, state: &GameState) -> Self {
         let active = state.active_player();
-        *self = match (state.phase(), *self) {
-            (
-                Phase::Robber(RobberStep::Discard { player }),
-                Self::PassTo { player: shown } | Self::Discarding { player: shown, .. },
-            ) if shown == player => *self,
+        match state.phase() {
+            Phase::Robber(RobberStep::Discard { player }) => self.toward_discard(state, player),
+            Phase::Robber(_) => match self.discarder() {
+                Some(player) if player == active => Self::Closed,
+                Some(_) => Self::PassBack,
+                None => self,
+            },
+            _ => match self {
+                Self::PassTo { .. } | Self::Discarding(_) | Self::PassBack => Self::Closed,
+                dialog => dialog,
+            },
+        }
+    }
+
+    /// The dialog once the rules wait on `player`'s discard.
+    fn toward_discard(self, state: &GameState, player: PlayerId) -> Self {
+        match self.discarder() {
+            Some(shown) if shown == player => self,
             // The active player already holds the screen after rolling.
-            (Phase::Robber(RobberStep::Discard { player }), Self::Closed) if player == active => {
-                Self::Discarding {
-                    player,
-                    cards: ResourceCounts::default(),
-                }
+            None if self == Self::Closed && player == state.active_player() => {
+                Self::Discarding(DiscardHand::new(state, player))
             }
-            (Phase::Robber(RobberStep::Discard { player }), _) => Self::PassTo { player },
-            (Phase::Robber(_), Self::PassTo { player } | Self::Discarding { player, .. }) => {
-                if player == active {
-                    Self::Closed
-                } else {
-                    Self::PassBack
-                }
-            }
-            (Phase::Robber(_), dialog) => dialog,
-            (_, Self::PassTo { .. } | Self::Discarding { .. } | Self::PassBack) => Self::Closed,
-            (_, dialog) => dialog,
-        };
+            _ => Self::PassTo { player },
+        }
+    }
+
+    /// The player the screen is handed to or who discards, during the discards.
+    fn discarder(&self) -> Option<PlayerId> {
+        match self {
+            Self::PassTo { player } => Some(*player),
+            Self::Discarding(hand) => Some(hand.player),
+            Self::Closed | Self::PassBack | Self::Outcome(_) => None,
+        }
     }
 
     fn followed(&self, state: &GameState) -> Self {
-        let mut dialog = *self;
-        dialog.follow(state);
-        dialog
+        self.clone().following(state)
     }
 
     /// The only hand the dialog shows: the discarding player's, and none while the screen
     /// changes hands.
+    #[cfg(test)]
     fn shown_hand(&self, state: &GameState) -> Option<PlayerId> {
         match self.followed(state) {
-            Self::Discarding { player, .. } => Some(player),
+            Self::Discarding(hand) => Some(hand.player),
             Self::Closed | Self::PassTo { .. } | Self::PassBack | Self::Outcome(_) => None,
+        }
+    }
+
+    /// Follows the pointer over the discarding hand.
+    fn hover(&mut self, state: &GameState, pointer: Option<&HudPointer>) {
+        if let Self::Discarding(hand) = self {
+            hand.hover(state, pointer);
+        }
+    }
+
+    /// The card of the discarding hand under `pointer`, as a click.
+    fn card_click(&self, state: &GameState, pointer: &HudPointer) -> Option<RobberClick> {
+        match self {
+            Self::Discarding(hand) => hand.card_click(state, pointer),
+            _ => None,
         }
     }
 
@@ -219,9 +227,7 @@ impl RobberDialog {
                     &RobberClick::Reveal.id(),
                 ))
             }
-            Self::Discarding { cards, .. } => self
-                .shown_hand(state)
-                .map(|player| discard_view(ui, viewport, state, player, &cards)),
+            Self::Discarding(hand) => Some(hand.view(ui, viewport, state)),
             Self::PassBack => Some(handover(
                 ui,
                 viewport,
@@ -235,31 +241,16 @@ impl RobberDialog {
     }
 }
 
-/// `cards` with one `resource` more or fewer, keeping within the player's hand and the
-/// number they owe.
-fn adjusted(
-    state: &GameState,
-    player: PlayerId,
-    mut cards: ResourceCounts,
-    resource: Resource,
-    step: Step,
-) -> ResourceCounts {
-    match step {
-        Step::More if can_add(state, player, &cards, resource) => cards.add(resource, 1),
-        Step::Fewer if cards.get(resource) > 0 => cards.remove(resource, 1),
-        Step::More | Step::Fewer => {}
+/// `hand` after a click during its discard. A confirm that the rules accept moves the
+/// robber step on, and `follow` hands the screen on; otherwise the dialog stays.
+fn discard_click(state: &mut GameState, mut hand: DiscardHand, click: RobberClick) -> DiscardHand {
+    match click {
+        RobberClick::Card(card) => hand.toggle(card),
+        RobberClick::Pick(resource) => hand.pick(state, resource),
+        RobberClick::Confirm => hand.confirm(state),
+        _ => {}
     }
-    cards
-}
-
-fn can_add(
-    state: &GameState,
-    player: PlayerId,
-    cards: &ResourceCounts,
-    resource: Resource,
-) -> bool {
-    cards.get(resource) < state.player(player).hand.get(resource)
-        && cards.total() < state.cards_to_discard(player)
+    hand
 }
 
 fn move_robber(state: &mut GameState, tile: TileId) -> RobberDialog {
@@ -296,65 +287,6 @@ fn pick_tile(grid: &HexGrid, point: PlanePoint) -> Option<TileId> {
     let tile = grid.nearest_tile(point, TILE_RADIUS);
     let centre = grid.tile_position(tile, TILE_RADIUS);
     (centre.distance_squared(point) <= TILE_PICK_RADIUS.powi(2)).then_some(tile)
-}
-
-fn discard_view(
-    ui: &mut UiArena,
-    viewport: UiRect,
-    state: &GameState,
-    player: PlayerId,
-    cards: &ResourceCounts,
-) -> UiNodeHandle {
-    let owed = state.cards_to_discard(player);
-    let footer = ROW_TOP + ROW_HEIGHT * Resource::ALL.len() as f32;
-    let height = footer + 110.0;
-    let mut screen = Screen::centered(ui, viewport, DISCARD_WIDTH, height);
-    screen.frame(DISCARD_WIDTH, height);
-    let title = format!("{} discards {owed} cards", player_label(player));
-    dialog_title(&mut screen, state, player, &title);
-    let note = format!("Rolled 7 · showing the hand of {}", player_label(player));
-    screen.text([25.0, 72.0, 470.0, 26.0], note, NOTE);
-    screen.text([25.0, 116.0, 120.0, 24.0], "Resource", COLUMN);
-    screen.text([190.0, 116.0, 100.0, 24.0], "In hand", COLUMN);
-    screen.text([330.0, 116.0, 100.0, 24.0], "Discard", COLUMN);
-    let hand = state.player(player).hand;
-    for (row, resource) in Resource::ALL.into_iter().enumerate() {
-        let y = ROW_TOP + ROW_HEIGHT * row as f32;
-        let name = resource_name(resource);
-        screen.text([25.0, y + 8.0, 120.0, 24.0], name, BODY);
-        screen.count(UiPoint::new(205.0, y), hand.get(resource));
-        stepper(
-            &mut screen,
-            state,
-            player,
-            cards,
-            resource,
-            UiPoint::new(320.0, y),
-        );
-    }
-    let chosen = format!("Chosen {} of {owed}", cards.total());
-    screen.text([25.0, footer + 6.0, 470.0, 24.0], chosen, STATUS);
-    let confirm = state.check(&Action::discard(player, *cards)).is_ok();
-    let id = confirm.then(|| RobberClick::Confirm.id());
-    let rect = [25.0, footer + 44.0, DISCARD_WIDTH - 50.0, 42.0];
-    screen.button(rect, "Discard", id.as_deref(), confirm);
-    screen.root
-}
-
-fn stepper(
-    screen: &mut Screen<'_>,
-    state: &GameState,
-    player: PlayerId,
-    cards: &ResourceCounts,
-    resource: Resource,
-    at: UiPoint,
-) {
-    let click = |step| RobberClick::Adjust { resource, step };
-    let fewer = (cards.get(resource) > 0).then(|| click(Step::Fewer).id());
-    let more = can_add(state, player, cards, resource).then(|| click(Step::More).id());
-    screen.button([at.x, at.y, 34.0, 34.0], "-", fewer.as_deref(), false);
-    screen.count(UiPoint::new(at.x + 40.0, at.y), cards.get(resource));
-    screen.button([at.x + 82.0, at.y, 34.0, 34.0], "+", more.as_deref(), false);
 }
 
 /// The players the active player may rob, each with their colour and card count.
@@ -547,6 +479,8 @@ impl RobberFlow {
         input: &Input,
     ) -> bool {
         self.dialog.follow(state);
+        let pointer = HudPointer::of(input);
+        self.dialog.hover(state, pointer.as_ref());
         if let Some(click) = self.click(view, state, board, input) {
             self.dialog.handle(state, click);
         }
@@ -565,6 +499,16 @@ impl RobberFlow {
             .find(|click| input.hud_clicked(&click.id()));
         if button.is_some() {
             return button;
+        }
+        if let Some(resource) = PICKED_ROW.clicked(input) {
+            return Some(RobberClick::Pick(resource));
+        }
+        if input.action(PLACE_ACTION).just_pressed() {
+            let card =
+                HudPointer::of(input).and_then(|pointer| self.dialog.card_click(state, &pointer));
+            if card.is_some() {
+                return card;
+            }
         }
         let picking =
             state.phase() == Phase::Robber(RobberStep::Move) && self.dialog == RobberDialog::Closed;

@@ -21,7 +21,10 @@ use super::style::{
 
 mod awards;
 mod hand_view;
+mod resource_row;
 mod turn;
+pub(super) use hand_view::hand;
+pub(super) use resource_row::{ResourceRow, RowCards};
 pub(super) use turn::{hand_layout, resource_name, HudPointer, TurnCommand, TurnView};
 
 /// The dialogs that can cover the turn panel during play.
@@ -409,12 +412,23 @@ impl<'a> Screen<'a> {
     }
 
     pub(super) fn centered(ui: &'a mut UiArena, viewport: UiRect, width: f32, height: f32) -> Self {
-        let scale = (viewport.width() / (width + 28.0))
-            .min(viewport.height() / (height + 28.0))
+        Self::centered_in(ui, viewport, viewport, width, height)
+    }
+
+    /// A screen of `width` by `height` centred in `area`, a part of `viewport`.
+    pub(super) fn centered_in(
+        ui: &'a mut UiArena,
+        viewport: UiRect,
+        area: UiRect,
+        width: f32,
+        height: f32,
+    ) -> Self {
+        let scale = (area.width() / (width + 28.0))
+            .min(area.height() / (height + 28.0))
             .min(1.20);
         let origin = (
-            (viewport.width() - width * scale) * 0.5,
-            (viewport.height() - height * scale) * 0.5,
+            area.min.x + (area.width() - width * scale) * 0.5,
+            area.min.y + (area.height() - height * scale) * 0.5,
         );
         Self::new(ui, viewport, origin, scale)
     }
