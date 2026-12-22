@@ -19,7 +19,7 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 use nalgebra_glm::Vec3;
 
 use crate::online::{ActionRefusal, Recording};
-use crate::online_session::OnlineEvent;
+use crate::online_session::{Launch, OnlineEvent, Opening};
 use crate::orbit_camera::ComponentOrbitCamera;
 use crate::rules::{
     Action, Event, GameState, Phase, PlanePoint, PortKind, Resource, Seed, Terrain, TileId,
@@ -35,7 +35,11 @@ mod front;
 mod front_flow_tests;
 mod hand;
 mod local_seat;
+#[cfg(test)]
+mod model_tests;
 mod moves;
+#[cfg(test)]
+mod online_flow_tests;
 mod online_game;
 mod pieces;
 mod player_trade;
@@ -45,6 +49,8 @@ mod screens;
 mod style;
 #[cfg(test)]
 mod test_games;
+#[cfg(test)]
+mod test_table;
 mod trade_hand;
 mod trade_tabs;
 use std::collections::VecDeque;
@@ -54,7 +60,7 @@ use bank_trade::BankDialog;
 use card_drag::CardDrag;
 use development::{CardPlay, DevelopmentDialog};
 use dice_view::DiceView;
-use front::{FrontCommand, FrontScreen};
+use front::{FrontCommand, FrontScreen, LobbyCommand};
 use hand::{CardFace, CardId};
 use local_seat::LocalSeat;
 use moves::{report_refusal, Move};
@@ -67,6 +73,8 @@ use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, LEAVE_ONLINE, NEW_GAME}
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
 const TILE_TOP: f32 = TILE_RADIUS * 0.06951;
+/// The pieces and the robber are modelled for a board whose tiles have a radius of 1.
+const PIECE_SCALE: f32 = TILE_RADIUS;
 const TOKEN_SCALE: f32 = TILE_RADIUS * 0.29;
 const TOKEN_Y: f32 = TILE_TOP + TOKEN_SCALE * 0.088366;
 
@@ -427,7 +435,10 @@ impl ComponentHud for BoardController {
                 return screens::online_note(ui, viewport, note);
             }
             let screen = match &controller.session {
-                None => controller.front.hud(ui, viewport),
+                None => match controller.online.lobby() {
+                    Some(lobby) => lobby.hud(ui, viewport),
+                    None => controller.front.hud(ui, viewport),
+                },
                 Some(session) => match session.state.phase() {
                     Phase::GameOver { winner } => {
                         screens::win(ui, viewport, &session.state, winner)
@@ -481,6 +492,7 @@ impl BoardController {
         drift_camera(ctx.scene, self.session.is_none());
         match self.session.as_ref().map(|session| session.state.phase()) {
             None if paused => {}
+            None if self.online.lobby().is_some() => self.update_lobby(resources, input),
             None => self.update_front(ctx, resources, input),
             Some(Phase::GameOver { .. }) => {
                 if input.hud_clicked(NEW_GAME) {
@@ -491,7 +503,7 @@ impl BoardController {
         }
     }
 
-    /// The menu and the local game's setup.
+    /// The menu, the local game's setup and the online forms.
     fn update_front(
         &mut self,
         ctx: &mut ComponentEventContext<'_>,
@@ -500,8 +512,33 @@ impl BoardController {
     ) {
         match self.front.update(input) {
             Some(FrontCommand::StartLocal) => self.start_local(ctx),
+            Some(FrontCommand::OpenOnline { launch }) => {
+                self.open_online(&launch, &mut resources.network);
+            }
             Some(FrontCommand::Quit) => resources.host_commands.push(HostCommand::Quit),
             None => {}
+        }
+    }
+
+    /// The online lobby.
+    fn update_lobby(&mut self, resources: &mut Resources, input: &Input) {
+        let clicked = self.online.lobby().and_then(|lobby| lobby.update(input));
+        match clicked {
+            Some(LobbyCommand::ChooseColour { colour }) => self.online.choose_colour(colour),
+            Some(LobbyCommand::Start) => self.online.start(),
+            Some(LobbyCommand::Leave) => {
+                self.online.leave(&mut resources.network);
+            }
+            None => {}
+        }
+    }
+
+    /// Opens or joins a lobby, or returns to the form with what went wrong.
+    fn open_online(&mut self, launch: &Launch, network: &mut Network) {
+        self.front.opening_online(launch);
+        if let Err(error) = self.online.open(launch, network) {
+            eprintln!("Catan online game failed: {error}");
+            self.front.online_failed(launch.opening, error.to_string());
         }
     }
 
@@ -580,10 +617,15 @@ impl BoardController {
         }
     }
 
-    /// Takes what the online match did since the last frame.
+    /// Opens the game the environment asks for on the first frame, and takes what the
+    /// online match did since the last one.
     fn update_online(&mut self, ctx: &mut ComponentEventContext<'_>, resources: &mut Resources) {
         let elapsed = resources.time.static_duration();
-        for event in self.online.update(&mut resources.network, elapsed) {
+        let network = &mut resources.network;
+        if let Some(launch) = self.online.environment_launch() {
+            self.open_online(&launch, network);
+        }
+        for event in self.online.update(network, elapsed) {
             match event {
                 OnlineEvent::Began { game, seat } => {
                     self.delete_session(ctx);
@@ -605,6 +647,11 @@ impl BoardController {
                 },
                 OnlineEvent::ColourTaken { .. } => {}
             }
+        }
+        if let Some(failure) = self.online.take_join_failure(network) {
+            let address = failure.address;
+            self.front
+                .online_failed(Opening::Join { address }, failure.problem);
         }
     }
 
@@ -737,7 +784,8 @@ impl BoardView<'_> {
                 Terrain::Desert => "tile_desert",
             };
             let center = grid.tile_position(tile, TILE_RADIUS);
-            let material = self.material(texture, Some(texture), [1.0; 4], Finish::Matte)?;
+            let material =
+                self.material(texture, Maps::picture(texture), [1.0; 4], Finish::Matte)?;
             self.place(
                 tile_model.clone(),
                 format!("{:?} tile {}", data.terrain, tile.index() + 1),
@@ -747,7 +795,8 @@ impl BoardView<'_> {
 
             if let Some(number) = data.token {
                 let texture = format!("token_{number:02}");
-                let material = self.material(&texture, Some(&texture), [1.0; 4], Finish::Matte)?;
+                let material =
+                    self.material(&texture, Maps::picture(&texture), [1.0; 4], Finish::Matte)?;
                 self.place(
                     token_model.clone(),
                     format!("Number token {number}"),
@@ -769,7 +818,7 @@ impl BoardView<'_> {
             let texture = format!("port_{ratio}_to_1");
             let material = self.material(
                 &format!("port_{kind}"),
-                Some(&texture),
+                Maps::picture(&texture),
                 color,
                 Finish::Matte,
             )?;
@@ -818,7 +867,7 @@ impl BoardView<'_> {
     fn material(
         &self,
         name: &str,
-        texture: Option<&str>,
+        maps: Maps<'_>,
         tint: [f32; 4],
         finish: Finish,
     ) -> ViewResult<AssetRef<Material>> {
@@ -832,10 +881,10 @@ impl BoardView<'_> {
         material.set_variable("base_color_factor", ShaderVariableValue::Color(tint));
         material.set_variable("roughness", ShaderVariableValue::Float(finish.roughness()));
         material.set_variable("metallic", ShaderVariableValue::Float(0.0));
-        if let Some(texture) = texture {
+        for (slot, texture) in maps.slots() {
             let texture: AssetHandle<Texture> = assets.load(texture)?;
             material.set_variable(
-                "base_color_texture",
+                slot,
                 ShaderVariableValue::Texture2D(MaterialTexture::Asset(Some(texture).into())),
             );
         }
@@ -843,19 +892,49 @@ impl BoardView<'_> {
     }
 }
 
-/// How a board material reflects the lamp: printed card and tile surfaces stay matte,
-/// while the lacquered pieces and the robber show a slight sheen.
+/// The maps of a board material, by asset name. The shader uses its plain default for a map
+/// that is not set.
+#[derive(Clone, Copy, Debug, Default)]
+struct Maps<'a> {
+    base_colour: Option<&'a str>,
+    normal: Option<&'a str>,
+    roughness: Option<&'a str>,
+}
+
+impl<'a> Maps<'a> {
+    /// Only a base colour: the flat picture `texture`.
+    fn picture(texture: &'a str) -> Self {
+        Self {
+            base_colour: Some(texture),
+            ..Self::default()
+        }
+    }
+
+    /// The set maps with the shader variable each one fills.
+    fn slots(self) -> impl Iterator<Item = (&'static str, &'a str)> {
+        [
+            ("base_color_texture", self.base_colour),
+            ("normal_texture", self.normal),
+            ("metallic_roughness_texture", self.roughness),
+        ]
+        .into_iter()
+        .filter_map(|(slot, map)| Some((slot, map?)))
+    }
+}
+
+/// How a board material reflects the lamp: printed card and tile surfaces are evenly matte,
+/// while the painted pieces and the dice carry their sheen in a roughness map.
 #[derive(Clone, Copy, Debug)]
 enum Finish {
     Matte,
-    Sheen,
+    Mapped,
 }
 
 impl Finish {
     fn roughness(self) -> f32 {
         match self {
             Finish::Matte => 0.82,
-            Finish::Sheen => 0.5,
+            Finish::Mapped => 1.0,
         }
     }
 }

@@ -109,8 +109,9 @@ as `$env:CATAN_SEED = "7"`.
 
 #### Online game
 
-Until the menu has its own screens, these variables start an online game over UDP, one
-player per machine:
+Host online on the main menu opens a lobby on UDP port 7878 and shows the address the
+others type under Join online. The host starts the game once 3 or 4 players are in, one
+per machine. These variables do the same without clicks:
 
 | Variable | Meaning |
 | --- | --- |
@@ -147,3 +148,40 @@ blender --background --factory-startup --python-exit-code 1 --python tools/art/t
 Add `-- table` or `-- lamp` to build one of them, and `--maps <folder>` after it to
 keep the maps as JPEGs too. The bakes use an NVIDIA GPU when there is one. Keep the
 names of the meshes and materials: `table.cxscene` finds them by name.
+
+## Piece models
+
+Blender builds the settlement, city, road, robber, dice, number token and tile
+models in `assets/models`, and bakes the maps of the wooden pieces and the dice in
+`assets/textures` (`pieces_*` and `die_*`). To change them, edit
+`tools/art/pieces` and run Blender 5.2 or later from this directory:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/pieces/build.py
+```
+
+It needs no add-ons and takes a few minutes. The bakes are seeded, so a rerun gives
+the same files. `-- --samples 16` after the command bakes faster for a trial, and
+`-- --output <dir>` writes to the `models` and `textures` folders of another
+directory.
+
+The settlement, city, road and robber share one set of maps without a hue, which
+the game tints with the player's colour. `board_shapes.py` keeps the UV layouts of
+the tile and the token, since their pictures are drawn for them.
+
+## Development card faces
+
+The year of plenty, monopoly and victory point faces are rendered from the Blender
+scenes in `tools/art/cards`. The other card faces are supplied pictures. With Blender
+5.2 on the `PATH`, run from this directory:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/cards/cards.py
+```
+
+It writes `assets/card_<name>.png` for each card. Name cards after a `--` to render only
+those, and add `--samples 16 --out <folder>` for a quick look in another folder.
+
+The game only reads the pictures. To use a picture of your own for one of these cards,
+save it over the card's file, 1024 pixels square and framed like `assets/card_knight.png`,
+and remove the card from `cards.py` and its scene from `scenes.py`.

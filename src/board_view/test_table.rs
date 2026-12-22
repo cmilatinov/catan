@@ -1,0 +1,184 @@
+//! The whole table in a headless scene, driven by clicks and typed text for the tests of
+//! the screens before a game.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use calyx_engine::component::ComponentCamera;
+use calyx_engine::net::Network;
+use calyx_engine::registries::Registries;
+use calyx_engine::runtime::HostCommand;
+use calyx_engine::scene::GameObject;
+use calyx_engine::test_support::{
+    test_registries, test_registries_with_assets, HeadlessSceneRunner, SceneBuilder, TestAssets,
+};
+use calyx_engine::ui::{Theme, UiArena, UiInput, UiPoint, UiRect, UiRuntime, UiSize};
+use egui::{Event, PointerButton, Pos2};
+
+use super::BoardController;
+use crate::online_session::Launch;
+use crate::orbit_camera::ComponentOrbitCamera;
+use crate::rules::GameState;
+
+/// A table with a board controller and a camera, played by clicking its HUD.
+pub(super) struct Table {
+    registries: Registries,
+    runner: HeadlessSceneRunner,
+    board: GameObject,
+    camera: GameObject,
+}
+
+impl Table {
+    /// A table whose scene has no assets, so no game starts on it.
+    pub(super) fn new() -> Self {
+        Self::over(test_registries())
+    }
+
+    /// A table with the game's models and textures.
+    pub(super) fn with_models() -> Self {
+        Self::over(test_registries_with_assets(vec![
+            engine_assets().engine_root().to_owned(),
+            game_assets().to_owned(),
+        ]))
+    }
+
+    fn over(registries: Registries) -> Self {
+        let mut builder = SceneBuilder::new(registries.clone());
+        let board = builder.spawn("Board");
+        builder.add_component(board, BoardController::default());
+        let camera = builder.spawn("Camera");
+        builder.add_component(camera, ComponentCamera::default());
+        builder.add_component(camera, ComponentOrbitCamera::default());
+        let mut runner = HeadlessSceneRunner::from_scene(builder.finish());
+        runner.step();
+        Self {
+            registries,
+            runner,
+            board,
+            camera,
+        }
+    }
+
+    /// One frame, with the network moved on first as the player does.
+    pub(super) fn step(&mut self) -> Vec<HostCommand> {
+        let resources = self.runner.resources_mut();
+        let mut network = std::mem::take(&mut resources.network);
+        network.update(&mut resources.time);
+        network.update_scene(self.runner.scene_mut(), &self.registries);
+        self.runner.resources_mut().network = network;
+        self.runner.step()
+    }
+
+    /// Opens an online game as the environment variables do.
+    pub(super) fn open_online(&mut self, launch: &Launch) {
+        let mut network = Network::default();
+        self.write(|board| board.open_online(launch, &mut network));
+        self.runner.resources_mut().network = network;
+    }
+
+    pub(super) fn network(&self) -> &Network {
+        &self.runner.resources().network
+    }
+
+    pub(super) fn read<R>(&self, read: impl FnOnce(&BoardController) -> R) -> R {
+        let scene = self.runner.scene();
+        scene
+            .read_component(self.board, read)
+            .expect("the board controller")
+    }
+
+    pub(super) fn write<R>(&mut self, write: impl FnOnce(&mut BoardController) -> R) -> R {
+        let scene = self.runner.scene_mut();
+        scene
+            .write_component(self.board, write)
+            .expect("the board controller")
+    }
+
+    /// The game on the table, once one started.
+    pub(super) fn game(&self) -> Option<GameState> {
+        self.read(|board| board.session.as_ref().map(|session| session.state.clone()))
+    }
+
+    /// Where the runner's screen shows the element `id`.
+    pub(super) fn centre_of(&self, id: &str) -> Option<Pos2> {
+        let viewport = UiRect::from_min_size(UiPoint::new(0.0, 0.0), UiSize::new(1280.0, 720.0));
+        let mut ui = UiArena::default();
+        let root = self.runner.scene().build_hud(&mut ui, viewport)?;
+        let input = UiInput::default();
+        let frame = UiRuntime::default().frame(&ui, root, viewport, input, &Theme::default());
+        let rect = frame.layout.find(&id.into())?.rect;
+        Some(Pos2::new(
+            (rect.min.x + rect.max.x) * 0.5,
+            (rect.min.y + rect.max.y) * 0.5,
+        ))
+    }
+
+    /// Clicks the element `id` and returns what the game asked of its host.
+    pub(super) fn click(&mut self, id: &str) -> Vec<HostCommand> {
+        let at = self
+            .centre_of(id)
+            .unwrap_or_else(|| panic!("{id} is on screen"));
+        self.runner.move_pointer(at);
+        self.runner.press_pointer_button(at, PointerButton::Primary);
+        self.step();
+        self.runner
+            .release_pointer_button(at, PointerButton::Primary);
+        self.step();
+        self.step()
+    }
+
+    pub(super) fn type_text(&mut self, text: &str) {
+        self.runner.enqueue_event(Event::Text(text.to_owned()));
+        self.step();
+        self.step();
+    }
+
+    pub(super) fn names(&self) -> Vec<String> {
+        let read = |board: &BoardController| {
+            let players = board.front.setup().players();
+            players.into_iter().map(|seat| seat.name).collect()
+        };
+        self.read(read)
+    }
+
+    pub(super) fn camera_drifts(&self) -> bool {
+        self.runner
+            .scene()
+            .read_component(self.camera, |rig: &ComponentOrbitCamera| rig.drifting)
+            .expect("the orbit camera")
+    }
+}
+
+/// A copy of the engine's assets for this test run, as loading assets rewrites their meta
+/// files.
+fn engine_assets() -> &'static TestAssets {
+    static ASSETS: OnceLock<TestAssets> = OnceLock::new();
+    ASSETS.get_or_init(TestAssets::engine)
+}
+
+/// A copy of the game's models and of the images the board is made of.
+fn game_assets() -> &'static Path {
+    static ASSETS: OnceLock<PathBuf> = OnceLock::new();
+    ASSETS.get_or_init(|| {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-assets");
+        copy_files(&source, &target);
+        for folder in ["models", "textures"] {
+            copy_files(&source.join(folder), &target.join(folder));
+        }
+        target
+    })
+}
+
+/// Copies the files directly in `source`.
+fn copy_files(source: &Path, target: &Path) {
+    fs::create_dir_all(target).expect("the copy's folder");
+    for entry in fs::read_dir(source).expect("the game's assets") {
+        let path = entry.expect("an asset").path();
+        if path.is_file() {
+            let name = path.file_name().expect("a file has a name");
+            fs::copy(&path, target.join(name)).expect("the asset's copy");
+        }
+    }
+}
