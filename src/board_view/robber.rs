@@ -25,13 +25,15 @@ use crate::rules::{
 use super::hand::CardId;
 use super::hand_motion::DialogHand;
 use super::local_seat::LocalSeat;
-use super::pieces::{pick_pointer, PLACE_ACTION};
+use super::pieces::{pick_pointer, PIECE_MAPS, PLACE_ACTION};
 use super::screens::{
     self, dialog_title, handover, player_label, resource_name, HudPointer, Screen, BUTTON_HEIGHT,
     DIALOG_PADDING,
 };
 use super::style::LABEL;
-use super::{model_transform, BoardView, Finish, ViewResult, TILE_RADIUS, TILE_TOP};
+use super::{
+    model_transform, BoardView, Finish, Maps, ViewResult, PIECE_SCALE, TILE_RADIUS, TILE_TOP,
+};
 
 mod discard;
 use discard::{DiscardHand, PICKED_ROW};
@@ -43,7 +45,6 @@ const VICTIM_SWATCH: f32 = 12.0;
 const OUTCOME_HEIGHT: f32 = 140.0;
 /// How far from a tile's centre a click still picks the tile.
 const TILE_PICK_RADIUS: f32 = TILE_RADIUS * 0.85;
-const ROBBER_SCALE: f32 = TILE_RADIUS * 0.009;
 /// The robber stands beside a number token rather than on it.
 const ROBBER_TOKEN_OFFSET: f32 = TILE_RADIUS * 0.45;
 /// The highlight disc around the number token of a tile the robber may move to.
@@ -406,7 +407,7 @@ impl RobberBoard {
         let assets = view.registries.assets();
         let mesh: AssetRef<Mesh> = Some(assets.load("models/robber")?).into();
         let hint_mesh = Some(assets.cylinder()?).into();
-        let material = view.material("robber", None, ROBBER_TINT, Finish::Sheen)?;
+        let material = view.material("robber", PIECE_MAPS, ROBBER_TINT, Finish::Mapped)?;
         let tile = state.board().robber;
         let model = view.place(
             mesh,
@@ -418,7 +419,12 @@ impl RobberBoard {
             model,
             tile,
             hint_mesh,
-            hint_material: view.material("robber_hint", None, HINT_TINT, Finish::Matte)?,
+            hint_material: view.material(
+                "robber_hint",
+                Maps::default(),
+                HINT_TINT,
+                Finish::Matte,
+            )?,
             hints: None,
         })
     }
@@ -479,7 +485,7 @@ fn robber_transform(state: &GameState, tile: TileId) -> Transform {
     if state.board().tile(tile).token.is_some() {
         at.x += ROBBER_TOKEN_OFFSET;
     }
-    model_transform(at, TILE_TOP, ROBBER_SCALE)
+    model_transform(at, TILE_TOP, PIECE_SCALE)
 }
 
 /// A thin disc under the number token, wider than the token so it shows as a ring.

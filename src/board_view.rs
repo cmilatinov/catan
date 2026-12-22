@@ -37,6 +37,8 @@ mod front_flow_tests;
 mod hand;
 mod hand_motion;
 mod local_seat;
+#[cfg(test)]
+mod model_tests;
 mod moves;
 #[cfg(test)]
 mod online_flow_tests;
@@ -75,6 +77,8 @@ use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, LEAVE_ONLINE, NEW_GAME}
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
 const TILE_TOP: f32 = TILE_RADIUS * 0.06951;
+/// The pieces and the robber are modelled for a board whose tiles have a radius of 1.
+const PIECE_SCALE: f32 = TILE_RADIUS;
 const TOKEN_SCALE: f32 = TILE_RADIUS * 0.29;
 const TOKEN_Y: f32 = TILE_TOP + TOKEN_SCALE * 0.088366;
 
@@ -836,7 +840,8 @@ impl BoardView<'_> {
                 Terrain::Desert => "tile_desert",
             };
             let center = grid.tile_position(tile, TILE_RADIUS);
-            let material = self.material(texture, Some(texture), [1.0; 4], Finish::Matte)?;
+            let material =
+                self.material(texture, Maps::picture(texture), [1.0; 4], Finish::Matte)?;
             self.place(
                 tile_model.clone(),
                 format!("{:?} tile {}", data.terrain, tile.index() + 1),
@@ -846,7 +851,8 @@ impl BoardView<'_> {
 
             if let Some(number) = data.token {
                 let texture = format!("token_{number:02}");
-                let material = self.material(&texture, Some(&texture), [1.0; 4], Finish::Matte)?;
+                let material =
+                    self.material(&texture, Maps::picture(&texture), [1.0; 4], Finish::Matte)?;
                 self.place(
                     token_model.clone(),
                     format!("Number token {number}"),
@@ -868,7 +874,7 @@ impl BoardView<'_> {
             let texture = format!("port_{ratio}_to_1");
             let material = self.material(
                 &format!("port_{kind}"),
-                Some(&texture),
+                Maps::picture(&texture),
                 color,
                 Finish::Matte,
             )?;
@@ -917,7 +923,7 @@ impl BoardView<'_> {
     fn material(
         &self,
         name: &str,
-        texture: Option<&str>,
+        maps: Maps<'_>,
         tint: [f32; 4],
         finish: Finish,
     ) -> ViewResult<AssetRef<Material>> {
@@ -931,10 +937,10 @@ impl BoardView<'_> {
         material.set_variable("base_color_factor", ShaderVariableValue::Color(tint));
         material.set_variable("roughness", ShaderVariableValue::Float(finish.roughness()));
         material.set_variable("metallic", ShaderVariableValue::Float(0.0));
-        if let Some(texture) = texture {
+        for (slot, texture) in maps.slots() {
             let texture: AssetHandle<Texture> = assets.load(texture)?;
             material.set_variable(
-                "base_color_texture",
+                slot,
                 ShaderVariableValue::Texture2D(MaterialTexture::Asset(Some(texture).into())),
             );
         }
@@ -942,19 +948,49 @@ impl BoardView<'_> {
     }
 }
 
-/// How a board material reflects the lamp: printed card and tile surfaces stay matte,
-/// while the lacquered pieces and the robber show a slight sheen.
+/// The maps of a board material, by asset name. The shader uses its plain default for a map
+/// that is not set.
+#[derive(Clone, Copy, Debug, Default)]
+struct Maps<'a> {
+    base_colour: Option<&'a str>,
+    normal: Option<&'a str>,
+    roughness: Option<&'a str>,
+}
+
+impl<'a> Maps<'a> {
+    /// Only a base colour: the flat picture `texture`.
+    fn picture(texture: &'a str) -> Self {
+        Self {
+            base_colour: Some(texture),
+            ..Self::default()
+        }
+    }
+
+    /// The set maps with the shader variable each one fills.
+    fn slots(self) -> impl Iterator<Item = (&'static str, &'a str)> {
+        [
+            ("base_color_texture", self.base_colour),
+            ("normal_texture", self.normal),
+            ("metallic_roughness_texture", self.roughness),
+        ]
+        .into_iter()
+        .filter_map(|(slot, map)| Some((slot, map?)))
+    }
+}
+
+/// How a board material reflects the lamp: printed card and tile surfaces are evenly matte,
+/// while the painted pieces and the dice carry their sheen in a roughness map.
 #[derive(Clone, Copy, Debug)]
 enum Finish {
     Matte,
-    Sheen,
+    Mapped,
 }
 
 impl Finish {
     fn roughness(self) -> f32 {
         match self {
             Finish::Matte => 0.82,
-            Finish::Sheen => 0.5,
+            Finish::Mapped => 1.0,
         }
     }
 }

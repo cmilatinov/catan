@@ -2,10 +2,9 @@
 //! plays a throw's recording back before the roll applies, on the machine that rolled and on
 //! every other machine of an online game alike.
 
-use calyx_engine::assets::material::{Material, MaterialTexture, ShaderVariableValue};
+use calyx_engine::assets::material::Material;
 use calyx_engine::assets::mesh::Mesh;
-use calyx_engine::assets::texture::Texture;
-use calyx_engine::assets::{AssetHandle, AssetRef};
+use calyx_engine::assets::AssetRef;
 use calyx_engine::component::ComponentTransform;
 use calyx_engine::math::Transform;
 use calyx_engine::scene::{GameObject, Scene};
@@ -17,10 +16,7 @@ use crate::dice::{
 use crate::online::Recording;
 use crate::rules::ThrowSeed;
 
-use super::{BoardView, ViewResult};
-
-/// Dice are polished: glossier than the board's card and wood.
-const DIE_ROUGHNESS: f32 = 0.26;
+use super::{BoardView, Finish, Maps, ViewResult};
 
 /// The dice models, and the recording they play back while they tumble.
 pub(super) struct DiceView {
@@ -123,20 +119,11 @@ fn die_transform(pose: &DiePose) -> Transform {
 }
 
 fn die_material(view: &BoardView<'_>, texture: &str) -> ViewResult<AssetRef<Material>> {
-    let assets = view.registries.assets();
-    let key = format!("catan/board_materials/{texture}");
-    if let Ok(material) = assets.load::<Material>(&key) {
-        return Ok(Some(material).into());
-    }
-    let shader = assets.load("shaders/mesh/pbr")?;
-    let mut material = Material::from_shader(view.registries, shader);
-    material.set_variable("base_color_factor", ShaderVariableValue::Color([1.0; 4]));
-    material.set_variable("roughness", ShaderVariableValue::Float(DIE_ROUGHNESS));
-    material.set_variable("metallic", ShaderVariableValue::Float(0.0));
-    let texture: AssetHandle<Texture> = assets.load(texture)?;
-    material.set_variable(
-        "base_color_texture",
-        ShaderVariableValue::Texture2D(MaterialTexture::Asset(Some(texture).into())),
-    );
-    Ok(Some(assets.create(key, material)?).into())
+    let base_colour = format!("textures/{texture}");
+    let maps = Maps {
+        base_colour: Some(&base_colour),
+        normal: Some("textures/die_normal"),
+        roughness: Some("textures/die_roughness"),
+    };
+    view.material(texture, maps, [1.0; 4], Finish::Mapped)
 }

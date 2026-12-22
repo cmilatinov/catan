@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "1cc69b00-73b2-fdab-bdce-9124b8f1bb9a",
+    "name": "textures/pieces_base",
+    "display_name": "pieces_base",
+    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+  },
+  "inner": []
+}
