@@ -45,6 +45,7 @@ mod moves;
 mod online_flow_tests;
 mod online_game;
 mod pieces;
+mod played_card;
 mod player_trade;
 mod randomness;
 mod robber;
@@ -73,6 +74,7 @@ use local_seat::LocalSeat;
 use moves::{report_refusal, Move};
 use online_game::{OnlineGame, Stop};
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
+use played_card::{Play, PlayedCards};
 use player_trade::TradeDialog;
 use robber::{pick_tile, RobberDialog, RobberFlow};
 use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, CLOSE_GAME, LEAVE_ONLINE};
@@ -152,6 +154,8 @@ struct BoardSession {
     spot: Option<HudSpot>,
     /// The produced cards on their way to their receivers.
     flights: Flights,
+    /// The development cards just played, shown over the table one after the other.
+    played: PlayedCards,
     /// The development card being dragged out of the hand.
     drag: CardDrag,
     /// The cards of the hand on the screen as they move.
@@ -164,6 +168,7 @@ impl BoardSession {
     /// already happened.
     fn advance(&mut self, view: &mut BoardView<'_>, seconds: f32) {
         self.flights.advance(seconds);
+        self.played.advance(seconds);
         self.pieces.animate(view.scene, seconds);
         self.dice.advance(view.scene, seconds);
         self.show_arrived(view);
@@ -270,12 +275,27 @@ impl BoardSession {
     fn show(&mut self, view: &mut BoardView<'_>, events: &[Event]) {
         self.build = None;
         self.flights.start(events);
+        self.reveal_plays(events);
         self.pieces.show(view, self.state.grid(), events);
         self.robber.applied(&self.state, self.seat, events);
         self.trade.follow(&self.state, self.seat);
         self.bank.applied(events);
         self.development.applied(events);
         self.refresh_hints(view);
+    }
+
+    /// Shows everyone the development card played in `events`, if one was. The card a player
+    /// sees leave the hand on their screen is the one that shows, unless another shows now.
+    fn reveal_plays(&mut self, events: &[Event]) {
+        for play in events.iter().filter_map(Play::of) {
+            let face = CardFace::Development(play.card);
+            let from = if self.played.is_empty() {
+                self.hand.take(play.player, face)
+            } else {
+                None
+            };
+            self.played.show(play, from);
+        }
     }
 
     /// Passes input to the cards dialog and returns whether it took it: the dialog is open,
@@ -425,7 +445,15 @@ impl BoardSession {
             flights: &self.flights,
             origin: &origin,
         };
-        screens::play(ui, viewport, &self.state, turn, dialogs, flights)
+        screens::play(
+            ui,
+            viewport,
+            &self.state,
+            turn,
+            dialogs,
+            flights,
+            self.played.shown(),
+        )
     }
 
     /// Where the centre of `tile` is drawn in `viewport`, while the camera sees it.
@@ -547,7 +575,8 @@ impl ComponentHud for BoardController {
                 },
                 Some(session) => match session.state.phase() {
                     Phase::GameOver { winner } => {
-                        screens::win(ui, viewport, &session.state, session.seat, winner)
+                        let played = session.played.shown();
+                        screens::win(ui, viewport, &session.state, session.seat, winner, played)
                     }
                     _ => session.play_screen(ui, viewport, ctx.scene),
                 },
@@ -597,16 +626,20 @@ impl BoardController {
         }
         self.start_upcoming(ctx);
         drift_camera(ctx.scene, self.session.is_none());
+        let seconds = resources.time.delta_time;
         match self.session.as_ref().map(|session| session.state.phase()) {
             None if paused || self.starting() => {}
             None if self.online.lobby().is_some() => self.update_lobby(resources, input),
             None => self.update_front(resources, input),
             Some(Phase::GameOver { .. }) => {
+                if let Some(session) = &mut self.session {
+                    session.played.advance(seconds);
+                }
                 if input.hud_clicked(CLOSE_GAME) {
                     self.close_game(ctx, &mut resources.network);
                 }
             }
-            Some(_) => self.play(ctx, (!paused).then_some(input), resources.time.delta_time),
+            Some(_) => self.play(ctx, (!paused).then_some(input), seconds),
         }
     }
 
@@ -878,6 +911,7 @@ impl BoardController {
             hovered: None,
             spot: None,
             flights: Flights::default(),
+            played: PlayedCards::default(),
             drag: CardDrag::default(),
             hand: HandMotion::default(),
         };

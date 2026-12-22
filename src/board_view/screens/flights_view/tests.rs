@@ -65,7 +65,7 @@ fn play_layout(
     };
     let mut ui = UiArena::default();
     let view = FlightView { flights, origin };
-    let root = play(&mut ui, viewport(), state, turn, dialogs, view);
+    let root = play(&mut ui, viewport(), state, turn, dialogs, view, None);
     layout_tree(
         &ui,
         root,

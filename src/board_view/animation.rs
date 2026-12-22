@@ -40,6 +40,19 @@ pub(super) mod ease {
         }
     }
 
+    /// Fast at first, slow at the end.
+    pub(in super::super) fn out_cubic(progress: f32) -> f32 {
+        let rest = 1.0 - progress.clamp(0.0, 1.0);
+        1.0 - rest * rest * rest
+    }
+
+    /// Fast at first, a tenth too far, then back to the end.
+    pub(in super::super) fn out_back(progress: f32) -> f32 {
+        const PULL: f32 = 1.70158;
+        let rest = progress.clamp(0.0, 1.0) - 1.0;
+        1.0 + rest * rest * ((PULL + 1.0) * rest + PULL)
+    }
+
     /// Falling under gravity, then two small bounces before it settles.
     pub(in super::super) fn out_bounce(progress: f32) -> f32 {
         const STRENGTH: f32 = 7.5625;
@@ -269,7 +282,7 @@ pub(super) fn screen_point(
     ))
 }
 
-fn lerp(from: f32, to: f32, progress: f32) -> f32 {
+pub(super) fn lerp(from: f32, to: f32, progress: f32) -> f32 {
     from + (to - from) * progress
 }
 
