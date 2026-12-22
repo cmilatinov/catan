@@ -40,11 +40,16 @@ nothing is a title. A box that fits its text measures the text and never guesses
 
 A button takes a role, and the role alone decides its look.
 
+A step that only asks for cards from the player's hand opens no dialog: they click the cards
+in the hand, and the button at the bottom right of the screen submits them. It takes no click
+until the pick is complete, and the prompt line above it says what is asked.
+
 ## Control hints
 
 - A control is explained by an icon of the mouse button or key with a short action beside
   it, such as a right click and "Lower count". Never write the control in words.
-- Hints sit at the bottom left of the dialog.
+- Hints sit at the bottom left of the dialog. A step on the play screen itself, such as the
+  discard on a 7, has them in a small box at the bottom left of the screen.
 - Hints are small and muted. A player looks for them when stuck; they should not be the
   first thing anyone reads.
 

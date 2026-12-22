@@ -137,6 +137,17 @@ fn idle(hand: &HandMotion, build: Option<Placement>) -> TurnView<'_> {
 }
 
 #[test]
+fn the_discard_prompt_counts_the_cards_and_knows_one_from_many() {
+    let owing = |owed| OwedDiscard {
+        owed,
+        picked: 0,
+        confirm: None,
+    };
+    assert_eq!(owing(1).prompt(), "You must discard 1 card");
+    assert_eq!(owing(5).prompt(), "You must discard 5 cards");
+}
+
+#[test]
 fn the_roll_waits_while_the_dice_tumble() {
     let hand = HandMotion::default();
     let state = after_setup(7);

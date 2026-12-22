@@ -6,7 +6,8 @@ use calyx_engine::runtime::HostCommand;
 use calyx_engine::test_support::test_game_context;
 
 use super::online_game::OnlineGame;
-use super::screens::LEAVE_ONLINE;
+use super::screens::{CLOSE_GAME, LEAVE_ONLINE};
+use super::test_games::won_game;
 use super::test_table::Table;
 use crate::online_session::{Ending, OnlineSession};
 use crate::rules::{Action, Phase, PlayerId, SetupStep};
@@ -78,6 +79,19 @@ fn a_client_whose_host_left_reads_it_and_returns_to_the_menu() {
 #[test]
 fn the_camera_drifts_behind_the_menu() {
     assert!(Table::new().camera_drifts());
+}
+
+#[test]
+fn a_won_local_game_leads_to_a_new_game() {
+    let mut table = Table::with_models();
+    table.click("menu-local-game");
+    table.click("setup-start");
+    table.step_until_the_game();
+    table.write(|board| board.session.as_mut().expect("a game").state = won_game());
+    table.step();
+    assert!(table.texts().contains(&"New game".to_owned()));
+    table.click(CLOSE_GAME);
+    assert!(table.centre_of("setup-start").is_some());
 }
 
 #[test]

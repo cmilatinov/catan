@@ -75,7 +75,7 @@ use online_game::{OnlineGame, Stop};
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
 use robber::{pick_tile, RobberDialog, RobberFlow};
-use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, LEAVE_ONLINE, NEW_GAME};
+use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, CLOSE_GAME, LEAVE_ONLINE};
 use upcoming::Upcoming;
 
 const TILE_RADIUS: f32 = 1.25;
@@ -528,7 +528,7 @@ impl ComponentHud for BoardController {
                 },
                 Some(session) => match session.state.phase() {
                     Phase::GameOver { winner } => {
-                        screens::win(ui, viewport, &session.state, winner)
+                        screens::win(ui, viewport, &session.state, session.seat, winner)
                     }
                     _ => session.play_screen(ui, viewport, ctx.scene),
                 },
@@ -583,7 +583,7 @@ impl BoardController {
             None if self.online.lobby().is_some() => self.update_lobby(resources, input),
             None => self.update_front(resources, input),
             Some(Phase::GameOver { .. }) => {
-                if input.hud_clicked(NEW_GAME) {
+                if input.hud_clicked(CLOSE_GAME) {
                     self.close_game(ctx, &mut resources.network);
                 }
             }

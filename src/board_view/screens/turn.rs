@@ -1,6 +1,7 @@
 //! The active player's turn: the phase button in the bottom right that rolls or ends the
 //! turn, the prompt line above it that says what to do next, and their hand fanned out
-//! along the bottom, from which they drag development cards to play them.
+//! along the bottom, from which they drag development cards to play them. A player who must
+//! discard after a 7 gets the same button and prompt for it, whoever's turn it is.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
@@ -16,7 +17,8 @@ use super::super::style::{BACKGROUND, BORDER, LABEL};
 use super::action_column::{self, ColumnItem};
 use super::tooltip::HudSpot;
 use super::{
-    corners, hud_scale, player_label, scaled, scoreboard_rect, waiting, ButtonRole, Screen, MARGIN,
+    corners, hud_scale, player_label, scaled, scoreboard_rect, waiting, ButtonRole, Hint,
+    MouseButton, Screen, MARGIN,
 };
 
 const ROLL: &str = "catan-roll";
@@ -29,6 +31,12 @@ const PROMPT_MAX_WIDTH: f32 = 330.0;
 const PROMPT_HEIGHT: f32 = 36.0;
 const PROMPT_GAP: f32 = 8.0;
 const PROMPT_PADDING: f32 = 12.0;
+
+/// What a click does to a card while its player discards.
+const DISCARD_HINT: Hint = Hint {
+    button: MouseButton::Left,
+    action: "Pick or put back",
+};
 
 /// A turn button the player clicked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,14 +218,54 @@ pub(super) fn controls(
         status(state, turn)
     };
     if !prompt.is_empty() {
-        let text = screen.text_width(&prompt, LABEL);
-        prompt_line(&mut screen, corners(prompt_rect(viewport, text)), prompt);
+        prompt_line(&mut screen, viewport, prompt);
     }
     screen.root
 }
 
-/// Draws `prompt` in the box at `rect`.
-fn prompt_line(screen: &mut Screen<'_>, rect: [f32; 4], prompt: String) {
+/// The discard after a 7 that the player at the screen owes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in super::super) struct OwedDiscard {
+    pub(in super::super) owed: u32,
+    /// How many cards of the hand are picked for it.
+    pub(in super::super) picked: u32,
+    /// The id the button takes clicks as, once the pick can be discarded.
+    pub(in super::super) confirm: Option<String>,
+}
+
+impl OwedDiscard {
+    fn prompt(&self) -> String {
+        match self.owed {
+            1 => "You must discard 1 card".to_owned(),
+            owed => format!("You must discard {owed} cards"),
+        }
+    }
+
+    fn label(&self) -> String {
+        format!("Discard {}/{}", self.picked, self.owed)
+    }
+}
+
+/// The controls of a player who picks a discard from their hand: the phase button submits
+/// it, the prompt line says how many cards, and the bottom left explains the mouse.
+pub(super) fn discard_controls(
+    ui: &mut UiArena,
+    viewport: UiRect,
+    discard: &OwedDiscard,
+) -> UiNodeHandle {
+    let mut screen = Screen::new(ui, viewport, (0.0, 0.0), hud_scale(viewport));
+    let button = phase_rect(viewport);
+    let id = discard.confirm.as_deref();
+    let role = ButtonRole::Primary;
+    screen.button(corners(button), &discard.label(), id, role);
+    prompt_line(&mut screen, viewport, discard.prompt());
+    screen.hint_box(UiPoint::new(MARGIN, button.max.y), &[DISCARD_HINT]);
+    screen.root
+}
+
+/// Draws `prompt` above the phase button.
+fn prompt_line(screen: &mut Screen<'_>, viewport: UiRect, prompt: String) {
+    let rect = corners(prompt_rect(viewport, screen.text_width(&prompt, LABEL)));
     let [left, top, width, height] = rect;
     screen.panel(rect, BACKGROUND);
     screen.outline(rect, BORDER);
