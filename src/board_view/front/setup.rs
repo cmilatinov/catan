@@ -5,8 +5,10 @@ use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiPoint, UiRect};
 
 use crate::rules::{PlayerColour, PlayerId, Seat};
 
-use super::super::screens::{colour_name, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
-use super::super::style::{CAPTION, INK, TITLE};
+use super::super::screens::{
+    colour_name, ButtonRole, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
+};
+use super::super::style::{CAPTION, FOREGROUND, TITLE};
 use super::colours::{ColourRow, COLOUR_SIDE};
 use super::NAME_MAX_CHARS;
 
@@ -130,7 +132,8 @@ impl Setup {
             let rect = [COLOURS_LEFT + 95.0 * index as f32, 16.0, 91.0, ROW_HEIGHT];
             let label = format!("{count} players");
             let selected = count == self.playing;
-            screen.button(rect, &label, Some(&count_id(count)), selected);
+            let role = ButtonRole::Choice { chosen: selected };
+            screen.button(rect, &label, Some(&count_id(count)), role);
         }
         for (row, (player, seat)) in self.playing_seats().enumerate() {
             let top = ROWS_TOP + ROW_STEP * row as f32;
@@ -157,20 +160,11 @@ impl Setup {
     }
 
     fn footer(&self, screen: &mut Screen<'_>, top: f32) {
-        let start_left = 114.0;
-        screen.button(
-            [DIALOG_PADDING, top, 86.0, BUTTON_HEIGHT],
-            "Back",
-            Some(BACK),
-            false,
-        );
-        let rect = [
-            start_left,
-            top,
-            WIDTH - DIALOG_PADDING - start_left,
-            BUTTON_HEIGHT,
+        let actions = [
+            FooterAction::secondary("Back", Some(BACK)),
+            FooterAction::primary("Start game", Some(START)),
         ];
-        screen.button(rect, "Start game", Some(START), true);
+        screen.footer(WIDTH, top, &[], &actions);
         if self.start_failed {
             screen.text(
                 [
@@ -180,7 +174,7 @@ impl Setup {
                     18.0,
                 ],
                 "Could not start the game.",
-                CAPTION.coloured(INK),
+                CAPTION.coloured(FOREGROUND),
             );
         }
     }

@@ -11,7 +11,7 @@ use crate::rules::{Action, GameState, Phase, PlayerId, ResourceCounts};
 
 use super::super::pieces::Placement;
 use super::super::player_trade::TRADE_OPEN;
-use super::super::style::{DISABLED, INK};
+use super::super::style::{DISABLED_FOREGROUND, PRIMARY};
 use super::{hud_scale, scaled, Screen, MARGIN};
 
 const BUILD_ROAD: &str = "catan-build-road";
@@ -180,7 +180,15 @@ pub(super) fn column(
             UiPoint::new(rect.min.x + inset, rect.min.y + inset),
             UiSize::new(ICON_SIZE, ICON_SIZE),
         );
-        screen.image(icon, item.icon(), if available { INK } else { DISABLED });
+        screen.image(
+            icon,
+            item.icon(),
+            if available {
+                PRIMARY
+            } else {
+                DISABLED_FOREGROUND
+            },
+        );
     }
     screen.root
 }

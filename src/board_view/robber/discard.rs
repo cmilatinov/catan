@@ -10,8 +10,8 @@ use crate::rules::{Action, GameState, PlayerId, Resource};
 use super::super::hand::{self, CardFace, CardId, HandLayout, Selection};
 use super::super::hand_motion::ShownHand;
 use super::super::screens::{
-    self, dialog_title, hand_area, player_label, HudPointer, ResourceRow, RowCards, Screen,
-    BUTTON_HEIGHT, DIALOG_PADDING,
+    self, dialog_title, hand_area, player_label, FooterAction, Hint, HudPointer, MouseButton,
+    ResourceRow, RowCards, Screen, DIALOG_PADDING,
 };
 use super::super::style::NOTE;
 use super::RobberClick;
@@ -165,7 +165,11 @@ impl DiscardHand {
         screen.text(counter, self.counter(), NOTE);
         let confirm = self.can_confirm(state);
         let id = confirm.then(|| RobberClick::Confirm.id());
-        let rect = [DIALOG_PADDING, CONFIRM_TOP, width, BUTTON_HEIGHT];
-        screen.button(rect, "Discard", id.as_deref(), confirm);
+        let hint = Hint {
+            button: MouseButton::Left,
+            action: "Pick card",
+        };
+        let discard = FooterAction::primary("Discard", id);
+        screen.footer(WIDTH, CONFIRM_TOP, &[hint], &[discard]);
     }
 }

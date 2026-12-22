@@ -14,7 +14,8 @@ use crate::rules::{Action, DevelopmentCard, Event, GameState, Phase, Resource, R
 
 use super::hand::{CardFace, CardId};
 use super::screens::{
-    dialog_title, resource_name, ResourceRow, RowCards, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
+    dialog_title, resource_name, FooterAction, ResourceRow, RowCards, Screen, BUTTON_HEIGHT,
+    DIALOG_PADDING,
 };
 use super::style::{TextStyle, LABEL, NOTE};
 
@@ -25,7 +26,6 @@ const ROW_CARD_WIDTH: f32 = 60.0;
 /// The top of the buttons under the resource row.
 const BUTTON_TOP: f32 = 170.0;
 const HEIGHT: f32 = BUTTON_TOP + BUTTON_HEIGHT + DIALOG_PADDING;
-const BUTTON_WIDTH: f32 = 104.0;
 const RESULT_HEIGHT: f32 = 140.0;
 
 /// The row year of plenty picks its cards from.
@@ -310,17 +310,15 @@ fn year_of_plenty_view(
     };
     let at = UiPoint::new(DIALOG_PADDING, ROW_TOP);
     screen.resource_row(PLENTY_ROW, at, ROW_CARD_WIDTH, row);
-    back_button(&mut screen);
     let clear = (picked.total() > 0).then(|| DialogButton::Clear.id());
-    let middle = (WIDTH - BUTTON_WIDTH) * 0.5;
-    let clear_rect = [middle, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT];
-    screen.button(clear_rect, "Clear", clear.as_deref(), false);
     let action = Action::play_year_of_plenty(state.active_player(), picked);
     let take = state.check(&action).is_ok();
-    let id = take.then(|| DialogButton::Take.id());
-    let right = WIDTH - DIALOG_PADDING - BUTTON_WIDTH;
-    let take_rect = [right, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT];
-    screen.button(take_rect, "Take", id.as_deref(), take);
+    let actions = [
+        back_action(),
+        FooterAction::secondary("Clear", clear),
+        FooterAction::primary("Take", take.then(|| DialogButton::Take.id())),
+    ];
+    screen.footer(WIDTH, BUTTON_TOP, &[], &actions);
     screen.root
 }
 
@@ -336,7 +334,7 @@ fn monopoly_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNod
     };
     let at = UiPoint::new(DIALOG_PADDING, ROW_TOP);
     screen.resource_row(MONOPOLY_ROW, at, ROW_CARD_WIDTH, row);
-    back_button(&mut screen);
+    screen.footer(WIDTH, BUTTON_TOP, &[], &[back_action()]);
     screen.root
 }
 
@@ -354,16 +352,14 @@ fn monopoly_taken_view(
     let resource = resource_name(resource).to_lowercase();
     let text = format!("Took {count} {resource} {cards} from the other players");
     note(&mut screen, text, LABEL);
-    let width = WIDTH - 2.0 * DIALOG_PADDING;
-    let rect = [DIALOG_PADDING, 84.0, width, BUTTON_HEIGHT];
-    screen.button(rect, "Done", Some(&DialogButton::Close.id()), true);
+    let done = FooterAction::primary("Done", Some(DialogButton::Close.id()));
+    screen.footer(WIDTH, 84.0, &[], &[done]);
     screen.root
 }
 
 /// Leaves the dialog, keeping the card in the hand.
-fn back_button(screen: &mut Screen<'_>) {
-    let rect = [DIALOG_PADDING, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT];
-    screen.button(rect, "Back", Some(&DialogButton::Back.id()), false);
+fn back_action() -> FooterAction {
+    FooterAction::secondary("Back", Some(DialogButton::Back.id()))
 }
 
 #[cfg(test)]

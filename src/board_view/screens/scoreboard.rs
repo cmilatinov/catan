@@ -9,7 +9,7 @@ use crate::rules::{GameState, PlayerId};
 
 use super::super::animation::Flights;
 use super::super::hand;
-use super::super::style::{ACCENT, EDGE, LABEL, MUTED, NOTE, PANEL, RAISED};
+use super::super::style::{BACKGROUND, BORDER, LABEL, MUTED, MUTED_FOREGROUND, NOTE, PRIMARY};
 use super::awards::Award;
 use super::{colour_swatch, corners, hud_scale, scaled, Align, Screen, MARGIN};
 
@@ -87,11 +87,11 @@ pub(super) fn scoreboard(
     let scale = hud_scale(viewport);
     let mut screen = Screen::new(ui, viewport, (MARGIN * scale, MARGIN * scale), scale);
     let height = ROW_HEIGHT * state.players().len() as f32;
-    screen.panel([0.0, 0.0, WIDTH, height], PANEL);
+    screen.panel([0.0, 0.0, WIDTH, height], BACKGROUND);
     for seat in 0..state.players().len() {
         row(&mut screen, state, PlayerId::from_index(seat), flights);
     }
-    screen.outline([0.0, 0.0, WIDTH, height], EDGE);
+    screen.outline([0.0, 0.0, WIDTH, height], BORDER);
     screen.root
 }
 
@@ -99,7 +99,7 @@ fn row(screen: &mut Screen<'_>, state: &GameState, id: PlayerId, flights: &Fligh
     let row = row_rect(id);
     let (top, player) = (row.min.y, state.player(id));
     if id == state.active_player() {
-        screen.panel(corners(row), RAISED);
+        screen.panel(corners(row), MUTED);
     }
     let swatch_top = top + (ROW_HEIGHT - SWATCH_SIZE) * 0.5;
     let swatch = [PADDING, swatch_top, SWATCH_SIZE, SWATCH_SIZE];
@@ -109,7 +109,7 @@ fn row(screen: &mut Screen<'_>, state: &GameState, id: PlayerId, flights: &Fligh
     screen.text(name, player.name.clone(), LABEL);
     let card_top = top + (ROW_HEIGHT - CARD_HEIGHT) * 0.5;
     let card = [CARD_X, card_top, CARD_WIDTH, CARD_HEIGHT];
-    screen.thick_outline(card, MUTED, CARD_LINE);
+    screen.thick_outline(card, MUTED_FOREGROUND, CARD_LINE);
     // A card still flying to the player counts once it lands.
     let landed = player.hand.total() - flights.arriving(id).total();
     let count = [COUNT_X, top, COUNT_WIDTH, ROW_HEIGHT];
@@ -127,7 +127,7 @@ fn marks(screen: &mut Screen<'_>, state: &GameState, player: PlayerId, top: f32)
         left -= AWARD_SIZE + GAP;
         let at = UiPoint::new(left, top + (ROW_HEIGHT - AWARD_SIZE) * 0.5);
         let rect = UiRect::from_min_size(at, UiSize::new(AWARD_SIZE, AWARD_SIZE));
-        screen.image(rect, award.icon(), ACCENT);
+        screen.image(rect, award.icon(), PRIMARY);
     }
     left
 }

@@ -10,8 +10,8 @@ use crate::rules::{DevelopmentCard, Resource};
 
 use super::super::hand::{CardFace, DrawnCard};
 use super::super::style::{
-    CARD_ART_TINT, CARD_DIMMED_TINT, CARD_FRAME, CARD_SELECTED, CARD_SELECTED_WIDTH, EDGE,
-    EDGE_WIDTH,
+    BORDER, BORDER_WIDTH, CARD_ART_TINT, CARD_DIMMED_TINT, CARD_FRAME, CARD_SELECTED,
+    CARD_SELECTED_WIDTH,
 };
 
 /// Where the card sits in its art texture, which is square with the card in the middle:
@@ -83,7 +83,7 @@ fn card_edge(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
     tilted(ui, card, card.pose.rect).style(
         ui,
         StylePatch {
-            border: Some(Border::solid(faded(EDGE, card.opacity), EDGE_WIDTH)),
+            border: Some(Border::solid(faded(BORDER, card.opacity), BORDER_WIDTH)),
             ..Default::default()
         },
     )
