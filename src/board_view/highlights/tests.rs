@@ -1,8 +1,10 @@
 use super::*;
 use crate::board_view::local_seat::LocalSeat;
 use crate::board_view::test_table::Table;
-use crate::rules::{Action, PlayerId};
-use crate::rules::{HexGrid, PlanePoint};
+use crate::orbit_camera::ComponentOrbitCamera;
+use crate::rules::ResourceCounts;
+use crate::rules::{Action, CornerId, Dice, HexGrid, Phase, PlanePoint, PlayerId};
+use egui::Pos2;
 use shapes::meshes;
 
 const SHAPES: [MarkShape; 4] = [
@@ -81,6 +83,21 @@ fn every_shape_faces_up() {
                 assert!(normal.y < 0.0, "{shape:?} has a triangle facing down");
             }
         }
+    }
+}
+
+/// The engine blends the farthest origin first, by its depth along the view.
+#[test]
+fn every_ghost_is_drawn_over_every_mark_from_any_angle() {
+    let camera = ComponentOrbitCamera::default();
+    let board_width = 2.0 * 5.0 * crate::board_view::TILE_RADIUS;
+    for pitch in [camera.min_pitch, camera.max_pitch] {
+        let (down, along) = pitch.to_radians().sin_cos();
+        let mark_behind_ghost = MARK_DEPTH * down - board_width * along;
+        assert!(
+            mark_behind_ghost > 0.0,
+            "a mark covers a ghost at {pitch} degrees"
+        );
     }
 }
 
@@ -179,4 +196,62 @@ fn a_fixed_seat_sees_marks_only_on_its_own_turn() {
     let game = table.game().unwrap();
     assert_eq!(game.active_player(), next);
     assert_eq!(marked(&table).len(), game.legal_corners().len());
+}
+
+/// A local game whose first player rolled and holds the cards for one city.
+fn ready_for_a_city() -> Table {
+    let mut table = new_game();
+    loop {
+        let game = table.game().unwrap();
+        let player = game.active_player();
+        let corners = game.legal_corners();
+        let action = match (game.phase(), corners.first()) {
+            (Phase::Main, _) => break,
+            (Phase::Roll, _) => Action::roll(
+                player,
+                Dice {
+                    first: 1,
+                    second: 2,
+                },
+            ),
+            (_, Some(&corner)) => Action::place_settlement(player, corner),
+            (_, None) => Action::place_road(player, game.legal_edges()[0]),
+        };
+        apply(&mut table, action);
+    }
+    table.write(|board| {
+        let state = &mut board.session.as_mut().unwrap().state;
+        let cards = ResourceCounts {
+            stone: 3,
+            wheat: 2,
+            ..Default::default()
+        };
+        state.deal_resources(state.active_player(), &cards);
+    });
+    table
+}
+
+fn settlement_shows(table: &Table, corner: CornerId) -> bool {
+    let name = format!("Settlement {}", corner.index() + 1);
+    table
+        .visible(&name)
+        .expect("the settlement is on the board")
+}
+
+#[test]
+fn a_settlement_makes_way_for_the_ghost_of_its_city() {
+    let mut table = ready_for_a_city();
+    table.click("catan-build-city");
+    let game = table.game().unwrap();
+    let corner = game.legal_city_corners()[0];
+    let radius = crate::board_view::TILE_RADIUS;
+    let at = table.on_screen(game.grid().corner_position(corner, radius));
+    assert!(settlement_shows(&table, corner));
+
+    table.point_at(at);
+    assert_eq!(pointed(&table), Some(Choice::Spot(Spot::Corner(corner))));
+    assert!(!settlement_shows(&table, corner));
+
+    table.point_at(Pos2::new(640.0, 5.0));
+    assert!(settlement_shows(&table, corner));
 }

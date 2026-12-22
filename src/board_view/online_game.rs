@@ -174,10 +174,10 @@ impl OnlineGame {
     }
 
     /// Asks the host for the local player's `next` move.
-    pub(super) fn request(&mut self, next: Move) {
-        if let Some(session) = &mut self.session {
-            session.request(next.action, next.recording);
-        }
+    pub(super) fn request(&mut self, next: Move) -> bool {
+        self.session
+            .as_mut()
+            .is_some_and(|session| session.request(next.action, next.recording))
     }
 
     /// Leaves the online game, and returns whether there was one.

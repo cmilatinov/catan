@@ -4,9 +4,14 @@ use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
 use super::front::LobbyView;
+use super::moves::Move;
+use super::screens::CLOSE_GAME;
+use super::test_games::won_game;
 use super::test_table::Table;
+use crate::dice::DiceRecording;
+use crate::online::Recording;
 use crate::online_session::{Launch, Opening};
-use crate::rules::PlayerColor;
+use crate::rules::{Action, Dice, GameState, Phase, PlayerColor};
 
 /// How long a test waits for the tables to reach a state before it fails.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -124,6 +129,148 @@ fn two_players_start_a_game_from_the_lobby() {
     });
     let game = tables[1].game().expect("checked above");
     assert_eq!(game.players().len(), 2);
+}
+
+/// Starts a game between two machines and plays it to the second machine's first roll.
+fn play_to_the_clients_roll() -> [Table; 2] {
+    let mut tables = [Table::with_models(), Table::with_models()];
+    let address = host(&mut tables[0]).to_string();
+    join(&mut tables[1], "Bob", &address);
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| lobby_names(table).len() == 2)
+    });
+    tables[0].click("lobby-start");
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| table.game().is_some())
+    });
+    let start = Instant::now();
+    loop {
+        assert!(start.elapsed() < PATIENCE, "the client never got to roll");
+        let game = game(&tables[0]);
+        if game.active_player().index() == 1 && game.phase() == Phase::Roll {
+            return tables;
+        }
+        ask(
+            &mut tables[game.active_player().index()],
+            next_action(&game),
+        );
+        step_until(&mut tables, |tables| {
+            tables.iter().all(|table| self::game(table) != game)
+        });
+    }
+}
+
+fn game(table: &Table) -> GameState {
+    table.game().expect("a game is on the table")
+}
+
+/// The first legal placement of the setup, or a roll that is no 7 and the end of the turn.
+fn next_action(game: &GameState) -> Action {
+    let player = game.active_player();
+    match (game.phase().setup_step(), game.legal_corners().first()) {
+        (Some(_), Some(&corner)) => Action::place_settlement(player, corner),
+        (Some(_), None) => Action::place_road(player, game.legal_edges()[0]),
+        (None, _) if game.phase() == Phase::Roll => Action::roll(
+            player,
+            Dice {
+                first: 1,
+                second: 2,
+            },
+        ),
+        (None, _) => Action::end_turn(player),
+    }
+}
+
+/// Has the player at `table` ask the host for `action`.
+fn ask(table: &mut Table, action: Action) {
+    table.write(|board| {
+        let session = board.session.as_mut().unwrap();
+        session.requests.push(action.into());
+    });
+}
+
+fn tumbling(table: &Table) -> bool {
+    table.read(|board| board.session.as_ref().unwrap().dice.tumbling())
+}
+
+fn waits_for_its_throw(table: &Table) -> bool {
+    table.read(|board| board.session.as_ref().unwrap().throwing())
+}
+
+#[test]
+fn a_client_sees_its_own_throw_before_the_host_answers() {
+    let mut tables = play_to_the_clients_roll();
+    let before = game(&tables[1]);
+    tables[1].click("catan-roll");
+    assert!(tumbling(&tables[1]), "the dice wait for the host");
+    // The host stands still until the dice rest: the roll must wait for its answer.
+    while tumbling(&tables[1]) {
+        tables[1].step();
+    }
+    assert_eq!(game(&tables[1]), before);
+    assert!(waits_for_its_throw(&tables[1]));
+    step_until(&mut tables, |tables| {
+        let again = tumbling(&tables[1]);
+        assert!(!again, "the client plays its throw twice");
+        game(&tables[1]).last_roll() != before.last_roll()
+    });
+    step_until(&mut tables, |tables| game(&tables[0]) == game(&tables[1]));
+    assert!(!waits_for_its_throw(&tables[1]));
+}
+
+#[test]
+fn a_refused_throw_lets_the_client_roll_again() {
+    let mut tables = play_to_the_clients_roll();
+    tables[1].write(|board| {
+        let session = board.session.as_mut().unwrap();
+        let mut refused: Move = Action::end_turn(session.state.active_player()).into();
+        refused.recording = Some(Recording::from(&DiceRecording::default()));
+        session.requests.push(refused);
+    });
+    tables[1].step();
+    assert!(waits_for_its_throw(&tables[1]));
+    step_until(&mut tables, |tables| !waits_for_its_throw(&tables[1]));
+    tables[1].click("catan-roll");
+    step_until(&mut tables, |tables| {
+        tables
+            .iter()
+            .all(|table| game(table).phase() != Phase::Roll)
+    });
+}
+
+#[test]
+fn continue_on_the_win_screen_leads_host_and_client_to_the_menu() {
+    let mut tables = [Table::with_models(), Table::with_models()];
+    let address = host(&mut tables[0]).to_string();
+    join(&mut tables[1], "Bob", &address);
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| lobby_names(table).len() == 2)
+    });
+    tables[0].click("lobby-start");
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| table.game().is_some())
+    });
+    for table in &mut tables {
+        table.write(|board| board.session.as_mut().expect("checked above").state = won_game());
+        table.step();
+        assert!(table.texts().contains(&"Continue".to_owned()));
+        assert!(!table.texts().contains(&"New game".to_owned()));
+    }
+    // The host leaves first, and the client still reads who won until it goes on.
+    tables[0].click(CLOSE_GAME);
+    for _ in 0..50 {
+        tables[0].step();
+        tables[1].step();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(tables[1].centre_of(CLOSE_GAME).is_some());
+    tables[1].click(CLOSE_GAME);
+    for table in &mut tables {
+        assert!(table.centre_of("menu-host-online").is_some());
+        assert!(table.game().is_none());
+        assert!(lobby(table).is_none());
+        assert!(table.network().host_addr().is_none());
+    }
 }
 
 #[test]

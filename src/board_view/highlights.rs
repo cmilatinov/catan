@@ -33,6 +33,11 @@ const IDLE_EDGE_HEIGHT: f32 = 0.012;
 const POINTED_FILL_HEIGHT: f32 = 0.014;
 const POINTED_EDGE_HEIGHT: f32 = 0.016;
 const GHOST_HEIGHT: f32 = 0.018;
+/// How far below its flat shape the origin of a mark is. The engine blends see-through
+/// objects farthest origin first, and a piece may stand anywhere on its tile. With the
+/// origins of the marks this deep, every mark is farther than every ghost at any angle the
+/// camera allows, so no mark paints over a ghost.
+const MARK_DEPTH: f32 = 100.0;
 
 /// Something on the board the player at the screen may pick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -327,6 +332,11 @@ impl Highlights {
         }
     }
 
+    /// The marked choice under the pointer, whose ghost shows.
+    pub(super) fn pointed(&self) -> Option<Choice> {
+        self.shown.as_ref()?.fades.pointed.choice
+    }
+
     /// Fades the marks `seconds` on with the pointer over `choice`. A choice that is not
     /// marked counts as none.
     pub(super) fn point_at(&mut self, scene: &mut Scene, choice: Option<Choice>, seconds: f32) {
@@ -391,7 +401,7 @@ fn place_layers(
         root: object,
     };
     let mut place = |name: &str, mesh: &AssetRef<Mesh>, material, height| {
-        let above = Transform::from_xyz(0.0, height, 0.0);
+        let above = Transform::from_xyz(0.0, height - MARK_DEPTH, 0.0);
         view.place(mesh.clone(), name.into(), above, asset_ref(material));
     };
     place("Fill", &meshes.fill, &materials.fill, heights.fill);
@@ -409,7 +419,7 @@ fn empty(view: &mut BoardView<'_>, name: String) -> GameObject {
     )
 }
 
-fn set_visible(scene: &mut Scene, object: GameObject, visible: bool) {
+pub(super) fn set_visible(scene: &mut Scene, object: GameObject, visible: bool) {
     scene.write_component::<ComponentID, _>(object, |id| id.visible = visible);
 }
 

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use calyx_engine::component::{ComponentCamera, ComponentTransform};
+use calyx_engine::component::{ComponentCamera, ComponentID, ComponentTransform};
 use calyx_engine::net::Network;
 use calyx_engine::registries::Registries;
 use calyx_engine::runtime::HostCommand;
@@ -14,7 +14,9 @@ use calyx_engine::scene::GameObject;
 use calyx_engine::test_support::{
     test_registries, test_registries_with_assets, HeadlessSceneRunner, SceneBuilder, TestAssets,
 };
-use calyx_engine::ui::{Theme, UiArena, UiInput, UiPoint, UiRect, UiRuntime, UiSize};
+use calyx_engine::ui::{
+    PaintCommand, Theme, UiArena, UiFrame, UiInput, UiPoint, UiRect, UiRuntime, UiSize,
+};
 use egui::{Event, PointerButton, Pos2};
 use nalgebra::UnitQuaternion;
 use nalgebra_glm::Vec3;
@@ -104,6 +106,16 @@ impl Table {
         self.read(|board| board.session.as_ref().map(|session| session.state.clone()))
     }
 
+    /// Whether the object called `name` shows, if there is one.
+    pub(super) fn visible(&self, name: &str) -> Option<bool> {
+        let scene = self.runner.scene();
+        let mut objects = scene.objects();
+        objects.find_map(|object| {
+            let id = |id: &ComponentID| (id.name == name).then_some(id.visible);
+            scene.read_component(object, id)?
+        })
+    }
+
     /// Steps until the game that was started is on the table.
     pub(super) fn step_until_the_game(&mut self) {
         let start = Instant::now();
@@ -114,13 +126,28 @@ impl Table {
         }
     }
 
-    /// Where the runner's screen shows the element `id`.
-    pub(super) fn centre_of(&self, id: &str) -> Option<Pos2> {
+    /// The HUD on the runner's screen.
+    fn hud(&self) -> Option<UiFrame> {
         let viewport = UiRect::from_min_size(UiPoint::new(0.0, 0.0), UiSize::new(1280.0, 720.0));
         let mut ui = UiArena::default();
         let root = self.runner.scene().build_hud(&mut ui, viewport)?;
         let input = UiInput::default();
-        let frame = UiRuntime::default().frame(&ui, root, viewport, input, &Theme::default());
+        Some(UiRuntime::default().frame(&ui, root, viewport, input, &Theme::default()))
+    }
+
+    /// Every line of text the HUD shows.
+    pub(super) fn texts(&self) -> Vec<String> {
+        let commands = self.hud().map(|frame| frame.paint_commands);
+        let text = |command| match command {
+            PaintCommand::Label(label) => Some(label.text),
+            _ => None,
+        };
+        commands.into_iter().flatten().filter_map(text).collect()
+    }
+
+    /// Where the runner's screen shows the element `id`.
+    pub(super) fn centre_of(&self, id: &str) -> Option<Pos2> {
+        let frame = self.hud()?;
         let rect = frame.layout.find(&id.into())?.rect;
         Some(Pos2::new(
             (rect.min.x + rect.max.x) * 0.5,
