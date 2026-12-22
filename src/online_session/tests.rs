@@ -317,5 +317,9 @@ fn an_address_already_taken_cannot_host() {
     let taken = host.context.resources.network.host_addr().unwrap();
     let opened = Machine::open(|network| OnlineSession::host(network, taken, "Ann".to_owned()));
     let error = opened.err().expect("the address is taken").to_string();
-    assert!(error.contains(&taken.to_string()), "{error}");
+    let port = taken.port();
+    assert_eq!(
+        error,
+        format!("Port {port} is already in use on this machine.")
+    );
 }

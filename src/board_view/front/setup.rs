@@ -1,31 +1,27 @@
 //! The local game's setup: 3 or 4 players, each with a typed name and a colour.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
+use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiPoint, UiRect};
 
 use crate::rules::{PlayerColour, PlayerId, Seat};
 
 use super::super::screens::{colour_name, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
-use super::super::style::{colour_swatch, CAPTION, INK, TITLE};
+use super::super::style::{CAPTION, INK, TITLE};
+use super::colours::{ColourRow, COLOUR_SIDE};
+use super::NAME_MAX_CHARS;
 
 pub(super) const START: &str = "setup-start";
 pub(super) const BACK: &str = "setup-back";
 
 const FEWEST_PLAYERS: usize = 3;
 const MOST_PLAYERS: usize = 4;
-/// The longest name the scoreboard and the dialogs have room for.
-const NAME_MAX_CHARS: usize = 12;
 
 const WIDTH: f32 = 420.0;
 const ROWS_TOP: f32 = 68.0;
 const ROW_STEP: f32 = 42.0;
-const ROW_HEIGHT: f32 = 34.0;
+const ROW_HEIGHT: f32 = COLOUR_SIDE;
 const NAME_WIDTH: f32 = 180.0;
 const COLOURS_LEFT: f32 = 214.0;
-const COLOUR_STEP: f32 = 38.0;
-const SWATCH_INSET: f32 = 9.0;
-/// The opacity of a colour another player has.
-const TAKEN_OPACITY: f32 = 0.3;
 
 /// The players of the next local game. All four seats keep their name and colour while
 /// only three play.
@@ -152,19 +148,12 @@ impl Setup {
             .placeholder(numbered)
             .max_chars(NAME_MAX_CHARS);
         screen.text_field([DIALOG_PADDING, top, NAME_WIDTH, ROW_HEIGHT], field);
-        for (index, colour) in PlayerColour::ALL.into_iter().enumerate() {
-            let left = COLOURS_LEFT + COLOUR_STEP * index as f32;
-            let available = self.colour_available(player, colour);
-            let id = colour_id(player, colour);
-            let tile =
-                UiRect::from_min_size(UiPoint::new(left, top), UiSize::new(ROW_HEIGHT, ROW_HEIGHT));
-            screen.tile(tile, available.then_some(&id), seat.colour == colour);
-            let side = ROW_HEIGHT - 2.0 * SWATCH_INSET;
-            screen.panel(
-                [left + SWATCH_INSET, top + SWATCH_INSET, side, side],
-                colour_swatch(colour).with_alpha(if available { 1.0 } else { TAKEN_OPACITY }),
-            );
-        }
+        let colours = ColourRow {
+            chosen: seat.colour,
+            available: &|colour| self.colour_available(player, colour),
+            id: &|colour| colour_id(player, colour),
+        };
+        colours.draw(screen, UiPoint::new(COLOURS_LEFT, top));
     }
 
     fn footer(&self, screen: &mut Screen<'_>, top: f32) {

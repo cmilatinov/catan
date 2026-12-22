@@ -12,7 +12,7 @@ use super::bank_trade::BankDialog;
 use super::development::DevelopmentDialog;
 use super::hand;
 use super::local_seat::LocalSeat;
-use super::online_game::{OnlineNote, Stop};
+use super::online_game::OnlineNote;
 use super::player_trade::TradeDialog;
 use super::robber::RobberDialog;
 use super::style::{
@@ -256,9 +256,7 @@ pub(super) fn online_note(ui: &mut UiArena, viewport: UiRect, note: &OnlineNote)
         NOTE,
     );
     let leave = [DIALOG_PADDING, 84.0, inner, BUTTON_HEIGHT];
-    let over = note.stop == Stop::Over;
-    let label = if over { "Main menu" } else { "Leave" };
-    screen.button(leave, label, Some(LEAVE_ONLINE), over);
+    screen.button(leave, "Main menu", Some(LEAVE_ONLINE), true);
     screen.root
 }
 

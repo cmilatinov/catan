@@ -26,7 +26,7 @@ import scene  # noqa: E402
 
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--samples", type=int, default=128, help="Cycles samples per bake")
+    parser.add_argument("--samples", type=int, default=96, help="Cycles samples per bake")
     parser.add_argument(
         "--output", type=Path, default=HERE.parents[2] / "assets", help="the assets folder"
     )

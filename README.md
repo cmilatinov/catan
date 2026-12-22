@@ -109,8 +109,9 @@ as `$env:CATAN_SEED = "7"`.
 
 #### Online game
 
-Until the menu has its own screens, these variables start an online game over UDP, one
-player per machine:
+Host online on the main menu opens a lobby on UDP port 7878 and shows the address the
+others type under Join online. The host starts the game once 3 or 4 players are in, one
+per machine. These variables do the same without clicks:
 
 | Variable | Meaning |
 | --- | --- |
@@ -164,6 +165,23 @@ directory.
 The settlement, city, road and robber share one set of maps without a hue, which
 the game tints with the player's colour. `board_shapes.py` keeps the UV layouts of
 the tile and the token, since their pictures are drawn for them.
+
+## Development card faces
+
+The year of plenty, monopoly and victory point faces are rendered from the Blender
+scenes in `tools/art/cards`. The other card faces are supplied pictures. With Blender
+5.2 on the `PATH`, run from this directory:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/cards/cards.py
+```
+
+It writes `assets/card_<name>.png` for each card. Name cards after a `--` to render only
+those, and add `--samples 16 --out <folder>` for a quick look in another folder.
+
+The game only reads the pictures. To use a picture of your own for one of these cards,
+save it over the card's file, 1024 pixels square and framed like `assets/card_knight.png`,
+and remove the card from `cards.py` and its scene from `scenes.py`.
 
 ## Asset credits
 
