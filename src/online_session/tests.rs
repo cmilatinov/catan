@@ -47,7 +47,18 @@ impl Machine {
 
     fn update(&mut self) {
         self.context.update();
-        let events = self.session.update(&mut self.context.resources.network);
+        let resources = &mut self.context.resources;
+        let elapsed = resources.time.static_duration();
+        let events = self.session.update(&mut resources.network, elapsed);
+        self.events.extend(events);
+    }
+
+    /// One frame `elapsed` after the last, without waiting for it.
+    fn update_after(&mut self, elapsed: Duration) {
+        let resources = &mut self.context.resources;
+        resources.time.advance_by(elapsed.as_secs_f64());
+        resources.network.update(&mut resources.time);
+        let events = self.session.update(&mut resources.network, elapsed);
         self.events.extend(events);
     }
 
@@ -226,25 +237,43 @@ fn a_session_says_why_it_ended() {
 }
 
 #[test]
-fn a_host_that_never_answers_is_unreachable() {
+fn a_join_outlasts_a_first_frame_longer_than_the_connection_timeout() {
+    let host = Machine::host();
+    let address = host.context.resources.network.host_addr().unwrap();
+    let launch = Launch {
+        opening: Opening::Join { address },
+        name: "Bob".to_owned(),
+        start_at: None,
+    };
+    let mut client =
+        Machine::open(|network| launch.open(network)).expect("the client binds a socket");
+    client.update_after(Duration::from_secs(40));
+    assert_eq!(client.session.ending(), None);
+
+    let mut machines = [host, client];
+    update_until(&mut machines, |machines| {
+        machines.iter().all(|machine| lobby_size(machine) == 2)
+    });
+    assert_eq!(machines[1].session.ending(), None);
+}
+
+#[test]
+fn a_host_that_never_answers_is_reported_within_ten_seconds() {
     // Holding the port keeps every other host off it.
     let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let address = silent.local_addr().unwrap();
-    let join = Machine::open(|network| OnlineSession::join(network, address, "Bob".to_owned()));
-    let Machine {
-        mut context,
-        mut session,
-        ..
-    } = join.expect("the client binds a socket");
-    // The network gives up after 15 seconds, which pass here without waiting for them.
-    let resources = &mut context.resources;
-    for _ in 0..20 {
-        assert_eq!(session.update(&mut resources.network), []);
-        resources.time.advance_by(1.0);
-        resources.network.update(&mut resources.time);
+    let mut machine =
+        Machine::open(|network| OnlineSession::join(network, address, "Bob".to_owned()))
+            .expect("the client binds a socket");
+    let frame = Duration::from_millis(100);
+    let mut waited = Duration::ZERO;
+    while machine.session.ending().is_none() {
+        assert!(waited < Duration::from_secs(10), "the join never gave up");
+        machine.update_after(frame);
+        waited += frame;
     }
-    session.update(&mut resources.network);
-    let ending = session.ending().expect("the join gave up");
+    assert_eq!(machine.events, []);
+    let ending = machine.session.ending().unwrap();
     assert_eq!(ending, Ending::Unreachable { address });
     assert_eq!(
         ending.to_string(),
