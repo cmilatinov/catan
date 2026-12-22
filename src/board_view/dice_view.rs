@@ -16,7 +16,7 @@ use crate::dice::{
 use crate::online::Recording;
 use crate::rules::ThrowSeed;
 
-use super::{BoardView, Finish, Maps, ViewResult};
+use super::{BoardView, Maps, ViewResult};
 
 /// The dice models, and the recording they play back while they tumble.
 pub(super) struct DiceView {
@@ -125,5 +125,5 @@ fn die_material(view: &BoardView<'_>, texture: &str) -> ViewResult<AssetRef<Mate
         normal: Some("textures/die_normal"),
         roughness: Some("textures/die_roughness"),
     };
-    view.material(texture, maps, [1.0; 4], Finish::Mapped)
+    view.material(texture, maps, [1.0; 4])
 }
