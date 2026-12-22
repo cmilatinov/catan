@@ -1,7 +1,7 @@
-"""Renders the board's tile, number token and port art, with matching maps.
+"""Renders the board's number token and port art, with matching maps.
 
 blender --background --factory-startup --python-exit-code 1 --python tools/art/board/render.py -- \
-    [--only tiles/forest,tokens,ports] [--samples 64] [--scale 1.0] [--out assets]
+    [--only tokens/06,ports] [--samples 64] [--scale 1.0] [--out assets]
 
 Every picture is a 3D scene rendered from straight above under an even white sky, so the
 colour holds only soft shading without a direction and the maps line up with it.
@@ -9,7 +9,6 @@ colour holds only soft shading without a direction and the maps line up with it.
 
 import argparse
 import sys
-import zlib
 from pathlib import Path
 
 import bpy
@@ -19,14 +18,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import markers  # noqa: E402
-import terrains  # noqa: E402
 from shapes import Stage  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[3]
-TILE_PIXELS = 1536
-# `assets/models/tile.obj` maps a radius of 1 to this much of the picture, and x = 0 to CENTRE_U.
-TILE_UV_SCALE = 0.49523
-TILE_CENTRE_U = 0.499136
 
 
 def main():
@@ -41,7 +35,7 @@ def main():
 
 def arguments():
     parser = argparse.ArgumentParser(prog="render.py")
-    parser.add_argument("--only", help="comma separated names or groups, such as tiles/forest")
+    parser.add_argument("--only", help="comma separated names or groups, such as tokens/06")
     parser.add_argument("--samples", type=int, default=64)
     parser.add_argument("--scale", type=float, default=1.0, help="scales every picture's size")
     parser.add_argument("--out", type=Path, default=REPOSITORY / "assets")
@@ -50,8 +44,6 @@ def arguments():
 
 def pictures():
     result = {}
-    for terrain, scene in terrains.TERRAINS.items():
-        result[f"tiles/{terrain}"] = tile_picture(terrain, scene)
     for number in markers.TOKEN_NUMBERS:
         result[f"tokens/{number:02}"] = marker_picture(markers.token(number))
     for port in markers.PORTS:
@@ -59,28 +51,11 @@ def pictures():
     return result
 
 
-def tile_picture(terrain, scene):
-    def draw(options, target):
-        def fill(stage):
-            terrains.frame(stage)
-            scene(stage, np.random.default_rng(zlib.crc32(terrain.encode())))
-
-        view = markers.View(
-            width=1.0 / TILE_UV_SCALE,
-            aspect=1.0,
-            pixels=TILE_PIXELS,
-            centre_x=(0.5 - TILE_CENTRE_U) / TILE_UV_SCALE,
-        )
-        render(options, target, view, fill, relief=0.55)
-
-    return draw
-
-
 def marker_picture(marker):
-    return lambda options, target: render(options, target, marker.view, marker.fill, relief=1.0)
+    return lambda options, target: render(options, target, marker.view, marker.fill)
 
 
-def render(options, target, view, fill, relief):
+def render(options, target, view, fill):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     material = surface_material()
     stage = Stage()
@@ -90,7 +65,7 @@ def render(options, target, view, fill, relief):
     layers = render_layers(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     save(f"{target}_color.jpg", to_srgb(layers["Combined"]), 93)
-    normal = layers["Normal"] * np.array([relief, relief, 1.0])
+    normal = layers["Normal"]
     normal /= np.linalg.norm(normal, axis=2, keepdims=True).clip(1e-6)
     save(f"{target}_normal.jpg", normal * 0.5 + 0.5, 95)
     roughness = halved(layers["Roughness"])

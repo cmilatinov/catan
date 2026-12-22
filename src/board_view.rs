@@ -16,7 +16,6 @@ use calyx_engine::resource::Resources;
 use calyx_engine::runtime::HostCommand;
 use calyx_engine::scene::{GameObject, Scene};
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
-use nalgebra::UnitQuaternion;
 use nalgebra_glm::Vec3;
 
 use crate::online::{ActionRefusal, Recording};
@@ -56,8 +55,6 @@ mod style;
 mod test_games;
 #[cfg(test)]
 mod test_table;
-#[cfg(test)]
-mod tests;
 mod trade_hand;
 mod trade_tabs;
 use std::collections::VecDeque;
@@ -869,13 +866,17 @@ impl BoardView<'_> {
 
         for tile in grid.tiles() {
             let data = board.tile(tile);
-            let art = tile_art(data.terrain);
+            let texture = tile_picture(data.terrain);
             let center = grid.tile_position(tile, TILE_RADIUS);
-            let material = self.art_material(art)?;
+            let maps = Maps {
+                base_colour: Some(texture),
+                ..Default::default()
+            };
+            let material = self.material(texture, maps, [1.0; 4])?;
             self.place(
                 tile_model.clone(),
                 format!("{:?} tile {}", data.terrain, tile.index() + 1),
-                tile_transform(tile, center),
+                model_transform(center, TILE_TOP, TILE_RADIUS * 0.996),
                 material,
             );
 
@@ -963,7 +964,8 @@ impl BoardView<'_> {
         let shader = assets.load("shaders/mesh/pbr")?;
         let mut material = Material::from_shader(self.registries, shader);
         material.set_variable("base_color_factor", ShaderVariableValue::Color(tint));
-        // The roughness map scales this, so the map alone decides how a surface shines.
+        // The roughness map scales this, so the map alone decides how a surface shines. A surface
+        // without one is fully matte.
         material.set_variable("roughness", ShaderVariableValue::Float(1.0));
         material.set_variable("metallic", ShaderVariableValue::Float(0.0));
         for (slot, texture) in maps.slots() {
@@ -1005,26 +1007,15 @@ fn model_transform(at: PlanePoint, y: f32, scale: f32) -> Transform {
     transform
 }
 
-fn tile_art(terrain: Terrain) -> &'static str {
+fn tile_picture(terrain: Terrain) -> &'static str {
     match terrain {
-        Terrain::Forest => "tiles/forest",
-        Terrain::Wheat => "tiles/wheat",
-        Terrain::Sheep => "tiles/sheep",
-        Terrain::Brick => "tiles/brick",
-        Terrain::Stone => "tiles/stone",
-        Terrain::Desert => "tiles/desert",
+        Terrain::Forest => "tile_forest",
+        Terrain::Wheat => "tile_wheat",
+        Terrain::Sheep => "tile_sheep",
+        Terrain::Brick => "tile_brick",
+        Terrain::Stone => "tile_stone",
+        Terrain::Desert => "tile_desert",
     }
-}
-
-/// Turns each tile by a multiple of 60 degrees from its index, so every player sees the same
-/// board and no two tiles side by side show their picture the same way round.
-fn tile_transform(tile: TileId, center: PlanePoint) -> Transform {
-    let mut transform = model_transform(center, TILE_TOP, TILE_RADIUS * 0.996);
-    transform.rotation = UnitQuaternion::from_axis_angle(
-        &Vec3::y_axis(),
-        (tile.index() % 6) as f32 * std::f32::consts::FRAC_PI_3,
-    );
-    transform
 }
 
 fn port_name(kind: PortKind) -> &'static str {
