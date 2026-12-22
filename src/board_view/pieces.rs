@@ -20,12 +20,18 @@ use crate::rules::{
 };
 
 use super::animation::PieceDrop;
-use super::{model_transform, BoardView, Finish, SurfaceMaps, ViewResult, TILE_RADIUS, TILE_TOP};
+use super::{
+    model_transform, BoardView, Finish, Maps, ViewResult, PIECE_SCALE, TILE_RADIUS, TILE_TOP,
+};
 
 pub(super) const PLACE_ACTION: &str = "place_piece";
 const PICK_RADIUS: f32 = TILE_RADIUS * 0.25;
-const SETTLEMENT_SCALE: f32 = TILE_RADIUS * 0.078;
-const CITY_SCALE: f32 = TILE_RADIUS * 0.060;
+/// The maps every wooden piece shares: they carry the paint's tone, and the material tints it.
+pub(super) const PIECE_MAPS: Maps<'static> = Maps {
+    base_colour: Some("textures/pieces_base"),
+    normal: Some("textures/pieces_normal"),
+    roughness: Some("textures/pieces_roughness"),
+};
 
 /// The piece the active player is placing: in setup the rules decide it, in the main
 /// phase the player picks it with a build button.
@@ -158,12 +164,10 @@ impl Spot {
         }
     }
 
-    fn piece_transform(self, grid: &HexGrid, corner_scale: f32) -> Transform {
-        let mut transform = model_transform(self.position(grid), TILE_TOP, corner_scale);
+    fn piece_transform(self, grid: &HexGrid) -> Transform {
+        let mut transform = model_transform(self.position(grid), TILE_TOP, PIECE_SCALE);
         if let Self::Edge(edge) = self {
             transform.rotation = edge_rotation(grid, edge);
-            // The source road runs along X and is 1.2 metres long.
-            transform.scale.fill(TILE_RADIUS * 0.83 / 1.2);
         }
         transform
     }
@@ -210,6 +214,26 @@ struct PlayerMaterials {
     hint: AssetRef<Material>,
 }
 
+impl PlayerMaterials {
+    fn new(view: &BoardView<'_>, colour: PlayerColour) -> ViewResult<Self> {
+        let tints = PlayerTints::of(colour);
+        Ok(Self {
+            piece: view.material(
+                &format!("piece_{colour:?}"),
+                PIECE_MAPS,
+                tints.piece,
+                Finish::Mapped,
+            )?,
+            hint: view.material(
+                &format!("setup_hint_{colour:?}"),
+                Maps::default(),
+                tints.hint,
+                Finish::Matte,
+            )?,
+        })
+    }
+}
+
 /// The pieces on the board and the highlights of where the next one may go.
 pub(super) struct BoardPieces {
     settlement: AssetRef<Mesh>,
@@ -252,23 +276,7 @@ impl BoardPieces {
             materials: state
                 .players()
                 .iter()
-                .map(|player| {
-                    let (texture, tint) = colour_style(player.colour);
-                    Ok(PlayerMaterials {
-                        piece: view.material(
-                            texture,
-                            SurfaceMaps::base_colour(texture),
-                            [1.0; 4],
-                            Finish::Sheen,
-                        )?,
-                        hint: view.material(
-                            &format!("setup_hint_{texture}"),
-                            SurfaceMaps::default(),
-                            tint,
-                            Finish::Matte,
-                        )?,
-                    })
-                })
+                .map(|player| PlayerMaterials::new(view, player.colour))
                 .collect::<ViewResult<_>>()?,
             buildings: BTreeMap::new(),
             hints: None,
@@ -330,7 +338,7 @@ impl BoardPieces {
         let piece = Piece {
             mesh: self.road.clone(),
             name: format!("Road {}", edge.index() + 1),
-            rest: Spot::Edge(edge).piece_transform(grid, 1.0),
+            rest: Spot::Edge(edge).piece_transform(grid),
             material: self.materials[player.index()].piece.clone(),
         };
         self.drop_in(view, piece);
@@ -347,14 +355,14 @@ impl BoardPieces {
             self.drops.retain(|dropping| dropping.object != previous);
             view.scene.delete(previous);
         }
-        let (mesh, kind, scale) = match building.kind {
-            BuildingKind::City => (&self.city, "City", CITY_SCALE),
-            BuildingKind::Settlement => (&self.settlement, "Settlement", SETTLEMENT_SCALE),
+        let (mesh, kind) = match building.kind {
+            BuildingKind::City => (&self.city, "City"),
+            BuildingKind::Settlement => (&self.settlement, "Settlement"),
         };
         let piece = Piece {
             mesh: mesh.clone(),
             name: format!("{kind} {}", corner.index() + 1),
-            rest: Spot::Corner(corner).piece_transform(grid, scale),
+            rest: Spot::Corner(corner).piece_transform(grid),
             material: self.materials[building.owner.index()].piece.clone(),
         };
         let object = self.drop_in(view, piece);
@@ -424,13 +432,36 @@ impl BoardPieces {
     }
 }
 
-fn colour_style(colour: PlayerColour) -> (&'static str, [f32; 4]) {
-    match colour {
-        PlayerColour::Red => ("color_red", [1.0, 0.11, 0.12, 1.0]),
-        PlayerColour::Blue => ("color_blue", [0.16, 0.46, 1.0, 1.0]),
-        PlayerColour::Green => ("color_green", [0.26, 0.93, 0.13, 1.0]),
-        PlayerColour::Orange => ("color_orange", [1.0, 0.43, 0.04, 1.0]),
-        PlayerColour::Purple => ("color_purple", [0.72, 0.25, 1.0, 1.0]),
+/// A player's colour, linear, as their pieces and the highlights of their choices show it.
+struct PlayerTints {
+    piece: [f32; 4],
+    hint: [f32; 4],
+}
+
+impl PlayerTints {
+    fn of(colour: PlayerColour) -> Self {
+        match colour {
+            PlayerColour::Red => Self {
+                piece: [0.95, 0.018, 0.022, 1.0],
+                hint: [1.0, 0.11, 0.12, 1.0],
+            },
+            PlayerColour::Blue => Self {
+                piece: [0.014, 0.21, 0.95, 1.0],
+                hint: [0.16, 0.46, 1.0, 1.0],
+            },
+            PlayerColour::Green => Self {
+                piece: [0.03, 0.50, 0.05, 1.0],
+                hint: [0.26, 0.93, 0.13, 1.0],
+            },
+            PlayerColour::Orange => Self {
+                piece: [1.0, 0.32, 0.014, 1.0],
+                hint: [1.0, 0.43, 0.04, 1.0],
+            },
+            PlayerColour::Purple => Self {
+                piece: [0.34, 0.045, 0.82, 1.0],
+                hint: [0.72, 0.25, 1.0, 1.0],
+            },
+        }
     }
 }
 

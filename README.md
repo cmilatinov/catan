@@ -161,6 +161,26 @@ blender --background --factory-startup --python-exit-code 1 --python tools/art/b
 --out <directory>` makes quick previews elsewhere. The scenes use fixed seeds, so a rerun
 draws the same pictures.
 
+## Piece models
+
+Blender builds the settlement, city, road, robber, dice, number token and tile
+models in `assets/models`, and bakes the maps of the wooden pieces and the dice in
+`assets/textures` (`pieces_*` and `die_*`). To change them, edit
+`tools/art/pieces` and run Blender 5.2 or later from this directory:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/pieces/build.py
+```
+
+It needs no add-ons and takes a few minutes. The bakes are seeded, so a rerun gives
+the same files. `-- --samples 16` after the command bakes faster for a trial, and
+`-- --output <dir>` writes to the `models` and `textures` folders of another
+directory.
+
+The settlement, city, road and robber share one set of maps without a hue, which
+the game tints with the player's colour. `board_shapes.py` keeps the UV layouts of
+the tile and the token, since their pictures are drawn for them.
+
 ## Development card faces
 
 The year of plenty, monopoly and victory point faces are rendered from the Blender

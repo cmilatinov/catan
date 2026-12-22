@@ -36,6 +36,8 @@ mod front;
 mod front_flow_tests;
 mod hand;
 mod local_seat;
+#[cfg(test)]
+mod model_tests;
 mod moves;
 #[cfg(test)]
 mod online_flow_tests;
@@ -74,6 +76,8 @@ use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, LEAVE_ONLINE, NEW_GAME}
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
 const TILE_TOP: f32 = TILE_RADIUS * 0.06951;
+/// The pieces and the robber are modelled for a board whose tiles have a radius of 1.
+const PIECE_SCALE: f32 = TILE_RADIUS;
 const TOKEN_SCALE: f32 = TILE_RADIUS * 0.29;
 const TOKEN_Y: f32 = TILE_TOP + TOKEN_SCALE * 0.088366;
 // A port sign's width, and how far its centre lies past the coast, in tile apothems.
@@ -779,7 +783,7 @@ impl BoardView<'_> {
             let data = board.tile(tile);
             let art = tile_art(data.terrain);
             let center = grid.tile_position(tile, TILE_RADIUS);
-            let material = self.material(art, SurfaceMaps::set(art), [1.0; 4], Finish::Mapped)?;
+            let material = self.art_material(art)?;
             self.place(
                 tile_model.clone(),
                 format!("{:?} tile {}", data.terrain, tile.index() + 1),
@@ -788,9 +792,7 @@ impl BoardView<'_> {
             );
 
             if let Some(number) = data.token {
-                let art = format!("tokens/{number:02}");
-                let material =
-                    self.material(&art, SurfaceMaps::set(&art), [1.0; 4], Finish::Mapped)?;
+                let material = self.art_material(&format!("tokens/{number:02}"))?;
                 self.place(
                     token_model.clone(),
                     format!("Number token {number}"),
@@ -808,8 +810,7 @@ impl BoardView<'_> {
                 edge.z + PORT_OFFSET * (edge.z - coast.z),
             );
             let kind = port_name(port.kind);
-            let art = format!("ports/{kind}");
-            let material = self.material(&art, SurfaceMaps::set(&art), [1.0; 4], Finish::Mapped)?;
+            let material = self.art_material(&format!("ports/{kind}"))?;
             self.place(
                 port_model.clone(),
                 format!("{}:1 {kind} port", port.kind.ratio()),
@@ -850,10 +851,20 @@ impl BoardView<'_> {
         object
     }
 
+    /// The material of one of the pictures `tools/art/board` writes with its maps.
+    fn art_material(&self, art: &str) -> ViewResult<AssetRef<Material>> {
+        let maps = Maps {
+            base_colour: Some(&format!("{art}_color")),
+            normal: Some(&format!("{art}_normal")),
+            roughness: Some(&format!("{art}_roughness")),
+        };
+        self.material(art, maps, [1.0; 4], Finish::Mapped)
+    }
+
     fn material(
         &self,
         name: &str,
-        maps: SurfaceMaps,
+        maps: Maps<'_>,
         tint: [f32; 4],
         finish: Finish,
     ) -> ViewResult<AssetRef<Material>> {
@@ -868,7 +879,6 @@ impl BoardView<'_> {
         material.set_variable("roughness", ShaderVariableValue::Float(finish.roughness()));
         material.set_variable("metallic", ShaderVariableValue::Float(0.0));
         for (slot, texture) in maps.slots() {
-            let Some(texture) = texture else { continue };
             let texture: AssetHandle<Texture> = assets.load(texture)?;
             material.set_variable(
                 slot,
@@ -879,47 +889,32 @@ impl BoardView<'_> {
     }
 }
 
-/// The textures of a board material. A map left out keeps the shader's plain default.
-#[derive(Default)]
-struct SurfaceMaps {
-    base_colour: Option<String>,
-    normal: Option<String>,
-    roughness: Option<String>,
+/// The maps of a board material, by asset name. The shader uses its plain default for a map
+/// that is not set.
+#[derive(Clone, Copy, Debug, Default)]
+struct Maps<'a> {
+    base_colour: Option<&'a str>,
+    normal: Option<&'a str>,
+    roughness: Option<&'a str>,
 }
 
-impl SurfaceMaps {
-    fn base_colour(texture: &str) -> Self {
-        Self {
-            base_colour: Some(texture.to_owned()),
-            ..Default::default()
-        }
-    }
-
-    /// The three maps `tools/art/board` writes for the picture `art`.
-    fn set(art: &str) -> Self {
-        Self {
-            base_colour: Some(format!("{art}_color")),
-            normal: Some(format!("{art}_normal")),
-            roughness: Some(format!("{art}_roughness")),
-        }
-    }
-
-    /// The shader's texture variable of each map.
-    fn slots(&self) -> [(&'static str, Option<&str>); 3] {
+impl<'a> Maps<'a> {
+    /// The set maps with the shader variable each one fills.
+    fn slots(self) -> impl Iterator<Item = (&'static str, &'a str)> {
         [
-            ("base_color_texture", self.base_colour.as_deref()),
-            ("normal_texture", self.normal.as_deref()),
-            ("metallic_roughness_texture", self.roughness.as_deref()),
+            ("base_color_texture", self.base_colour),
+            ("normal_texture", self.normal),
+            ("metallic_roughness_texture", self.roughness),
         ]
+        .into_iter()
+        .filter_map(|(slot, map)| Some((slot, map?)))
     }
 }
 
-/// How a board material reflects the lamp: plain surfaces stay matte, the lacquered pieces
-/// and the robber show a slight sheen, and a surface with a roughness map follows it.
+/// How a board material reflects the lamp: evenly matte, or as its roughness map says.
 #[derive(Clone, Copy, Debug)]
 enum Finish {
     Matte,
-    Sheen,
     Mapped,
 }
 
@@ -927,7 +922,6 @@ impl Finish {
     fn roughness(self) -> f32 {
         match self {
             Finish::Matte => 0.82,
-            Finish::Sheen => 0.5,
             Finish::Mapped => 1.0,
         }
     }
