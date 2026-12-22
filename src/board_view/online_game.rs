@@ -10,7 +10,7 @@ use calyx_engine::net::Network;
 use crate::online_session::{
     shared_address, Ending, Launch, OnlineEvent, OnlineSession, OpenError, Opening,
 };
-use crate::rules::{GameState, PlayerColour, PlayerId};
+use crate::rules::{GameState, PlayerColor, PlayerId};
 
 use super::front::LobbyView;
 use super::moves::Move;
@@ -130,9 +130,9 @@ impl OnlineGame {
         }
     }
 
-    pub(super) fn choose_colour(&mut self, colour: PlayerColour) {
+    pub(super) fn choose_color(&mut self, color: PlayerColor) {
         if let Some(session) = &mut self.session {
-            session.choose_colour(colour);
+            session.choose_color(color);
         }
     }
 

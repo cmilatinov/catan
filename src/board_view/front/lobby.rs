@@ -1,4 +1,4 @@
-//! The online lobby: who is in and with which colour, until the host starts or this
+//! The online lobby: who is in and with which color, until the host starts or this
 //! machine leaves. While a join is on its way it shows only that.
 
 use std::net::SocketAddr;
@@ -8,11 +8,11 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 
 use crate::online::{LobbyPlayer, MAX_LOBBY_PLAYERS};
 use crate::rules::game::MIN_PLAYERS;
-use crate::rules::PlayerColour;
+use crate::rules::PlayerColor;
 
-use super::super::screens::{colour_name, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
-use super::super::style::{colour_swatch, FOREGROUND, LABEL, NOTE, TITLE};
-use super::colours::{ColourRow, COLOUR_SIDE};
+use super::super::screens::{color_name, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
+use super::super::style::{color_swatch, FOREGROUND, LABEL, NOTE, TITLE};
+use super::colors::{ColorRow, COLOR_SIDE};
 
 const START: &str = "lobby-start";
 const LEAVE: &str = "lobby-leave";
@@ -22,7 +22,7 @@ const INNER: f32 = WIDTH - 2.0 * DIALOG_PADDING;
 const LINE_HEIGHT: f32 = 24.0;
 const PLAYERS_TOP: f32 = 84.0;
 const PLAYER_STEP: f32 = 28.0;
-const COLOURS_LEFT: f32 = 214.0;
+const COLORS_LEFT: f32 = 214.0;
 
 /// What the lobby screen shows of an online game that has not started.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,7 +42,7 @@ pub(in super::super) enum LobbyView {
 /// A click in the lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in super::super) enum LobbyCommand {
-    ChooseColour { colour: PlayerColour },
+    ChooseColor { color: PlayerColor },
     Start,
     Leave,
 }
@@ -56,10 +56,10 @@ impl LobbyView {
         if input.hud_clicked(START) {
             return Some(LobbyCommand::Start);
         }
-        PlayerColour::ALL
+        PlayerColor::ALL
             .into_iter()
-            .find(|&colour| input.hud_clicked(&colour_id(colour)))
-            .map(|colour| LobbyCommand::ChooseColour { colour })
+            .find(|&color| input.hud_clicked(&color_id(color)))
+            .map(|color| LobbyCommand::ChooseColor { color })
     }
 
     pub(in super::super) fn hud(&self, ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
@@ -95,8 +95,8 @@ fn open(
     shared: Option<SocketAddr>,
 ) -> UiNodeHandle {
     // Every seat keeps its line, so the panel does not move as players come and go.
-    let colours = PLAYERS_TOP + PLAYER_STEP * MAX_LOBBY_PLAYERS as f32 + 8.0;
-    let status = colours + COLOUR_SIDE + 8.0;
+    let colors = PLAYERS_TOP + PLAYER_STEP * MAX_LOBBY_PLAYERS as f32 + 8.0;
+    let status = colors + COLOR_SIDE + 8.0;
     let buttons = status + LINE_HEIGHT + 8.0;
     let height = buttons + BUTTON_HEIGHT + DIALOG_PADDING;
     let mut screen = Screen::beside_board(ui, viewport, WIDTH, height);
@@ -112,18 +112,18 @@ fn open(
         player_line(&mut screen, top, players.get(seat), own);
     }
     screen.text(
-        [DIALOG_PADDING, colours, 180.0, COLOUR_SIDE],
-        "Your colour",
+        [DIALOG_PADDING, colors, 180.0, COLOR_SIDE],
+        "Your color",
         LABEL,
     );
-    let row = ColourRow {
-        chosen: own.colour,
-        available: &|colour| {
-            own.colour == colour || players.iter().all(|player| player.colour != colour)
+    let row = ColorRow {
+        chosen: own.color,
+        available: &|color| {
+            own.color == color || players.iter().all(|player| player.color != color)
         },
-        id: &colour_id,
+        id: &color_id,
     };
-    row.draw(&mut screen, UiPoint::new(COLOURS_LEFT, colours));
+    row.draw(&mut screen, UiPoint::new(COLORS_LEFT, colors));
     let hosting = shared.is_some();
     screen.text(
         [DIALOG_PADDING, status, INNER, LINE_HEIGHT],
@@ -142,12 +142,12 @@ fn player_line(screen: &mut Screen<'_>, top: f32, player: Option<&LobbyPlayer>, 
         return;
     };
     let swatch = [DIALOG_PADDING, top + 6.0, 12.0, 12.0];
-    screen.panel(swatch, colour_swatch(player.colour));
+    screen.panel(swatch, color_swatch(player.color));
     if player.name == own.name {
         screen.text(
             name,
             format!("{} (you)", player.name),
-            LABEL.coloured(FOREGROUND),
+            LABEL.colored(FOREGROUND),
         );
     } else {
         screen.text(name, player.name.as_str(), LABEL);
@@ -183,8 +183,8 @@ fn status_line(players: &[LobbyPlayer], hosting: bool) -> String {
     }
 }
 
-fn colour_id(colour: PlayerColour) -> String {
-    format!("lobby-colour-{}", colour_name(colour))
+fn color_id(color: PlayerColor) -> String {
+    format!("lobby-color-{}", color_name(color))
 }
 
 #[cfg(test)]
@@ -192,11 +192,11 @@ mod tests {
     use super::*;
 
     fn players(names: &[&str]) -> Vec<LobbyPlayer> {
-        let named = names.iter().zip(PlayerColour::ALL);
+        let named = names.iter().zip(PlayerColor::ALL);
         named
-            .map(|(name, colour)| LobbyPlayer {
+            .map(|(name, color)| LobbyPlayer {
                 name: (*name).to_owned(),
-                colour,
+                color,
             })
             .collect()
     }

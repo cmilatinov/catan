@@ -189,7 +189,7 @@ impl OnlineForm {
     fn note(&self, screen: &mut Screen<'_>, rect: [f32; 4], kind: FormKind) {
         match (&self.problem, kind) {
             (Some(problem), _) => {
-                screen.text(rect, problem.line.as_str(), NOTE.coloured(FOREGROUND))
+                screen.text(rect, problem.line.as_str(), NOTE.colored(FOREGROUND))
             }
             (None, FormKind::Host) => {
                 let line = format!("Opens a lobby on port {}.", self.host_on.port());

@@ -1,4 +1,4 @@
-//! How a button looks: its role decides its colours at rest, under the pointer and disabled.
+//! How a button looks: its role decides its colors at rest, under the pointer and disabled.
 
 use calyx_engine::ui::UiColor;
 
@@ -21,7 +21,7 @@ pub(in super::super) enum ButtonRole {
     Choice { chosen: bool },
 }
 
-/// The colours of a button in one of its states.
+/// The colors of a button in one of its states.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct ButtonLook {
     pub(super) background: UiColor,

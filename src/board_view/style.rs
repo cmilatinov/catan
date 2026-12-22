@@ -1,9 +1,9 @@
-//! The HUD's colours and text styles, named by role. Every screen and dialog draws with
-//! these and never with a size or colour of its own; `docs/UI.md` has the rules.
+//! The HUD's colors and text styles, named by role. Every screen and dialog draws with
+//! these and never with a size or color of its own; `docs/UI.md` has the rules.
 
 use calyx_engine::ui::UiColor;
 
-use crate::rules::PlayerColour;
+use crate::rules::PlayerColor;
 
 /// The fill of every panel and dialog.
 pub(super) const BACKGROUND: UiColor = UiColor::rgba(16, 26, 42, 255);
@@ -37,11 +37,11 @@ pub(super) const BORDER: UiColor = UiColor::rgba(74, 127, 184, 255);
 pub(super) const BORDER_MUTED: UiColor = UiColor::rgba(56, 76, 102, 255);
 /// The outline of what is chosen, or under the pointer.
 pub(super) const RING: UiColor = PRIMARY;
-/// The tint card art is drawn with: none, so the art keeps its own colours.
+/// The tint card art is drawn with: none, so the art keeps its own colors.
 pub(super) const CARD_ART_TINT: UiColor = UiColor::rgba(255, 255, 255, 255);
 /// The tint of a card in the hand that cannot be played this turn.
 pub(super) const CARD_DIMMED_TINT: UiColor = UiColor::rgba(104, 112, 124, 255);
-/// The frame colour of the card art, drawn under it to fill its rounded corners.
+/// The frame color of the card art, drawn under it to fill its rounded corners.
 pub(super) const CARD_FRAME: UiColor = UiColor::rgba(242, 227, 171, 255);
 /// The outline around a card selected for a dialog.
 pub(super) const CARD_SELECTED: UiColor = RING;
@@ -60,21 +60,21 @@ pub(super) const BORDER_WIDTH: f32 = 1.0;
 /// The width of the border around the build button of the piece being placed.
 pub(super) const SELECTED_BORDER_WIDTH: f32 = 2.0;
 
-/// A size and colour for a line of HUD text.
+/// A size and color for a line of HUD text.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct TextStyle {
     pub(super) size: f32,
-    pub(super) colour: UiColor,
+    pub(super) color: UiColor,
 }
 
 impl TextStyle {
-    const fn new(size: f32, colour: UiColor) -> Self {
-        Self { size, colour }
+    const fn new(size: f32, color: UiColor) -> Self {
+        Self { size, color }
     }
 
-    /// The same size in another colour, for text whose colour carries a state.
-    pub(super) const fn coloured(self, colour: UiColor) -> Self {
-        Self { colour, ..self }
+    /// The same size in another color, for text whose color carries a state.
+    pub(super) const fn colored(self, color: UiColor) -> Self {
+        Self { color, ..self }
     }
 }
 
@@ -93,13 +93,13 @@ pub(super) const HINT: TextStyle = TextStyle::new(12.0, MUTED_FOREGROUND);
 /// The count on a badge.
 pub(super) const BADGE: TextStyle = TextStyle::new(14.0, PRIMARY_FOREGROUND);
 
-/// The swatch colour of a player colour.
-pub(super) fn colour_swatch(colour: PlayerColour) -> UiColor {
-    match colour {
-        PlayerColour::Red => UiColor::rgba(224, 88, 78, 255),
-        PlayerColour::Blue => UiColor::rgba(76, 143, 232, 255),
-        PlayerColour::Green => UiColor::rgba(77, 179, 106, 255),
-        PlayerColour::Orange => UiColor::rgba(240, 147, 62, 255),
-        PlayerColour::Purple => UiColor::rgba(176, 124, 232, 255),
+/// The swatch color of a player color.
+pub(super) fn color_swatch(color: PlayerColor) -> UiColor {
+    match color {
+        PlayerColor::Red => UiColor::rgba(224, 88, 78, 255),
+        PlayerColor::Blue => UiColor::rgba(76, 143, 232, 255),
+        PlayerColor::Green => UiColor::rgba(77, 179, 106, 255),
+        PlayerColor::Orange => UiColor::rgba(240, 147, 62, 255),
+        PlayerColor::Purple => UiColor::rgba(176, 124, 232, 255),
     }
 }

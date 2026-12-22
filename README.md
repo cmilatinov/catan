@@ -137,7 +137,7 @@ everyone.
 
 `assets/models/table.glb` and `assets/models/lamp.glb` are built by
 [Blender](https://www.blender.org) 5.2, not modelled by hand. The scripts in
-`tools/art/table/` model detailed parts, bake their colour, relief, roughness and
+`tools/art/table/` model detailed parts, bake their color, relief, roughness and
 occlusion onto the game's meshes, and pack the maps into the models. To change
 them, edit the scripts and run:
 
@@ -180,7 +180,7 @@ the same files. `-- --samples 16` after the command bakes faster for a trial, an
 directory.
 
 The settlement, city and road share one set of maps without a hue, which the game
-tints with the player's colour. The robber has its own colours: its shape is
+tints with the player's color. The robber has its own colors: its shape is
 `assets/models/robber.obj` itself, and `robber.py` gives it a UV layout and paints
 each part by where it lies. `board_shapes.py` keeps the UV layouts of the tile and the
 token, since their pictures are drawn for them.

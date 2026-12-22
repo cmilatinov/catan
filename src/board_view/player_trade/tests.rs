@@ -4,7 +4,7 @@ use calyx_engine::ui::UiSize;
 use crate::board_view::hand::CardFace;
 use crate::board_view::screens::{self, HudPointer};
 use crate::board_view::trade_tabs::dialog_place;
-use crate::rules::{PlayerColour, Seed, SetupStep};
+use crate::rules::{PlayerColor, Seed, SetupStep};
 
 const HOT_SEAT: LocalSeat = LocalSeat::HotSeat;
 
@@ -37,8 +37,8 @@ const SECOND: PlayerId = PlayerId(2);
 /// A three-player game played through setup with the first legal spots, then rolled into
 /// the main phase, or `None` when the roll is a 7.
 fn rolled_game(seed: u64) -> Option<GameState> {
-    let colours = [PlayerColour::Red, PlayerColour::Blue, PlayerColour::Green];
-    let mut state = GameState::new(&colours, Seed(seed)).expect("three distinct colours");
+    let colors = [PlayerColor::Red, PlayerColor::Blue, PlayerColor::Green];
+    let mut state = GameState::new(&colors, Seed(seed)).expect("three distinct colors");
     while let Some(step) = state.phase().setup_step() {
         let player = state.active_player();
         let action = match step {

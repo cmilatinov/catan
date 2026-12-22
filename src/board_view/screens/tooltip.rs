@@ -9,7 +9,7 @@ use crate::rules::{GameState, PlayerId, Resource, ResourceCounts};
 use super::super::style::{LABEL, NOTE, TITLE};
 use super::action_column::{self, ColumnItem};
 use super::awards::Award;
-use super::{colour_name, hud_scale, scoreboard, Align, HudPointer, Screen};
+use super::{color_name, hud_scale, scoreboard, Align, HudPointer, Screen};
 
 const WIDTH: f32 = 240.0;
 const PADDING: f32 = 12.0;
@@ -69,7 +69,7 @@ impl Tooltip {
             value: award.standing(state, id),
         });
         Self {
-            title: format!("{} · {}", player.name, colour_name(player.colour)),
+            title: format!("{} · {}", player.name, color_name(player.color)),
             lines: std::iter::once(development).chain(awards).collect(),
             cost: Vec::new(),
         }

@@ -57,7 +57,7 @@ class Marker:
 # Shared parts ---------------------------------------------------------------------------
 
 
-def text(content, height, colour, weight=0.0, rise=0.02, bevel=0.008):
+def text(content, height, color, weight=0.0, rise=0.02, bevel=0.008):
     """Raised lettering centred on the origin, its digits `height` tall."""
     curve = bpy.data.curves.new("text", "FONT")
     fonts = bpy.utils.system_resource("DATAFILES", path="fonts")
@@ -77,10 +77,10 @@ def text(content, height, colour, weight=0.0, rise=0.02, bevel=0.008):
     bpy.data.objects.remove(thing)
     low, high = points.min(axis=0), points.max(axis=0)
     points = (points - (low + high) / 2) * (height / (high[1] - low[1]))
-    return Part.new(points, faces, colour, 0.55, smooth=False)
+    return Part.new(points, faces, color, 0.55, smooth=False)
 
 
-def slab(outline, low, high, bevel, colour, roughness=0.7):
+def slab(outline, low, high, bevel, color, roughness=0.7):
     """An outline extruded from `low` to `high` with a bevelled top edge."""
     outline = np.asarray(outline, float)
     ahead = np.roll(outline, -1, axis=0) - outline
@@ -99,7 +99,7 @@ def slab(outline, low, high, bevel, colour, roughness=0.7):
     )
     top = tessellate_polygon([[Vector((*point, 0.0)) for point in outline]])
     faces = np.concatenate([triangles(quads), np.array(top) + 3 * count])
-    return Part.new(points, faces, colour, roughness, smooth=False)
+    return Part.new(points, faces, color, roughness, smooth=False)
 
 
 def rounded_rectangle(width, height, radius, steps=6):
@@ -116,9 +116,9 @@ def rounded_rectangle(width, height, radius, steps=6):
     return points
 
 
-def dome(radius, rise, colour, roughness=0.55):
+def dome(radius, rise, color, roughness=0.55):
     points, faces = ball(4)
-    return Part.new(points, faces, colour, roughness).placed((0, 0, 0), scale=(radius, radius, rise))
+    return Part.new(points, faces, color, roughness).placed((0, 0, 0), scale=(radius, radius, rise))
 
 
 # Number tokens --------------------------------------------------------------------------
@@ -153,9 +153,9 @@ def token_disc(number):
     height += 0.006 * smoothstep(0.55, 0.84, away)
     height += 0.0022 * fbm(x, y, 100 + number, 9.0, 4)
     grain = fbm(x * 0.7, y * 6.0, 200 + number, 2.2, 4)
-    colour = mix(IVORY, rgb("#dfd0b0"), 0.35 * smoothstep(-0.1, 0.6, grain))
-    colour = mix(colour, rgb("#b99b6b"), 0.65 * groove)
-    return Part.new(np.column_stack([x, y, height]), faces, colour, 0.6)
+    color = mix(IVORY, rgb("#dfd0b0"), 0.35 * smoothstep(-0.1, 0.6, grain))
+    color = mix(color, rgb("#b99b6b"), 0.65 * groove)
+    return Part.new(np.column_stack([x, y, height]), faces, color, 0.6)
 
 
 # Port signs -----------------------------------------------------------------------------
@@ -165,7 +165,7 @@ def token_disc(number):
 class Port:
     name: str
     rate: str
-    field_colour: np.ndarray
+    field_color: np.ndarray
     symbol: Callable
 
 
@@ -174,7 +174,7 @@ def port(sign):
         stage.add(sign_board())
         stage.add(text(sign.rate, 0.235, INK, 0.008, 0.010, 0.006).placed((-0.235, 0.0, 0.030)))
         medallion = (0.225, 0.0, 0.018)
-        stage.add(*[part.placed(medallion) for part in medal(sign.field_colour)])
+        stage.add(*[part.placed(medallion) for part in medal(sign.field_color)])
         stage.add(*[part.placed((medallion[0], medallion[1], 0.045), scale=1.2) for part in sign.symbol()])
 
     return Marker(View(width=1.0, aspect=1.0 / SIGN_HEIGHT, pixels=640), fill)
@@ -194,20 +194,20 @@ def sign_board():
     grain = fbm(x * 0.8 + plank * 3.1, y * 11.0, 301, 3.0, 4)
     face = mix(rgb("#ecdcb8"), rgb("#cfb583"), 0.8 * smoothstep(-0.15, 0.55, grain))
     wood = mix(rgb("#8a5a32"), rgb("#6a4124"), smoothstep(-0.3, 0.4, grain))
-    colour = mix(mix(face, wood, rim), rgb("#8d6d43"), 0.8 * seam)
+    color = mix(mix(face, wood, rim), rgb("#8d6d43"), 0.8 * seam)
     height = 0.022 + 0.020 * rim - 0.012 * seam + 0.0012 * grain
     height -= 0.016 * (1.0 - smoothstep(0.0, 0.012, edge))
-    return Part.new(np.column_stack([x, y, height]), faces, colour, 0.72)
+    return Part.new(np.column_stack([x, y, height]), faces, color, 0.72)
 
 
-def medal(colour):
+def medal(color):
     sides = 96
     radii = [0.232, 0.232, 0.226, 0.216, 0.210, 0.206]
     heights = [0.0, 0.028, 0.034, 0.034, 0.028, 0.016]
     points, faces = lathe(radii, heights, sides)
     rim = Part.new(points, faces, rgb("#f4e9cd"), 0.6)
     points, faces = lathe([0.208, 0.0001], [0.018, 0.018], sides)
-    return [rim, Part.new(points, faces, colour, 0.65)]
+    return [rim, Part.new(points, faces, color, 0.65)]
 
 
 PALE = rgb("#fbf4e0")
@@ -229,8 +229,8 @@ def wheat_ear():
     points, faces = ball(1)
     for step in range(6):
         for side in (-1, 1):
-            colour = mix(rgb("#d99a1f"), rgb("#f6cf62"), step / 5.0)
-            grain = Part.new(points, faces, colour, 0.7)
+            color = mix(rgb("#d99a1f"), rgb("#f6cf62"), step / 5.0)
+            grain = Part.new(points, faces, color, 0.7)
             at = (step * 0.3 - 0.75, side * 0.14, 0.1)
             parts.append(grain.placed(at, turn=side * 0.45, scale=(0.25, 0.13, 0.13)))
     return joined(parts)
@@ -238,7 +238,7 @@ def wheat_ear():
 
 def wheat_symbol():
     ear = wheat_ear()
-    ear.colour = ear.colour * 0 + PALE
+    ear.color = ear.color * 0 + PALE
     stem = slab([(-0.007, -0.14), (0.007, -0.14), (0.007, 0.0), (-0.007, 0.0)], -0.02, 0.0, 0.002, PALE)
     middle = [stem, ear.placed((0.0, 0.035, 0.0), math.pi / 2, 0.096)]
     sides = []

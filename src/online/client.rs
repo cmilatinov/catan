@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::rules::{Action, PlayerColour, PlayerId, Seed};
+use crate::rules::{Action, PlayerColor, PlayerId, Seed};
 
 use super::lobby::LobbyPlayer;
 use super::match_state::MatchState;
@@ -110,9 +110,9 @@ impl<T: Transport> Client<T> {
         matches!(self.stage, Stage::Ended)
     }
 
-    pub fn choose_colour(&mut self, colour: PlayerColour) {
+    pub fn choose_color(&mut self, color: PlayerColor) {
         self.transport
-            .send_to_host(ClientMessage::ChooseColour { colour });
+            .send_to_host(ClientMessage::ChooseColor { color });
     }
 
     /// Asks the host for `action`, with the dice tumble that decided it for a roll. The
@@ -138,9 +138,7 @@ impl<T: Transport> Client<T> {
                 }
             }
             HostMessage::LobbyUpdate { players } => self.lobby_update(players),
-            HostMessage::ColourTaken { colour } => {
-                self.notices.push(Notice::ColourTaken { colour })
-            }
+            HostMessage::ColorTaken { color } => self.notices.push(Notice::ColorTaken { color }),
             HostMessage::Start { seed, seats } => self.start(seed, seats),
             HostMessage::Sequenced { action } => self.sequenced(action),
             HostMessage::Refused { action, refusal } => {

@@ -1,11 +1,11 @@
-use crate::rules::PlayerColour;
+use crate::rules::PlayerColor;
 
 use super::*;
 
-fn player(name: &str, colour: PlayerColour) -> LobbyPlayer {
+fn player(name: &str, color: PlayerColor) -> LobbyPlayer {
     LobbyPlayer {
         name: name.to_string(),
-        colour,
+        color,
     }
 }
 
@@ -25,13 +25,13 @@ fn join_late(table: &mut Table, name: &str) -> Seated {
 }
 
 #[test]
-fn every_machine_sees_the_players_in_join_order_with_distinct_colours() {
+fn every_machine_sees_the_players_in_join_order_with_distinct_colors() {
     let table = Table::lobby();
 
     let expected = vec![
-        player("Hana", PlayerColour::Red),
-        player("Alice", PlayerColour::Blue),
-        player("Bob", PlayerColour::Green),
+        player("Hana", PlayerColor::Red),
+        player("Alice", PlayerColor::Blue),
+        player("Bob", PlayerColor::Green),
     ];
     assert_eq!(table.host.lobby(), Some(expected.clone()));
     assert_eq!(table.alice.client.lobby(), Some(expected.as_slice()));
@@ -39,13 +39,13 @@ fn every_machine_sees_the_players_in_join_order_with_distinct_colours() {
 }
 
 #[test]
-fn a_free_colour_choice_reaches_every_machine() {
+fn a_free_color_choice_reaches_every_machine() {
     let mut table = Table::lobby();
 
-    table.alice.client.choose_colour(PlayerColour::Purple);
+    table.alice.client.choose_color(PlayerColor::Purple);
     table.settle();
 
-    let alice = player("Alice", PlayerColour::Purple);
+    let alice = player("Alice", PlayerColor::Purple);
     assert_eq!(table.host.lobby().expect("the lobby is open")[1], alice);
     assert_eq!(
         table.bob.client.lobby().expect("bob is in the lobby")[1],
@@ -54,21 +54,21 @@ fn a_free_colour_choice_reaches_every_machine() {
 }
 
 #[test]
-fn a_taken_colour_is_refused_to_its_chooser_only() {
+fn a_taken_color_is_refused_to_its_chooser_only() {
     let mut table = Table::lobby();
     let before = table.host.lobby();
     table.take_notices();
 
-    table.bob.client.choose_colour(PlayerColour::Blue);
-    table.host.choose_colour(PlayerColour::Green);
+    table.bob.client.choose_color(PlayerColor::Blue);
+    table.host.choose_color(PlayerColor::Green);
     table.settle();
 
     let notices = table.take_notices();
-    let blue_taken = Notice::ColourTaken {
-        colour: PlayerColour::Blue,
+    let blue_taken = Notice::ColorTaken {
+        color: PlayerColor::Blue,
     };
-    let green_taken = Notice::ColourTaken {
-        colour: PlayerColour::Green,
+    let green_taken = Notice::ColorTaken {
+        color: PlayerColor::Green,
     };
     assert_eq!(notices.bob, vec![blue_taken]);
     assert_eq!(notices.host, vec![green_taken]);
@@ -131,8 +131,8 @@ fn a_player_who_leaves_or_times_out_leaves_the_lobby() {
     dana.client.update();
 
     let expected = vec![
-        player("Hana", PlayerColour::Red),
-        player("Bob", PlayerColour::Green),
+        player("Hana", PlayerColor::Red),
+        player("Bob", PlayerColor::Green),
     ];
     assert_eq!(table.host.lobby(), Some(expected.clone()));
     assert_eq!(table.bob.client.lobby(), Some(expected.as_slice()));
@@ -159,7 +159,7 @@ fn the_host_cannot_start_alone_but_can_with_one_other_player() {
 #[test]
 fn the_start_gives_every_machine_the_seed_and_the_seats_in_join_order() {
     let mut table = Table::lobby();
-    table.alice.client.choose_colour(PlayerColour::Orange);
+    table.alice.client.choose_color(PlayerColor::Orange);
     table.settle();
 
     table.host.start(SEED).expect("three players can start");
@@ -169,17 +169,17 @@ fn the_start_gives_every_machine_the_seed_and_the_seats_in_join_order() {
         Seat {
             player: HOST,
             name: "Hana".to_string(),
-            colour: PlayerColour::Red,
+            color: PlayerColor::Red,
         },
         Seat {
             player: ALICE,
             name: "Alice".to_string(),
-            colour: PlayerColour::Orange,
+            color: PlayerColor::Orange,
         },
         Seat {
             player: BOB,
             name: "Bob".to_string(),
-            colour: PlayerColour::Green,
+            color: PlayerColor::Green,
         },
     ];
     let notices = table.take_notices();

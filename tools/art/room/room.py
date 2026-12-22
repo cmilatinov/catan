@@ -150,7 +150,7 @@ def table_shadow(palette):
 
 def soft_light():
     """A faint, less orange light from all over the ceiling, so the shadows keep some
-    detail and colour."""
+    detail and color."""
     panel_light("soft light", Matrix.Translation((0, 0, 2.45)), 9.0, 9.0, 28.0, (1.0, 0.82, 0.66))
 
 

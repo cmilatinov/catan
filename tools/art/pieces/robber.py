@@ -19,10 +19,10 @@ import paint
 SHAPE = Path(__file__).resolve().parents[3] / "assets" / "models" / "robber.obj"
 # The regions below are measured in hundredths of the tile radius.
 UNIT = 100.0
-# The bake is wider than the picture, so shrinking it smooths the edges between colours.
+# The bake is wider than the picture, so shrinking it smooths the edges between colors.
 BAKE_SIZE = 2048
 SHRINK = 2
-# Baked colours have to be positive, so positions are moved this far first.
+# Baked colors have to be positive, so positions are moved this far first.
 OFFSET = 1.0
 # From the board towards the camera a game starts with, 58 degrees up.
 TO_CAMERA = Vector((0.0, -0.53, 0.85))
@@ -113,8 +113,8 @@ def build(models, textures, samples):
     # A plain ground between the islands keeps distant, shrunken views of the picture clean.
     ground = shade[..., 0] == 0.0
     painted[ground], shade[ground] = FUR, 1.0
-    colours = images.decode_srgb(painted) * shade
-    images.save(textures / "robber_base.jpg", images.encode_srgb(shrunk(colours)))
+    colors = images.decode_srgb(painted) * shade
+    images.save(textures / "robber_base.jpg", images.encode_srgb(shrunk(colors)))
 
 
 def nearness(face):
@@ -148,16 +148,16 @@ def surface():
 
 
 def paint_regions(place, normal):
-    """The sRGB colour of each texel, from where on the figure it lies. Later parts cover
+    """The sRGB color of each texel, from where on the figure it lies. Later parts cover
     earlier ones."""
     across, height = place[..., 0], place[..., 2]
     forward = -place[..., 1]
     face = (forward > 2.2) & (height > 36.0)
-    colours = np.empty(place.shape)
-    colours[:] = FUR
+    colors = np.empty(place.shape)
+    colors[:] = FUR
 
-    def cover(where, colour):
-        colours[where] = colour
+    def cover(where, color):
+        colors[where] = color
 
     cover((forward > 0.0) & BELLY.holds(across, height), PALE)
     cover((forward > 0.9) & CHIN.holds(across, height), PALE)
@@ -178,7 +178,7 @@ def paint_regions(place, normal):
     cover((forward < -11.7) & TAIL.holds(across, height), PALE)
     cover(feet(across, height, forward) | gloves(across, height, forward), PALE)
     cover(height < STAND_TOP, STAND)
-    return colours
+    return colors
 
 
 def feet(across, height, forward):
@@ -206,6 +206,6 @@ def stand_off(across, height, forward):
     return x * x + y * y
 
 
-def shrunk(colours):
+def shrunk(colors):
     size = BAKE_SIZE // SHRINK
-    return colours.reshape(size, SHRINK, size, SHRINK, 3).mean(axis=(1, 3))
+    return colors.reshape(size, SHRINK, size, SHRINK, 3).mean(axis=(1, 3))

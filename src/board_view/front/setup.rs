@@ -1,16 +1,16 @@
-//! The local game's setup: 2 to 4 players, each with a typed name and a colour.
+//! The local game's setup: 2 to 4 players, each with a typed name and a color.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiPoint, UiRect};
 
 use crate::rules::game::{MAX_PLAYERS, MIN_PLAYERS};
-use crate::rules::{PlayerColour, PlayerId, Seat};
+use crate::rules::{PlayerColor, PlayerId, Seat};
 
 use super::super::screens::{
-    colour_name, ButtonRole, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
+    color_name, ButtonRole, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
 };
 use super::super::style::{CAPTION, FOREGROUND, NOTE, TITLE};
-use super::colours::{ColourRow, COLOUR_SIDE};
+use super::colors::{ColorRow, COLOR_SIDE};
 use super::NAME_MAX_CHARS;
 
 pub(super) const START: &str = "setup-start";
@@ -22,15 +22,15 @@ const USUAL_PLAYERS: usize = 3;
 const WIDTH: f32 = 420.0;
 const ROWS_TOP: f32 = 68.0;
 const ROW_STEP: f32 = 42.0;
-const ROW_HEIGHT: f32 = COLOUR_SIDE;
+const ROW_HEIGHT: f32 = COLOR_SIDE;
 const NAME_WIDTH: f32 = 180.0;
-const COLOURS_LEFT: f32 = 214.0;
+const COLORS_LEFT: f32 = 214.0;
 /// The left edge of the first player count button, which ends the row level with the
-/// colours below.
+/// colors below.
 const COUNTS_LEFT: f32 = 290.0;
 const COUNT_STEP: f32 = 38.0;
 
-/// The players of the next local game. All four seats keep their name and colour while
+/// The players of the next local game. All four seats keep their name and color while
 /// fewer play.
 pub(in super::super) struct Setup {
     seats: Vec<Seat>,
@@ -40,11 +40,11 @@ pub(in super::super) struct Setup {
 
 impl Default for Setup {
     fn default() -> Self {
-        let seats = PlayerColour::ALL
+        let seats = PlayerColor::ALL
             .into_iter()
             .take(MAX_PLAYERS)
-            .map(|colour| Seat {
-                colour,
+            .map(|color| Seat {
+                color,
                 name: String::new(),
             })
             .collect();
@@ -61,9 +61,9 @@ impl Setup {
     pub(in super::super) fn players(&self) -> Vec<Seat> {
         self.playing_seats()
             .map(|(player, seat)| match seat.name.trim() {
-                "" => Seat::numbered(player, seat.colour),
+                "" => Seat::numbered(player, seat.color),
                 name => Seat {
-                    colour: seat.colour,
+                    color: seat.color,
                     name: name.to_owned(),
                 },
             })
@@ -78,30 +78,30 @@ impl Setup {
             .map(|(index, seat)| (PlayerId::from_index(index), seat))
     }
 
-    /// Whether no other playing seat has `colour`.
-    fn colour_available(&self, player: PlayerId, colour: PlayerColour) -> bool {
+    /// Whether no other playing seat has `color`.
+    fn color_available(&self, player: PlayerId, color: PlayerColor) -> bool {
         self.playing_seats()
-            .all(|(other, seat)| other == player || seat.colour != colour)
+            .all(|(other, seat)| other == player || seat.color != color)
     }
 
-    /// Lets `playing` seats play. A seat that joins gives up a colour taken meanwhile.
+    /// Lets `playing` seats play. A seat that joins gives up a color taken meanwhile.
     fn set_playing(&mut self, playing: usize) {
         self.playing = playing;
         let players: Vec<PlayerId> = self.playing_seats().map(|(player, _)| player).collect();
         for player in players {
-            if self.colour_available(player, self.seats[player.index()].colour) {
+            if self.color_available(player, self.seats[player.index()].color) {
                 continue;
             }
-            let free = PlayerColour::ALL
+            let free = PlayerColor::ALL
                 .into_iter()
-                .find(|&colour| self.colour_available(player, colour));
-            self.seats[player.index()].colour = free.expect("more colours than seats");
+                .find(|&color| self.color_available(player, color));
+            self.seats[player.index()].color = free.expect("more colors than seats");
         }
     }
 
-    fn choose_colour(&mut self, player: PlayerId, colour: PlayerColour) {
-        if self.colour_available(player, colour) {
-            self.seats[player.index()].colour = colour;
+    fn choose_color(&mut self, player: PlayerId, color: PlayerColor) {
+        if self.color_available(player, color) {
+            self.seats[player.index()].color = color;
         }
     }
 
@@ -119,9 +119,9 @@ impl Setup {
             if let Some(name) = input.hud_text(&name_id(player)) {
                 self.type_name(player, name);
             }
-            for colour in PlayerColour::ALL {
-                if input.hud_clicked(&colour_id(player, colour)) {
-                    self.choose_colour(player, colour);
+            for color in PlayerColor::ALL {
+                if input.hud_clicked(&color_id(player, color)) {
+                    self.choose_color(player, color);
                 }
             }
         }
@@ -133,11 +133,11 @@ impl Setup {
         let mut screen = Screen::beside_board(ui, viewport, WIDTH, height);
         screen.frame(WIDTH, height);
         screen.text([DIALOG_PADDING, 16.0, 180.0, 34.0], "Local game", TITLE);
-        let players = [COLOURS_LEFT, 16.0, COUNTS_LEFT - COLOURS_LEFT, ROW_HEIGHT];
+        let players = [COLORS_LEFT, 16.0, COUNTS_LEFT - COLORS_LEFT, ROW_HEIGHT];
         screen.text(players, "Players", NOTE);
         for (index, count) in (MIN_PLAYERS..=MAX_PLAYERS).enumerate() {
             let left = COUNTS_LEFT + COUNT_STEP * index as f32;
-            let rect = [left, 16.0, COLOUR_SIDE, ROW_HEIGHT];
+            let rect = [left, 16.0, COLOR_SIDE, ROW_HEIGHT];
             let label = count.to_string();
             let selected = count == self.playing;
             let role = ButtonRole::Choice { chosen: selected };
@@ -151,20 +151,20 @@ impl Setup {
         screen.root
     }
 
-    /// One player's line from `top`: the name field and a swatch per colour, dimmed where
+    /// One player's line from `top`: the name field and a swatch per color, dimmed where
     /// another player has it.
     fn player_row(&self, screen: &mut Screen<'_>, player: PlayerId, seat: &Seat, top: f32) {
-        let numbered = Seat::numbered(player, seat.colour).name;
+        let numbered = Seat::numbered(player, seat.color).name;
         let field = TextField::new(name_id(player), seat.name.as_str())
             .placeholder(numbered)
             .max_chars(NAME_MAX_CHARS);
         screen.text_field([DIALOG_PADDING, top, NAME_WIDTH, ROW_HEIGHT], field);
-        let colours = ColourRow {
-            chosen: seat.colour,
-            available: &|colour| self.colour_available(player, colour),
-            id: &|colour| colour_id(player, colour),
+        let colors = ColorRow {
+            chosen: seat.color,
+            available: &|color| self.color_available(player, color),
+            id: &|color| color_id(player, color),
         };
-        colours.draw(screen, UiPoint::new(COLOURS_LEFT, top));
+        colors.draw(screen, UiPoint::new(COLORS_LEFT, top));
     }
 
     fn footer(&self, screen: &mut Screen<'_>, top: f32) {
@@ -182,7 +182,7 @@ impl Setup {
                     18.0,
                 ],
                 "Could not start the game.",
-                CAPTION.coloured(FOREGROUND),
+                CAPTION.colored(FOREGROUND),
             );
         }
     }
@@ -196,8 +196,8 @@ fn name_id(player: PlayerId) -> String {
     format!("setup-name-{}", player.index())
 }
 
-fn colour_id(player: PlayerId, colour: PlayerColour) -> String {
-    format!("setup-colour-{}-{}", player.index(), colour_name(colour))
+fn color_id(player: PlayerId, color: PlayerColor) -> String {
+    format!("setup-color-{}-{}", player.index(), color_name(color))
 }
 
 #[cfg(test)]
@@ -208,8 +208,8 @@ mod tests {
     const FIRST: PlayerId = PlayerId(0);
     const SECOND: PlayerId = PlayerId(1);
 
-    fn colours(setup: &Setup) -> Vec<PlayerColour> {
-        setup.players().iter().map(|seat| seat.colour).collect()
+    fn colors(setup: &Setup) -> Vec<PlayerColor> {
+        setup.players().iter().map(|seat| seat.color).collect()
     }
 
     fn names(setup: &Setup) -> Vec<String> {
@@ -217,24 +217,24 @@ mod tests {
     }
 
     #[test]
-    fn a_taken_colour_stays_with_its_player() {
+    fn a_taken_color_stays_with_its_player() {
         let mut setup = Setup::default();
-        setup.choose_colour(FIRST, PlayerColour::Blue);
-        assert_eq!(setup.players()[0].colour, PlayerColour::Red);
-        setup.choose_colour(FIRST, PlayerColour::Purple);
-        assert_eq!(setup.players()[0].colour, PlayerColour::Purple);
+        setup.choose_color(FIRST, PlayerColor::Blue);
+        assert_eq!(setup.players()[0].color, PlayerColor::Red);
+        setup.choose_color(FIRST, PlayerColor::Purple);
+        assert_eq!(setup.players()[0].color, PlayerColor::Purple);
     }
 
     #[test]
-    fn a_fourth_player_takes_an_unused_colour() {
+    fn a_fourth_player_takes_an_unused_color() {
         let mut setup = Setup::default();
-        setup.choose_colour(SECOND, PlayerColour::Orange);
+        setup.choose_color(SECOND, PlayerColor::Orange);
         setup.set_playing(4);
-        let four = colours(&setup);
+        let four = colors(&setup);
         assert_eq!(four.len(), 4);
-        assert!(PlayerColour::ALL.into_iter().all(|colour| four
+        assert!(PlayerColor::ALL.into_iter().all(|color| four
             .iter()
-            .filter(|&&taken| taken == colour)
+            .filter(|&&taken| taken == color)
             .count()
             <= 1));
         setup.set_playing(3);

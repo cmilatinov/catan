@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::rules::{Action, Event, PlayerColour, PlayerId, Rejection, Seed};
+use crate::rules::{Action, Event, PlayerColor, PlayerId, Rejection, Seed};
 
 use super::lobby::{JoinRefusal, LobbyPlayer};
 
@@ -11,7 +11,7 @@ use super::lobby::{JoinRefusal, LobbyPlayer};
 pub struct Seat {
     pub player: PlayerId,
     pub name: String,
-    pub colour: PlayerColour,
+    pub color: PlayerColor,
 }
 
 /// The roller's recorded dice tumble. The match relays it with the roll without reading
@@ -62,8 +62,8 @@ pub enum ClientMessage {
     Join {
         name: String,
     },
-    ChooseColour {
-        colour: PlayerColour,
+    ChooseColor {
+        color: PlayerColor,
     },
     Leave,
     RequestAction {
@@ -85,8 +85,8 @@ pub enum HostMessage {
     LobbyUpdate {
         players: Vec<LobbyPlayer>,
     },
-    ColourTaken {
-        colour: PlayerColour,
+    ColorTaken {
+        color: PlayerColor,
     },
     Start {
         seed: Seed,
@@ -124,8 +124,8 @@ pub enum Notice {
     JoinRefused {
         refusal: JoinRefusal,
     },
-    ColourTaken {
-        colour: PlayerColour,
+    ColorTaken {
+        color: PlayerColor,
     },
     Started {
         seats: Vec<Seat>,

@@ -46,9 +46,9 @@ const OUTCOME_HEIGHT: f32 = 140.0;
 const TILE_PICK_RADIUS: f32 = TILE_RADIUS * 0.85;
 /// The robber stands beside a number token rather than on it.
 const ROBBER_TOKEN_OFFSET: f32 = TILE_RADIUS * 0.53;
-/// The robber is painted in its own colours, so nothing tints it.
+/// The robber is painted in its own colors, so nothing tints it.
 const ROBBER_MAPS: Maps<'static> = Maps {
-    base_colour: Some("textures/robber_base"),
+    base_color: Some("textures/robber_base"),
     normal: None,
     roughness: None,
 };
@@ -330,7 +330,7 @@ pub(super) fn pick_tile(grid: &HexGrid, point: PlanePoint) -> Option<TileId> {
     (centre.distance_squared(point) <= TILE_PICK_RADIUS.powi(2)).then_some(tile)
 }
 
-/// The players the active player may rob, each with their colour and card count.
+/// The players the active player may rob, each with their color and card count.
 fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
     let victims = state.legal_steal_targets();
     let height = VICTIM_TOP + VICTIM_STEP * victims.len() as f32 + 12.0;
@@ -349,7 +349,7 @@ fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
         let id = RobberClick::Victim(victim).id();
         let swatch_top = y + (BUTTON_HEIGHT - VICTIM_SWATCH) * 0.5;
         let swatch = [DIALOG_PADDING, swatch_top, VICTIM_SWATCH, VICTIM_SWATCH];
-        screen.panel(swatch, screens::colour_swatch(player.colour));
+        screen.panel(swatch, screens::color_swatch(player.color));
         let left = DIALOG_PADDING + VICTIM_SWATCH + 10.0;
         let rect = [left, y, STEAL_WIDTH - DIALOG_PADDING - left, BUTTON_HEIGHT];
         screen.button(
@@ -451,7 +451,7 @@ impl RobberBoard {
         };
         Choices {
             shape: MarkShape::Tile,
-            colour: UiColor::WHITE,
+            color: UiColor::WHITE,
             mesh: self.mesh.clone(),
             material: self.material.clone(),
             marks: state.legal_robber_tiles().into_iter().map(mark).collect(),

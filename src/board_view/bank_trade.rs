@@ -333,7 +333,7 @@ fn give_row(screen: &mut Screen<'_>, state: &GameState, draft: &BankDraft) {
     for resource in Resource::ALL {
         let ratio = ratios.get(resource);
         let style = if ratio < BANK_RATIO {
-            CAPTION.coloured(PRIMARY)
+            CAPTION.colored(PRIMARY)
         } else {
             CAPTION
         };

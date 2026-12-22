@@ -378,14 +378,14 @@ def flames(frame, base):
         leave_lighting_to_lamps(builder.finish())
 
 
-FIRE_COLOUR = (1.0, 0.42, 0.14)
+FIRE_COLOR = (1.0, 0.42, 0.14)
 
 
 def hearth_light(frame, base):
     """The fire's light on the room: one panel facing out and one low light in the logs."""
     outwards = frame @ Matrix.Translation((0, 0.46, base + 0.36)) @ Matrix.Rotation(math.radians(84), 4, "X")
-    panel_light("firelight", outwards, 0.8, 0.45, 12.0, FIRE_COLOUR)
-    lamp("firelight within", frame @ Vector((0.0, 0.34, base + 0.42)), 3.5, FIRE_COLOUR, 0.10)
+    panel_light("firelight", outwards, 0.8, 0.45, 12.0, FIRE_COLOR)
+    lamp("firelight within", frame @ Vector((0.0, 0.34, base + 0.42)), 3.5, FIRE_COLOR, 0.10)
 
 
 def log_basket(palette, frame):

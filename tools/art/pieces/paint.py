@@ -1,7 +1,7 @@
 """The painted wood the pieces are baked from: one procedural material per painted part.
 
-The maps carry no hue. The base colour is how light the paint is, and the game multiplies it
-by the player's colour, so the roof, the walls and the recesses differ only in tone.
+The maps carry no hue. The base color is how light the paint is, and the game multiplies it
+by the player's color, so the roof, the walls and the recesses differ only in tone.
 """
 
 from dataclasses import dataclass

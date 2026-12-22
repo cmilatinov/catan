@@ -1,9 +1,9 @@
-//! The host's lobby: who has joined and with which colour, until the host starts.
+//! The host's lobby: who has joined and with which color, until the host starts.
 
 use serde::{Deserialize, Serialize};
 
 use crate::rules::game::{MAX_PLAYERS, MIN_PLAYERS};
-use crate::rules::{PlayerColour, PlayerId};
+use crate::rules::{PlayerColor, PlayerId};
 
 use super::message::Seat;
 use super::transport::PeerId;
@@ -15,7 +15,7 @@ pub const MAX_LOBBY_PLAYERS: usize = MAX_PLAYERS;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LobbyPlayer {
     pub name: String,
-    pub colour: PlayerColour,
+    pub color: PlayerColor,
 }
 
 /// Why the host refused a join.
@@ -69,7 +69,7 @@ impl Lobby {
                 member: Member::Host,
                 player: LobbyPlayer {
                     name: host_name,
-                    colour: PlayerColour::ALL[0],
+                    color: PlayerColor::ALL[0],
                 },
             }],
         }
@@ -79,13 +79,13 @@ impl Lobby {
         self.members.iter().map(|m| m.player.clone()).collect()
     }
 
-    /// Adds `peer` as `name`, with the first colour no one has.
+    /// Adds `peer` as `name`, with the first color no one has.
     pub(super) fn join(&mut self, peer: PeerId, name: String) -> Result<(), JoinRefusal> {
         self.check_join(&name)?;
-        let colour = self.free_colour();
+        let color = self.free_color();
         self.members.push(LobbyMember {
             member: Member::Peer(peer),
-            player: LobbyPlayer { name, colour },
+            player: LobbyPlayer { name, color },
         });
         Ok(())
     }
@@ -103,33 +103,33 @@ impl Lobby {
         Ok(())
     }
 
-    fn free_colour(&self) -> PlayerColour {
-        PlayerColour::ALL
+    fn free_color(&self) -> PlayerColor {
+        PlayerColor::ALL
             .into_iter()
-            .find(|&colour| !self.colour_taken(colour))
-            .expect("a full lobby still leaves a colour free")
+            .find(|&color| !self.color_taken(color))
+            .expect("a full lobby still leaves a color free")
     }
 
-    fn colour_taken(&self, colour: PlayerColour) -> bool {
-        self.members.iter().any(|m| m.player.colour == colour)
+    fn color_taken(&self, color: PlayerColor) -> bool {
+        self.members.iter().any(|m| m.player.color == color)
     }
 
-    /// Gives `member` `colour`, unless another player has it. Returns whether it changed.
-    pub(super) fn choose_colour(
+    /// Gives `member` `color`, unless another player has it. Returns whether it changed.
+    pub(super) fn choose_color(
         &mut self,
         member: Member,
-        colour: PlayerColour,
-    ) -> Result<bool, PlayerColour> {
+        color: PlayerColor,
+    ) -> Result<bool, PlayerColor> {
         let Some(index) = self.members.iter().position(|m| m.member == member) else {
             return Ok(false);
         };
-        if self.members[index].player.colour == colour {
+        if self.members[index].player.color == color {
             return Ok(false);
         }
-        if self.colour_taken(colour) {
-            return Err(colour);
+        if self.color_taken(color) {
+            return Err(color);
         }
-        self.members[index].player.colour = colour;
+        self.members[index].player.color = color;
         Ok(true)
     }
 
@@ -157,7 +157,7 @@ impl Lobby {
                 seat: Seat {
                     player: PlayerId::from_index(index),
                     name: m.player.name.clone(),
-                    colour: m.player.colour,
+                    color: m.player.color,
                 },
             })
             .collect())

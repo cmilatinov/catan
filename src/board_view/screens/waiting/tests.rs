@@ -1,17 +1,17 @@
 use super::*;
 use crate::board_view::test_games::{after_setup, play_until};
-use crate::rules::{Action, PlayerColour, ResourceCounts, Seat, Seed};
+use crate::rules::{Action, PlayerColor, ResourceCounts, Seat, Seed};
 
 #[test]
 fn the_note_names_who_the_game_waits_for() {
     let seats = [
-        ("Ann", PlayerColour::Red),
-        ("Bob", PlayerColour::Blue),
-        ("Cleo", PlayerColour::Green),
+        ("Ann", PlayerColor::Red),
+        ("Bob", PlayerColor::Blue),
+        ("Cleo", PlayerColor::Green),
     ]
-    .map(|(name, colour)| Seat {
+    .map(|(name, color)| Seat {
         name: name.to_owned(),
-        colour,
+        color,
     });
     let state = GameState::with_seats(&seats, Seed(7)).unwrap();
     assert_eq!(note(&state, false), "Waiting for Ann to place a settlement");

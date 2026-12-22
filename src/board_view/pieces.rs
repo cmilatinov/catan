@@ -16,19 +16,19 @@ use nalgebra_glm::vec2;
 
 use crate::rules::{
     Action, Building, BuildingKind, CornerId, EdgeId, Event, GameState, HexGrid, Phase, PlanePoint,
-    PlayerColour, PlayerId, SetupStep,
+    PlayerColor, PlayerId, SetupStep,
 };
 
 use super::animation::PieceDrop;
 use super::highlights::{Choice, Choices, Mark, MarkShape};
-use super::style::colour_swatch;
+use super::style::color_swatch;
 use super::{model_transform, BoardView, Maps, ViewResult, PIECE_SCALE, TILE_RADIUS, TILE_TOP};
 
 pub(super) const PLACE_ACTION: &str = "place_piece";
 const PICK_RADIUS: f32 = TILE_RADIUS * 0.25;
 /// The maps every wooden piece shares: they carry the paint's tone, and the material tints it.
 const PIECE_MAPS: Maps<'static> = Maps {
-    base_colour: Some("textures/pieces_base"),
+    base_color: Some("textures/pieces_base"),
     normal: Some("textures/pieces_normal"),
     roughness: Some("textures/pieces_roughness"),
 };
@@ -232,7 +232,7 @@ impl BoardPieces {
             materials: state
                 .players()
                 .iter()
-                .map(|player| piece_material(view, player.colour))
+                .map(|player| piece_material(view, player.color))
                 .collect::<ViewResult<_>>()?,
             buildings: BTreeMap::new(),
             drops: Vec::new(),
@@ -353,7 +353,7 @@ impl BoardPieces {
         }
     }
 
-    /// The legal spots for `placement`, marked in the active player's colour.
+    /// The legal spots for `placement`, marked in the active player's color.
     pub(super) fn choices(&self, state: &GameState, placement: Placement) -> Choices {
         let grid = state.grid();
         let player = state.active_player();
@@ -364,7 +364,7 @@ impl BoardPieces {
         };
         Choices {
             shape: placement.mark_shape(),
-            colour: colour_swatch(state.player(player).colour),
+            color: color_swatch(state.player(player).color),
             mesh: self.mesh(placement).clone(),
             material: self.materials[player.index()].clone(),
             marks: placement.legal_spots(state).into_iter().map(mark).collect(),
@@ -372,19 +372,19 @@ impl BoardPieces {
     }
 }
 
-fn piece_material(view: &BoardView<'_>, colour: PlayerColour) -> ViewResult<AssetRef<Material>> {
-    let name = format!("piece_{colour:?}");
-    view.material(&name, PIECE_MAPS, piece_tint(colour))
+fn piece_material(view: &BoardView<'_>, color: PlayerColor) -> ViewResult<AssetRef<Material>> {
+    let name = format!("piece_{color:?}");
+    view.material(&name, PIECE_MAPS, piece_tint(color))
 }
 
-/// A player's colour, linear, as their pieces show it.
-fn piece_tint(colour: PlayerColour) -> [f32; 4] {
-    match colour {
-        PlayerColour::Red => [0.95, 0.018, 0.022, 1.0],
-        PlayerColour::Blue => [0.014, 0.21, 0.95, 1.0],
-        PlayerColour::Green => [0.03, 0.50, 0.05, 1.0],
-        PlayerColour::Orange => [1.0, 0.32, 0.014, 1.0],
-        PlayerColour::Purple => [0.34, 0.045, 0.82, 1.0],
+/// A player's color, linear, as their pieces show it.
+fn piece_tint(color: PlayerColor) -> [f32; 4] {
+    match color {
+        PlayerColor::Red => [0.95, 0.018, 0.022, 1.0],
+        PlayerColor::Blue => [0.014, 0.21, 0.95, 1.0],
+        PlayerColor::Green => [0.03, 0.50, 0.05, 1.0],
+        PlayerColor::Orange => [1.0, 0.32, 0.014, 1.0],
+        PlayerColor::Purple => [0.34, 0.045, 0.82, 1.0],
     }
 }
 

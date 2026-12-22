@@ -46,7 +46,7 @@ CUBE = [
 
 @dataclass(frozen=True)
 class Finish:
-    """The linear colours of one die."""
+    """The linear colors of one die."""
 
     name: str
     body: tuple
@@ -87,8 +87,8 @@ def write(models, textures):
     roughness = 0.27 + 0.10 * noise + 0.20 * inside(distance)
     images.save(textures / "die_roughness.jpg", images.grey(roughness))
     for finish in FINISHES:
-        colour = images.encode_srgb(base_colour(finish, distance, noise))
-        images.save(textures / f"{finish.name}.jpg", colour)
+        color = images.encode_srgb(base_color(finish, distance, noise))
+        images.save(textures / f"{finish.name}.jpg", color)
 
 
 def write_model(path):
@@ -176,8 +176,8 @@ def ease(at):
     return at * at * (3.0 - 2.0 * at)
 
 
-def base_colour(finish, distance, noise):
-    body, vein, pip = (np.array(colour) for colour in (finish.body, finish.vein, finish.pip))
+def base_color(finish, distance, noise):
+    body, vein, pip = (np.array(color) for color in (finish.body, finish.vein, finish.pip))
     veined = body + (vein - body) * (np.clip(noise * 1.6 - 0.75, 0.0, 1.0) * 0.55)[..., None]
     # The paint darkens in the crease round each pip, where light does not reach.
     crease = np.exp(-(((distance - PIP_RADIUS) / 0.012) ** 2)) * 0.45
