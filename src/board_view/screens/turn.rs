@@ -5,20 +5,21 @@
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
 
-use crate::rules::{
-    Dice, GameState, Phase, PlayerId, Resource, ResourceCounts, RobberStep, SetupStep,
-};
+use crate::rules::{Dice, GameState, Phase, Resource, ResourceCounts, RobberStep, SetupStep};
 
 use super::super::animation;
 use super::super::card_drag::CardDrag;
 use super::super::development;
 use super::super::hand::{self, CardFace, CardId, HandLayout};
+use super::super::local_seat::LocalSeat;
 use super::super::pieces::Placement;
 use super::super::style::{EDGE, LABEL, PANEL};
 use super::action_column::{self, ColumnItem};
 use super::line::estimated_width;
 use super::tooltip::HudSpot;
-use super::{corners, hand_view, hud_scale, player_label, scaled, scoreboard_rect, Screen, MARGIN};
+use super::{
+    corners, hand_view, hud_scale, player_label, scaled, scoreboard_rect, waiting, Screen, MARGIN,
+};
 
 const ROLL: &str = "catan-roll";
 const END_TURN: &str = "catan-end-turn";
@@ -26,7 +27,7 @@ const END_TURN: &str = "catan-end-turn";
 const PHASE_WIDTH: f32 = 130.0;
 const PHASE_HEIGHT: f32 = 48.0;
 /// The widest a prompt gets. A longer one ends in an ellipsis.
-const PROMPT_MAX_WIDTH: f32 = 300.0;
+const PROMPT_MAX_WIDTH: f32 = 330.0;
 const PROMPT_HEIGHT: f32 = 36.0;
 const PROMPT_GAP: f32 = 8.0;
 const PROMPT_PADDING: f32 = 12.0;
@@ -114,9 +115,9 @@ impl HudPointer {
     }
 }
 
-/// Whether `point` is over a HUD panel or button, or over a card of the active player's
-/// hand, so a click there is not a board pick.
-pub(super) fn on_hud(viewport: UiRect, state: &GameState, point: UiPoint) -> bool {
+/// Whether `point` is over a HUD panel or button, or over a card of the hand
+/// on the screen at `seat`, so a click there is not a board pick.
+pub(super) fn on_hud(viewport: UiRect, state: &GameState, seat: LocalSeat, point: UiPoint) -> bool {
     let scale = hud_scale(viewport);
     let panels = [phase_rect(viewport), prompt_area(viewport)];
     panels
@@ -124,7 +125,7 @@ pub(super) fn on_hud(viewport: UiRect, state: &GameState, point: UiPoint) -> boo
         .any(|panel| scaled(panel, scale).contains(point))
         || scoreboard_rect(viewport, state).contains(point)
         || action_column::item_at(viewport, point).is_some()
-        || hand_layout(state, viewport, None).contains(point)
+        || hand_layout(state, seat, viewport, None).contains(point)
 }
 
 /// The part of a viewport the hand may fill: centred, as wide as fits between the prompt
@@ -138,30 +139,32 @@ pub(in super::super) fn hand_area(viewport: UiRect) -> UiRect {
     }
 }
 
-/// The active player's hand laid out in `viewport`, with `hovered` raised.
+/// The hand of the player at `seat` laid out in `viewport`, with `hovered` raised.
 pub(in super::super) fn hand_layout(
     state: &GameState,
+    seat: LocalSeat,
     viewport: UiRect,
     hovered: Option<CardId>,
 ) -> HandLayout {
-    let player = state.active_player();
+    let player = seat.player(state);
     let cards = hand::hand_cards(&state.player(player).hand, state.development_cards(player));
     hand::layout(&cards, hand_area(viewport), hovered)
 }
 
-/// The active player's hand as the play screen draws it: the dragged card or else
-/// `hovered` raised, the dragged card moved with the pointer, and the development cards
-/// that cannot be played this turn dimmed.
-fn drawn_hand(
-    state: &GameState,
-    viewport: UiRect,
-    hovered: Option<CardId>,
-    drag: &CardDrag,
-) -> HandLayout {
-    let raised = drag.card().or(hovered);
-    let layout = hand_layout(state, viewport, raised).dimming(|card| match card.face {
+/// The hand on the screen as it is drawn: the dragged card or else the hovered one raised,
+/// the dragged card moved with the pointer, and the development cards that cannot be played
+/// this turn dimmed.
+fn drawn_hand(state: &GameState, viewport: UiRect, turn: &TurnView) -> HandLayout {
+    let TurnView {
+        seat,
+        hovered,
+        drag,
+        ..
+    } = turn;
+    let raised = drag.card().or(*hovered);
+    let layout = hand_layout(state, *seat, viewport, raised).dimming(|card| match card.face {
         CardFace::Resource(_) => true,
-        CardFace::Development(_) => development::can_play(state, card),
+        CardFace::Development(_) => seat.acts(state) && development::can_play(state, card),
     });
     match drag.card() {
         Some(card) => layout.dragging(card, drag.offset(card).unwrap_or_default()),
@@ -172,6 +175,8 @@ fn drawn_hand(
 /// What the play screen shows besides the game state.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in super::super) struct TurnView {
+    /// Who plays at the screen, whose hand it shows.
+    pub(in super::super) seat: LocalSeat,
     /// The piece the active player picked to build, while they place it.
     pub(in super::super) build: Option<Placement>,
     /// Whether the dice are tumbling, so the roll is not in yet.
@@ -186,8 +191,8 @@ pub(in super::super) struct TurnView {
     pub(in super::super) drag: CardDrag,
 }
 
-/// The phase button and the prompt line. Without `enabled`, as while a dialog is open, the
-/// button takes no clicks.
+/// The phase button and the prompt line, which names who an online game waits for while the
+/// player at the screen can only watch. Without `enabled` the button takes no clicks.
 pub(super) fn controls(
     ui: &mut UiArena,
     viewport: UiRect,
@@ -200,20 +205,30 @@ pub(super) fn controls(
     let id = button.id().filter(|_| enabled);
     let rect = corners(phase_rect(viewport));
     screen.button(rect, button.label, id, id.is_some());
-    let prompt = status(state, turn);
+    let waits = turn.seat.waits(state);
+    let prompt = if waits {
+        waiting::note(state, turn.tumbling)
+    } else {
+        status(state, turn)
+    };
     if !prompt.is_empty() {
-        let [left, top, width, height] = corners(prompt_rect(viewport, &prompt));
-        screen.panel([left, top, width, height], PANEL);
-        screen.outline([left, top, width, height], EDGE);
-        let text_width = width - 2.0 * PROMPT_PADDING;
-        let text = [left + PROMPT_PADDING, top, text_width, height];
-        screen.centred_text(text, prompt, LABEL);
+        prompt_line(&mut screen, corners(prompt_rect(viewport, &prompt)), prompt);
     }
     screen.root
 }
 
-/// The active player's hand as a full-viewport layer.
-pub(super) fn active_hand(
+/// Draws `prompt` in the box at `rect`.
+fn prompt_line(screen: &mut Screen<'_>, rect: [f32; 4], prompt: String) {
+    let [left, top, width, height] = rect;
+    screen.panel(rect, PANEL);
+    screen.outline(rect, EDGE);
+    let text_width = width - 2.0 * PROMPT_PADDING;
+    let text = [left + PROMPT_PADDING, top, text_width, height];
+    screen.centred_text(text, prompt, LABEL);
+}
+
+/// The hand of the player at the screen as a full-viewport layer.
+pub(super) fn hand_at_screen(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
@@ -224,9 +239,9 @@ pub(super) fn active_hand(
 
 /// The hand as the play screen draws it, with the cards still flying to it left out until they
 /// land.
-fn landed_hand(state: &GameState, viewport: UiRect, turn: TurnView) -> HandLayout {
-    let mut layout = drawn_hand(state, viewport, turn.hovered, &turn.drag);
-    let held = state.player(state.active_player()).hand;
+pub(super) fn landed_hand(state: &GameState, viewport: UiRect, turn: TurnView) -> HandLayout {
+    let mut layout = drawn_hand(state, viewport, &turn);
+    let held = state.player(turn.seat.player(state)).hand;
     layout
         .cards
         .retain(|card| !animation::in_flight(card.id, &held, &turn.arriving));
@@ -264,8 +279,8 @@ fn main_status(state: &GameState, build: Option<Placement>) -> String {
 fn robber_status(state: &GameState, step: RobberStep) -> String {
     match step {
         RobberStep::Discard => match state.discarding_players().as_slice() {
-            [player] => format!("Rolled 7 · {} discards", player_label(*player)),
-            players => format!("Rolled 7 · Players {} discard", seat_numbers(players)),
+            [player] => format!("Rolled 7 · {} discards", player_label(state, *player)),
+            players => format!("Rolled 7 · {} players discard", players.len()),
         },
         RobberStep::Move => "Move the robber".into(),
         RobberStep::Steal { .. } => "Pick a player to steal from".into(),
@@ -276,22 +291,13 @@ fn robber_status(state: &GameState, step: RobberStep) -> String {
 fn trade_status(state: &GameState) -> String {
     match state.trade_responders_left().as_slice() {
         [] => "Trade answered".into(),
-        [player] => format!("Trade offer · waiting on {}", player_label(*player)),
-        players => format!("Trade offer · waiting on players {}", seat_numbers(players)),
+        [player] => format!("Trade offer · waiting on {}", player_label(state, *player)),
+        players => format!("Trade offer · waiting on {} players", players.len()),
     }
 }
 
-/// The players' numbers, as in their names, separated by commas.
-fn seat_numbers(players: &[PlayerId]) -> String {
-    let numbers: Vec<String> = players
-        .iter()
-        .map(|player| (player.index() + 1).to_string())
-        .collect();
-    numbers.join(", ")
-}
-
 /// The dice rolled on the current turn, once the active player has rolled.
-fn rolled_this_turn(state: &GameState) -> Option<Dice> {
+pub(super) fn rolled_this_turn(state: &GameState) -> Option<Dice> {
     state
         .rolled_this_turn()
         .then(|| state.last_roll())

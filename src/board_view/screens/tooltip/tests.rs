@@ -15,7 +15,7 @@ fn line(tooltip: &Tooltip, label: &str) -> String {
 fn a_build_button_shows_its_name_cost_and_pieces_left() {
     let state = after_setup(7);
     let city = HudSpot::Item(ColumnItem::Piece(Placement::City));
-    let tooltip = Tooltip::of(&state, city);
+    let tooltip = Tooltip::of(&state, state.active_player(), city);
     assert_eq!(tooltip.title, "City");
     assert_eq!(line(&tooltip, "Pieces left"), "4");
     let expected = [
@@ -31,7 +31,11 @@ fn a_build_button_shows_its_name_cost_and_pieces_left() {
 #[test]
 fn a_player_row_shows_the_counts_the_scoreboard_leaves_out() {
     let state = after_setup(7);
-    let tooltip = Tooltip::of(&state, HudSpot::Player(PlayerId::from_index(0)));
+    let tooltip = Tooltip::of(
+        &state,
+        state.active_player(),
+        HudSpot::Player(PlayerId::from_index(0)),
+    );
     assert_eq!(line(&tooltip, "Development cards"), "0");
     assert_eq!(line(&tooltip, "Road length"), "1 · needs 5");
     assert_eq!(line(&tooltip, "Knights played"), "0 · needs 3");

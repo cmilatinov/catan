@@ -1,12 +1,13 @@
-//! Trade dialogs between players on one shared screen.
+//! Trade dialogs between players.
 //!
 //! The active player builds an offer by clicking cards: the cards they give from their
 //! hand, fanned along the bottom of the screen, and the cards they ask for from a row of
-//! the five resources. The offer goes to every other player: the screen asks to be handed
-//! to each in turn, who sees the offer as cards over their own hand and accepts or
+//! the five resources. The offer goes to every other player: in hot-seat the screen asks to
+//! be handed to each in turn, who sees the offer as cards over their own hand and accepts or
 //! declines. It then asks to be handed back to the proposer, who trades with one player
-//! who accepted, or withdraws the offer. Every offer, answer and pick goes through
-//! [`GameState::apply`], so the dialog allows only what the rules accept.
+//! who accepted, or withdraws the offer. In an online game everyone else answers on their
+//! own screen at once while the proposer watches the answers come in. Every offer, answer
+//! and pick is an action the session sends to the game.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
@@ -19,6 +20,7 @@ use crate::rules::{
 
 use super::bank_trade::BANK_OPEN;
 use super::hand::CardId;
+use super::local_seat::LocalSeat;
 use super::screens::{
     self, dialog_title, handover, player_label, ResourceRow, RowCards, Screen, BUTTON_HEIGHT,
     DIALOG_PADDING,
@@ -185,15 +187,19 @@ impl OfferDraft {
 }
 
 impl TradeDialog {
-    /// Follows the pointer over the proposer's hand and applies the trade click made this
-    /// frame, if any.
-    pub(super) fn update(&mut self, state: &mut GameState, input: &Input) {
+    /// Follows the pointer over the proposer's hand, carries out the trade click made this
+    /// frame and returns the action it asks the game for, if any.
+    pub(super) fn update(
+        &mut self,
+        state: &GameState,
+        seat: LocalSeat,
+        input: &Input,
+    ) -> Option<Action> {
         if let Self::Building(draft) = self {
             draft.give.hover(state, input);
         }
-        if let Some(click) = self.click(state, input) {
-            self.handle(state, click);
-        }
+        let click = self.click(state, input)?;
+        self.clicked(state, seat, click)
     }
 
     /// The click made this frame: a HUD element, or a press on a card of the hand.
@@ -206,37 +212,63 @@ impl TradeDialog {
         })
     }
 
-    fn handle(&mut self, state: &mut GameState, click: TradeClick) {
-        self.follow(state);
-        *self = match (std::mem::take(self), click) {
-            (Self::Closed, TradeClick::Open) if state.phase() == Phase::Main => {
-                Self::Building(OfferDraft::new(state))
+    /// Carries out `click` and returns the action it asks the game for, if any. The dialog
+    /// moves on once the game applied the action, through [`Self::follow`].
+    fn clicked(&mut self, state: &GameState, seat: LocalSeat, click: TradeClick) -> Option<Action> {
+        self.follow(state, seat);
+        let active = state.active_player();
+        match (&mut *self, click) {
+            (Self::Closed, TradeClick::Open)
+                if seat.acts(state) && state.phase() == Phase::Main =>
+            {
+                *self = Self::Building(OfferDraft::new(state));
             }
-            (Self::Building(_), TradeClick::Cancel | TradeClick::Bank) => Self::Closed,
-            (Self::Building(draft), TradeClick::Send) => match state.apply(&draft.action(state)) {
-                Ok(_) => next_answer(state),
-                Err(_) => Self::Building(draft),
-            },
-            (Self::Building(mut draft), click) => {
-                draft.edit(state, click);
-                Self::Building(draft)
+            (Self::Building(_), TradeClick::Cancel | TradeClick::Bank) => *self = Self::Closed,
+            (Self::Building(draft), TradeClick::Send) => return Some(draft.action(state)),
+            (Self::Building(draft), click) => draft.edit(state, click),
+            (Self::PassTo { player }, TradeClick::Reveal) => {
+                *self = Self::Responding { player: *player };
             }
-            (Self::PassTo { player }, TradeClick::Reveal) => Self::Responding { player },
             (Self::Responding { player }, TradeClick::Accept) => {
-                answer(state, player, TradeAnswer::Accept)
+                return Some(Action::accept_trade(*player));
             }
             (Self::Responding { player }, TradeClick::Decline) => {
-                answer(state, player, TradeAnswer::Decline)
+                return Some(Action::decline_trade(*player));
             }
-            (Self::PassBack, TradeClick::Continue) => Self::Choosing,
-            (Self::Choosing, TradeClick::Partner(partner)) => choose(state, partner),
-            (Self::Choosing, TradeClick::Withdraw) => withdraw(state),
-            (dialog, _) => dialog,
-        };
+            (Self::PassBack, TradeClick::Continue) => *self = Self::Choosing,
+            (Self::Choosing, TradeClick::Partner(partner)) => {
+                return Some(Action::confirm_trade(active, partner));
+            }
+            (Self::Choosing, TradeClick::Withdraw) => return Some(Action::cancel_trade(active)),
+            _ => {}
+        }
+        None
     }
 
-    /// Keeps the dialog in step with an offer opened, answered or closed outside it.
-    fn follow(&mut self, state: &GameState) {
+    /// Keeps the dialog in step with an offer opened, answered or closed in the game.
+    pub(super) fn follow(&mut self, state: &GameState, seat: LocalSeat) {
+        match seat {
+            LocalSeat::HotSeat => self.pass_around(state),
+            LocalSeat::Fixed(player) => self.follow_at_seat(state, player),
+        }
+    }
+
+    /// The dialog on `player`'s own screen: the proposer picks as answers come in, everyone
+    /// else answers once, and nothing is handed over.
+    fn follow_at_seat(&mut self, state: &GameState, player: PlayerId) {
+        match state.pending_trade() {
+            Some(offer) if offer.proposer == player => *self = Self::Choosing,
+            Some(_) if !state.trade_answers().contains_key(&player) => {
+                *self = Self::Responding { player };
+            }
+            None if matches!(self, Self::Building(_)) => {}
+            Some(_) | None => *self = Self::Closed,
+        }
+    }
+
+    /// The dialog on a shared screen, which goes to each player still to answer and then
+    /// back to the proposer.
+    fn pass_around(&mut self, state: &GameState) {
         let open = state.pending_trade().is_some();
         match self {
             Self::Closed | Self::Building(_) if open => *self = next_answer(state),
@@ -270,16 +302,17 @@ impl TradeDialog {
         ui: &mut UiArena,
         viewport: UiRect,
         state: &GameState,
+        seat: LocalSeat,
     ) -> Option<UiNodeHandle> {
         let mut dialog = self.clone();
-        dialog.follow(state);
+        dialog.follow(state, seat);
         match dialog {
             Self::Closed => None,
             Self::Building(draft) => Some(offer_view(ui, viewport, state, &draft)),
             Self::PassTo { player } => state.pending_trade().map(|offer| {
                 let note = format!(
                     "{} offers a trade to everyone.",
-                    player_label(offer.proposer)
+                    player_label(state, offer.proposer)
                 );
                 handover(ui, viewport, state, player, &note, &TradeClick::Reveal.id())
             }),
@@ -313,39 +346,12 @@ fn next_answer(state: &GameState) -> TradeDialog {
     }
 }
 
-/// `player`'s answer to the open offer. A refused answer keeps the dialog.
-fn answer(state: &mut GameState, player: PlayerId, answer: TradeAnswer) -> TradeDialog {
-    let action = match answer {
-        TradeAnswer::Accept => Action::accept_trade(player),
-        TradeAnswer::Decline => Action::decline_trade(player),
-    };
-    match state.apply(&action) {
-        Ok(_) => next_answer(state),
-        Err(_) => TradeDialog::Responding { player },
-    }
-}
-
-/// The proposer's trade with `partner`. A refused pick keeps the dialog.
-fn choose(state: &mut GameState, partner: PlayerId) -> TradeDialog {
-    match state.apply(&Action::confirm_trade(state.active_player(), partner)) {
-        Ok(_) => TradeDialog::Closed,
-        Err(_) => TradeDialog::Choosing,
-    }
-}
-
-fn withdraw(state: &mut GameState) -> TradeDialog {
-    match state.apply(&Action::cancel_trade(state.active_player())) {
-        Ok(_) => TradeDialog::Closed,
-        Err(_) => TradeDialog::Choosing,
-    }
-}
-
 /// Who accepted the open offer, in a sentence.
 fn accepted_note(state: &GameState) -> String {
-    let acceptors: Vec<String> = state
+    let acceptors: Vec<&str> = state
         .trade_acceptors()
         .into_iter()
-        .map(player_label)
+        .map(|player| player_label(state, player))
         .collect();
     match acceptors.as_slice() {
         [] => "Nobody accepted.".to_owned(),
@@ -370,7 +376,7 @@ fn offer_view(
 ) -> UiNodeHandle {
     let mut screen = dialog_screen(ui, viewport, state);
     let proposer = state.active_player();
-    let title = format!("{} offers a trade", player_label(proposer));
+    let title = format!("{} offers a trade", player_label(state, proposer));
     dialog_title(&mut screen, state, proposer, &title);
     trade_tabs(&mut screen, TradeTab::Players);
     headers(
@@ -412,7 +418,7 @@ fn offer_footer(screen: &mut Screen<'_>, state: &GameState, draft: &OfferDraft) 
     let status = draft.check(state);
     let message = match status {
         Ok(()) => "Ready to offer.".to_owned(),
-        Err(rejection) => rejection_message(rejection, state.active_player()),
+        Err(rejection) => rejection_message(state, rejection, state.active_player()),
     };
     let style = if status.is_ok() { LABEL } else { NOTE };
     screen.text(status_line(), message, style);
@@ -430,7 +436,10 @@ fn response_view(
     recipient: PlayerId,
 ) -> UiNodeHandle {
     let mut screen = dialog_screen(ui, viewport, state);
-    let (proposer, answering) = (player_label(offer.proposer), player_label(recipient));
+    let (proposer, answering) = (
+        player_label(state, offer.proposer),
+        player_label(state, recipient),
+    );
     let title = format!("{proposer} offers {answering} a trade");
     dialog_title(&mut screen, state, offer.proposer, &title);
     headers(&mut screen, "You get", "You give");
@@ -455,7 +464,7 @@ fn response_footer(
 ) {
     let accept = state.check_accept(recipient);
     if let Err(rejection) = accept {
-        let message = rejection_message(rejection, offer.proposer);
+        let message = rejection_message(state, rejection, offer.proposer);
         screen.text(status_line(), message, NOTE);
     }
     let decline = TradeClick::Decline.id();
@@ -474,7 +483,10 @@ fn choose_view(
     offer: &TradeOffer,
 ) -> UiNodeHandle {
     let mut screen = dialog_screen(ui, viewport, state);
-    let title = format!("{} picks a trade partner", player_label(offer.proposer));
+    let title = format!(
+        "{} picks a trade partner",
+        player_label(state, offer.proposer)
+    );
     dialog_title(&mut screen, state, offer.proposer, &title);
     headers(&mut screen, "You give", "You get");
     screen.offer_cards(
@@ -502,7 +514,7 @@ fn partner_buttons(screen: &mut Screen<'_>, state: &GameState, offer: &TradeOffe
         let first = DIALOG_PADDING + BUTTON_WIDTH + PARTNER_GAP;
         let x = first + (PARTNER_WIDTH + PARTNER_GAP) * slot as f32;
         let rect = [x, BUTTON_TOP, PARTNER_WIDTH, BUTTON_HEIGHT];
-        let name = player_label(player);
+        let name = player_label(state, player);
         let pickable = state.check_confirm(player).is_ok();
         let label = match state.trade_answers().get(&player) {
             Some(TradeAnswer::Accept) => format!("Trade with {name}"),
@@ -535,18 +547,21 @@ fn right_button() -> [f32; 4] {
     [left, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT]
 }
 
-fn rejection_message(rejection: Rejection, proposer: PlayerId) -> String {
+fn rejection_message(state: &GameState, rejection: Rejection, proposer: PlayerId) -> String {
     match rejection {
         Rejection::EmptyTradeSide => "Choose cards to give and cards to ask for.".to_owned(),
         Rejection::SameResourceTrade => "Give and ask for different resources.".to_owned(),
 
         Rejection::TradeCannotAfford { player, .. } if player == proposer => {
-            format!("{} does not hold the cards offered.", player_label(player))
+            format!(
+                "{} does not hold the cards offered.",
+                player_label(state, player)
+            )
         }
         Rejection::TradeCannotAfford { player, .. } => {
             format!(
                 "{} does not hold the cards asked for.",
-                player_label(player)
+                player_label(state, player)
             )
         }
         _ => "Trading is not allowed now.".to_owned(),

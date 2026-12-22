@@ -48,7 +48,10 @@ fn used_up_pieces_are_not_available() {
             ..state.player(player).pieces
         },
     );
-    assert_eq!(ColumnItem::Piece(Placement::Road).left(&state), Some(0));
+    assert_eq!(
+        ColumnItem::Piece(Placement::Road).left(&state, player),
+        Some(0)
+    );
     assert!(!ColumnItem::Piece(Placement::Road).available(&state));
 }
 

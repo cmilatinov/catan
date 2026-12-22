@@ -49,10 +49,10 @@ struct TooltipLine {
 }
 
 impl Tooltip {
-    fn of(state: &GameState, spot: HudSpot) -> Self {
+    fn of(state: &GameState, player: PlayerId, spot: HudSpot) -> Self {
         match spot {
-            HudSpot::Player(player) => Self::player(state, player),
-            HudSpot::Item(item) => Self::item(state, item),
+            HudSpot::Player(shown) => Self::player(state, shown),
+            HudSpot::Item(item) => Self::item(state, player, item),
         }
     }
 
@@ -75,8 +75,8 @@ impl Tooltip {
         }
     }
 
-    fn item(state: &GameState, item: ColumnItem) -> Self {
-        let left = item.left(state).map(|left| TooltipLine {
+    fn item(state: &GameState, player: PlayerId, item: ColumnItem) -> Self {
+        let left = item.left(state, player).map(|left| TooltipLine {
             label: item.supply().to_owned(),
             value: left.to_string(),
         });
@@ -144,14 +144,15 @@ fn tooltip_rect(viewport: UiRect, spot: HudSpot, height: f32) -> UiRect {
     UiRect::from_min_size(min, size)
 }
 
-/// The tooltip for `spot` as a full-viewport layer that takes no pointer events.
+/// The tooltip for `spot` on the screen of `player` as a full-viewport layer that takes no pointer events.
 pub(super) fn view(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
+    player: PlayerId,
     spot: HudSpot,
 ) -> UiNodeHandle {
-    let tooltip = Tooltip::of(state, spot);
+    let tooltip = Tooltip::of(state, player, spot);
     let height = tooltip.height();
     let at = tooltip_rect(viewport, spot, height).min;
     let mut screen = Screen::new(ui, viewport, (at.x, at.y), hud_scale(viewport));

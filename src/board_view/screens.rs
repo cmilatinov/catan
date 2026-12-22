@@ -11,6 +11,8 @@ use crate::rules::{DevelopmentCard, GameState, Phase, PlayerColour, PlayerId};
 use super::bank_trade::BankDialog;
 use super::development::DevelopmentDialog;
 use super::hand;
+use super::local_seat::LocalSeat;
+use super::online_game::OnlineNote;
 use super::player_trade::TradeDialog;
 use super::robber::RobberDialog;
 use super::style::{
@@ -27,6 +29,7 @@ mod resource_row;
 mod scoreboard;
 mod tooltip;
 mod turn;
+mod waiting;
 pub(super) use flights_view::FlightView;
 pub(super) use hand_view::hand;
 use line::{Align, Line};
@@ -45,6 +48,8 @@ pub(super) struct Dialogs<'a> {
 }
 
 pub(super) const NEW_GAME: &str = "catan-new-game";
+/// The button that leaves an online game.
+pub(super) const LEAVE_ONLINE: &str = "catan-leave-online";
 const THREE_PLAYERS: &str = "catan-three-players";
 const FOUR_PLAYERS: &str = "catan-four-players";
 
@@ -179,9 +184,10 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
 }
 
 /// The screen during play: the scoreboard, the action column, the phase button and the
-/// prompt line, and either an open cards, robber, trade or bank dialog or the active
-/// player's hand, so a dialog never shows one player's hand or cards to another. While a
-/// dialog is open the buttons outside it take no clicks.
+/// prompt line, and either an open cards, robber, trade or bank dialog or the hand
+/// of the player at the screen, so a dialog never shows one player's hand or cards to
+/// another. While a dialog is open, or others choose in an online game, the buttons outside
+/// the dialog take no clicks.
 pub(super) fn play(
     ui: &mut UiArena,
     viewport: UiRect,
@@ -193,14 +199,15 @@ pub(super) fn play(
     let dialog = dialogs
         .development
         .hud(ui, viewport, state)
-        .or_else(|| dialogs.robber.hud(ui, viewport, state))
-        .or_else(|| dialogs.trade.hud(ui, viewport, state))
+        .or_else(|| dialogs.robber.hud(ui, viewport, state, turn.seat))
+        .or_else(|| dialogs.trade.hud(ui, viewport, state, turn.seat))
         .or_else(|| dialogs.bank.hud(ui, viewport, state));
-    let enabled = dialog.is_none();
+    let waits = turn.seat.waits(state);
+    let enabled = dialog.is_none() && !waits;
     let front = match dialog {
         Some(dialog) => Some(dialog),
-        None if matches!(state.phase(), Phase::TradeResponse { .. }) => None,
-        None => Some(turn::active_hand(ui, viewport, state, turn)),
+        None if !waits && matches!(state.phase(), Phase::TradeResponse { .. }) => None,
+        None => Some(turn::hand_at_screen(ui, viewport, state, turn)),
     };
     let screen = ui
         .stack()
@@ -210,19 +217,21 @@ pub(super) fn play(
     let scores = scoreboard::scoreboard(ui, viewport, state, flights.flights);
     let column = action_column::column(ui, viewport, state, turn.build, enabled);
     let controls = turn::controls(ui, viewport, state, turn, enabled);
-    let flying = flights_view::layer(ui, viewport, state, flights);
-    let tooltip = turn
-        .spot
-        .map(|spot| tooltip::view(ui, viewport, state, spot));
+    let flying = flights_view::layer(ui, viewport, state, turn.seat, flights);
+    let tooltip = turn.spot.map(|spot| {
+        let player = turn.seat.player(state);
+        tooltip::view(ui, viewport, state, player, spot)
+    });
     let layers = [scores, column, controls].into_iter().chain(front);
     let layers = layers.chain([flying]).chain(tooltip);
     screen.children(ui, layers)
 }
 
 /// Whether the pointer is over a part of the play screen that takes clicks, or over a card
-/// of the active player's hand.
-pub(super) fn pointer_on_hud(input: &Input, state: &GameState) -> bool {
-    HudPointer::of(input).is_some_and(|pointer| turn::on_hud(pointer.viewport, state, pointer.at))
+/// of the hand on the screen at `seat`.
+pub(super) fn pointer_on_hud(input: &Input, state: &GameState, seat: LocalSeat) -> bool {
+    HudPointer::of(input)
+        .is_some_and(|pointer| turn::on_hud(pointer.viewport, state, seat, pointer.at))
 }
 
 /// The space between the HUD's panels and the viewport's edges, in HUD units.
@@ -277,7 +286,7 @@ pub(super) fn win(
     screen.panel([25.0, 34.0, 20.0, 20.0], colour_swatch(colour));
     screen.text(
         [57.0, 23.0, 370.0, 42.0],
-        format!("Player {} wins", winner.index() + 1),
+        format!("{} wins", player_label(state, winner)),
         DISPLAY,
     );
     screen.text(
@@ -312,6 +321,24 @@ fn victory_point_cards_note(state: &GameState, winner: PlayerId) -> String {
     }
 }
 
+/// A note that covers the screen while an online game cannot go on, with a button to leave
+/// it.
+pub(super) fn online_note(ui: &mut UiArena, viewport: UiRect, note: &OnlineNote) -> UiNodeHandle {
+    let (width, height) = (480.0, 140.0);
+    let mut screen = Screen::centered(ui, viewport, width, height);
+    screen.frame(width, height);
+    let inner = width - 2.0 * DIALOG_PADDING;
+    screen.text([DIALOG_PADDING, 16.0, inner, 24.0], note.title, TITLE);
+    screen.text(
+        [DIALOG_PADDING, 48.0, inner, 24.0],
+        note.line.as_str(),
+        NOTE,
+    );
+    let leave = [DIALOG_PADDING, 84.0, inner, BUTTON_HEIGHT];
+    screen.button(leave, "Leave", Some(LEAVE_ONLINE), false);
+    screen.root
+}
+
 /// A dialog that hides every hand until `player` takes the screen and clicks `id`.
 pub(super) fn handover(
     ui: &mut UiArena,
@@ -324,10 +351,10 @@ pub(super) fn handover(
     let (width, height) = (400.0, 140.0);
     let mut screen = Screen::centered(ui, viewport, width, height);
     screen.frame(width, height);
-    let title = format!("Pass the screen to {}", player_label(player));
+    let title = format!("Pass the screen to {}", player_label(state, player));
     dialog_title(&mut screen, state, player, &title);
     screen.text([DIALOG_PADDING, 48.0, width - 40.0, 24.0], note, NOTE);
-    let label = format!("I am {}", player_label(player));
+    let label = format!("I am {}", player_label(state, player));
     let button = [DIALOG_PADDING, 84.0, width - 40.0, BUTTON_HEIGHT];
     screen.button(button, &label, Some(id), true);
     screen.root
@@ -351,8 +378,9 @@ pub(super) fn dialog_title(
     screen.text([DIALOG_PADDING + 22.0, 16.0, 520.0, 24.0], text, TITLE);
 }
 
-pub(super) fn player_label(player: PlayerId) -> String {
-    format!("Player {}", player.index() + 1)
+/// The name `player` goes by.
+pub(super) fn player_label(state: &GameState, player: PlayerId) -> &str {
+    &state.player(player).name
 }
 
 fn colour_id(seat: usize, colour: PlayerColour) -> String {

@@ -1,11 +1,13 @@
-//! The robber on one shared screen, whether a 7 or a knight called it.
+//! The robber, whether a 7 or a knight called it.
 //!
-//! After a 7, the screen is handed to each player who must discard, who sees only their
-//! own hand and clicks the cards to discard in it. It is then handed back to the active
-//! player, who clicks a highlighted tile to move the robber and picks whom to steal from.
-//! A knight starts at the move. Every step goes through [`GameState::apply`], so the
-//! dialogs allow only what the rules accept, and the dialog follows [`Phase::Robber`]
-//! however the game entered it.
+//! After a 7 in hot-seat, the screen is handed to each player who must discard, who sees
+//! only their own hand and clicks the cards to discard in it. It is then handed back to the
+//! active player, who clicks a highlighted tile to move the robber and picks whom to steal
+//! from.
+//!
+//! A knight starts at the move. In an online game each screen asks only its own player, and
+//! nothing is handed over. Every step is an action the session sends to the game, and the
+//! dialog follows [`Phase::Robber`] however the game entered it.
 
 use calyx_engine::assets::material::Material;
 use calyx_engine::assets::mesh::Mesh;
@@ -21,6 +23,7 @@ use crate::rules::{
 };
 
 use super::hand::CardId;
+use super::local_seat::LocalSeat;
 use super::pieces::{pick_pointer, PLACE_ACTION};
 use super::screens::{
     self, dialog_title, handover, player_label, resource_name, HudPointer, Screen, BUTTON_HEIGHT,
@@ -76,6 +79,25 @@ pub(super) enum RobberOutcome {
     NothingToSteal,
 }
 
+impl RobberOutcome {
+    /// What the active player is shown of `event`, if it ends the robber's visit.
+    fn of(event: &Event) -> Option<Self> {
+        match *event {
+            Event::CardStolen {
+                thief,
+                victim,
+                resource,
+            } => Some(Self::Stole {
+                thief,
+                victim,
+                resource,
+            }),
+            Event::NothingToSteal { .. } => Some(Self::NothingToSteal),
+            _ => None,
+        }
+    }
+}
+
 /// A choice in the robber flow: a dialog button, a card of the discarding hand, or a tile
 /// clicked on the board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,31 +136,75 @@ impl RobberClick {
 
 impl RobberDialog {
     /// Whether the robber flow takes all input: while the robber is out or a dialog shows.
-    pub(super) fn holds_screen(&self, state: &GameState) -> bool {
-        matches!(state.phase(), Phase::Robber(_)) || self.followed(state) != Self::Closed
+    pub(super) fn holds_screen(&self, state: &GameState, seat: LocalSeat) -> bool {
+        matches!(state.phase(), Phase::Robber(_)) || self.followed(state, seat) != Self::Closed
     }
 
-    fn handle(&mut self, state: &mut GameState, click: RobberClick) {
-        self.follow(state);
-        *self = match (std::mem::take(self), click) {
+    /// Carries out `click` and returns the action it asks the game for, if any. The dialog
+    /// moves on once the game applied the action; see [`Self::applied`].
+    fn clicked(
+        &mut self,
+        state: &GameState,
+        seat: LocalSeat,
+        click: RobberClick,
+    ) -> Option<Action> {
+        self.follow(state, seat);
+        let active = state.active_player();
+        match (&mut *self, click) {
             (Self::PassTo { player }, RobberClick::Reveal) => {
-                Self::Discarding(DiscardHand::new(state, player))
+                *self = Self::Discarding(DiscardHand::new(state, *player));
             }
-            (Self::Discarding(hand), click) => Self::Discarding(discard_click(state, hand, click)),
-            (Self::PassBack | Self::Outcome(_), RobberClick::Continue) => Self::Closed,
-            (Self::Closed, RobberClick::Tile(tile)) => move_robber(state, tile),
-            (Self::Closed, RobberClick::Victim(victim)) => steal(state, victim),
-            (dialog, _) => dialog,
-        };
-        self.follow(state);
+            (Self::Discarding(hand), click) => return hand.clicked(state, click),
+            (Self::PassBack | Self::Outcome(_), RobberClick::Continue) => *self = Self::Closed,
+            (Self::Closed, RobberClick::Tile(tile)) if seat.acts(state) => {
+                return Some(Action::move_robber(active, tile));
+            }
+            (Self::Closed, RobberClick::Victim(victim)) if seat.acts(state) => {
+                return Some(Action::steal(active, victim));
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// Moves the dialog on after the game applied an action with `events`: to the next
+    /// player to discard, or to what the robber did for the player who moved it.
+    fn applied(&mut self, state: &GameState, seat: LocalSeat, events: &[Event]) {
+        if let Some(outcome) = events.iter().find_map(RobberOutcome::of) {
+            if seat.acts(state) {
+                *self = Self::Outcome(outcome);
+            }
+        }
+        self.follow(state, seat);
     }
 
     /// Keeps the dialog in step with the rules' robber step.
-    fn follow(&mut self, state: &GameState) {
-        *self = std::mem::take(self).following(state);
+    fn follow(&mut self, state: &GameState, seat: LocalSeat) {
+        *self = std::mem::take(self).following(state, seat);
     }
 
-    fn following(self, state: &GameState) -> Self {
+    fn following(self, state: &GameState, seat: LocalSeat) -> Self {
+        match seat {
+            LocalSeat::HotSeat => self.passed_around(state),
+            LocalSeat::Fixed(player) => self.at_seat(state, player),
+        }
+    }
+
+    /// The dialog on `player`'s own screen: their discard while they owe one, whoever else
+    /// does, and never a hand-over.
+    fn at_seat(self, state: &GameState, player: PlayerId) -> Self {
+        let owes = state.discarding_players().contains(&player);
+        match self {
+            Self::Discarding(hand) if owes => Self::Discarding(hand),
+            _ if owes => Self::Discarding(DiscardHand::new(state, player)),
+            Self::Outcome(outcome) => Self::Outcome(outcome),
+            _ => Self::Closed,
+        }
+    }
+
+    /// The dialog on a shared screen, which goes to each player who must discard and then
+    /// back to the active player.
+    fn passed_around(self, state: &GameState) -> Self {
         let active = state.active_player();
         match state.phase() {
             Phase::Robber(RobberStep::Discard) => match state.discarding_players().first() {
@@ -178,15 +244,15 @@ impl RobberDialog {
         }
     }
 
-    fn followed(&self, state: &GameState) -> Self {
-        self.clone().following(state)
+    fn followed(&self, state: &GameState, seat: LocalSeat) -> Self {
+        self.clone().following(state, seat)
     }
 
     /// The only hand the dialog shows: the discarding player's, and none while the screen
     /// changes hands.
     #[cfg(test)]
-    fn shown_hand(&self, state: &GameState) -> Option<PlayerId> {
-        match self.followed(state) {
+    fn shown_hand(&self, state: &GameState, seat: LocalSeat) -> Option<PlayerId> {
+        match self.followed(state, seat) {
             Self::Discarding(hand) => Some(hand.player),
             Self::Closed | Self::PassTo { .. } | Self::PassBack | Self::Outcome(_) => None,
         }
@@ -212,16 +278,19 @@ impl RobberDialog {
         ui: &mut UiArena,
         viewport: UiRect,
         state: &GameState,
+        seat: LocalSeat,
     ) -> Option<UiNodeHandle> {
-        match self.followed(state) {
+        match self.followed(state, seat) {
             Self::Closed => match state.phase() {
-                Phase::Robber(RobberStep::Steal { .. }) => Some(steal_view(ui, viewport, state)),
+                Phase::Robber(RobberStep::Steal { .. }) if seat.acts(state) => {
+                    Some(steal_view(ui, viewport, state))
+                }
                 _ => None,
             },
             Self::PassTo { player } => {
                 let note = format!(
                     "{} holds too many cards and discards {}.",
-                    player_label(player),
+                    player_label(state, player),
                     state.cards_to_discard(player)
                 );
                 Some(handover(
@@ -247,47 +316,6 @@ impl RobberDialog {
     }
 }
 
-/// `hand` after a click during its discard. A confirm that the rules accept moves the
-/// robber step on, and `follow` hands the screen on; otherwise the dialog stays.
-fn discard_click(state: &mut GameState, mut hand: DiscardHand, click: RobberClick) -> DiscardHand {
-    match click {
-        RobberClick::Card(card) => hand.toggle(card),
-        RobberClick::Pick(resource) => hand.pick(state, resource),
-        RobberClick::Confirm => hand.confirm(state),
-        _ => {}
-    }
-    hand
-}
-
-fn move_robber(state: &mut GameState, tile: TileId) -> RobberDialog {
-    let action = Action::move_robber(state.active_player(), tile);
-    match state.apply(&action) {
-        Ok(events) if events.contains(&Event::NothingToSteal { tile }) => {
-            RobberDialog::Outcome(RobberOutcome::NothingToSteal)
-        }
-        Ok(_) | Err(_) => RobberDialog::Closed,
-    }
-}
-
-fn steal(state: &mut GameState, victim: PlayerId) -> RobberDialog {
-    let action = Action::steal(state.active_player(), victim);
-    let stolen = state.apply(&action).ok().and_then(|events| {
-        events.into_iter().find_map(|event| match event {
-            Event::CardStolen {
-                thief,
-                victim,
-                resource,
-            } => Some(RobberOutcome::Stole {
-                thief,
-                victim,
-                resource,
-            }),
-            _ => None,
-        })
-    });
-    stolen.map_or(RobberDialog::Closed, RobberDialog::Outcome)
-}
-
 /// The tile under `point`, if `point` is well inside one.
 fn pick_tile(grid: &HexGrid, point: PlanePoint) -> Option<TileId> {
     let tile = grid.nearest_tile(point, TILE_RADIUS);
@@ -305,7 +333,11 @@ fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
     dialog_title(&mut screen, state, thief, "Steal a card from");
     for (slot, victim) in victims.into_iter().enumerate() {
         let player = state.player(victim);
-        let label = format!("{} · {} cards", player_label(victim), player.hand.total());
+        let label = format!(
+            "{} · {} cards",
+            player_label(state, victim),
+            player.hand.total()
+        );
         let y = VICTIM_TOP + VICTIM_STEP * slot as f32;
         let id = RobberClick::Victim(victim).id();
         let swatch_top = y + (BUTTON_HEIGHT - VICTIM_SWATCH) * 0.5;
@@ -331,11 +363,11 @@ fn outcome_view(
             victim,
             resource,
         } => (
-            format!("{} stole a card", player_label(thief)),
+            format!("{} stole a card", player_label(state, thief)),
             format!(
                 "Took 1 {} from {}.",
                 resource_name(resource),
-                player_label(victim)
+                player_label(state, victim)
             ),
         ),
         RobberOutcome::NothingToSteal => (
@@ -385,8 +417,9 @@ impl RobberBoard {
         })
     }
 
-    /// Moves the model to the robber's tile and shows the highlights while it moves.
-    fn sync(&mut self, view: &mut BoardView<'_>, state: &GameState) {
+    /// Moves the model to the robber's tile, and shows the highlights while the player at
+    /// `seat` moves it.
+    fn sync(&mut self, view: &mut BoardView<'_>, state: &GameState, seat: LocalSeat) {
         let tile = state.board().robber;
         if tile != self.tile {
             let transform = robber_transform(state, tile);
@@ -396,7 +429,7 @@ impl RobberBoard {
                 });
             self.tile = tile;
         }
-        let moving = state.phase() == Phase::Robber(RobberStep::Move);
+        let moving = seat.acts(state) && state.phase() == Phase::Robber(RobberStep::Move);
         if moving != self.hints.is_some() {
             self.refresh_hints(view, state, moving);
         }
@@ -471,29 +504,48 @@ impl RobberFlow {
         &self.dialog
     }
 
-    /// Applies this frame's robber button or tile click, keeps the board in step, and
-    /// returns whether the robber flow holds the screen, so no other input applies.
+    /// Carries out this frame's robber button, card or tile click, and returns the action
+    /// it asks the game for, if any.
     pub(super) fn update(
         &mut self,
-        view: &mut BoardView<'_>,
-        state: &mut GameState,
+        view: &BoardView<'_>,
+        state: &GameState,
+        seat: LocalSeat,
         board: GameObject,
         input: &Input,
-    ) -> bool {
-        self.dialog.follow(state);
+    ) -> Option<Action> {
+        self.dialog.follow(state, seat);
         let pointer = HudPointer::of(input);
         self.dialog.hover(state, pointer.as_ref());
-        if let Some(click) = self.click(view, state, board, input) {
-            self.dialog.handle(state, click);
-        }
-        self.board.sync(view, state);
-        self.dialog.holds_screen(state)
+        let click = self.click(view, state, seat, board, input)?;
+        self.dialog.clicked(state, seat, click)
+    }
+
+    /// Whether the robber flow holds the screen, so no other input applies.
+    pub(super) fn holds_screen(&self, state: &GameState, seat: LocalSeat) -> bool {
+        self.dialog.holds_screen(state, seat)
+    }
+
+    /// Follows an action the game applied with `events`.
+    pub(super) fn applied(&mut self, state: &GameState, seat: LocalSeat, events: &[Event]) {
+        self.dialog.applied(state, seat, events);
+    }
+
+    /// Keeps the robber and the highlights of its move in step with the game.
+    pub(super) fn sync_board(
+        &mut self,
+        view: &mut BoardView<'_>,
+        state: &GameState,
+        seat: LocalSeat,
+    ) {
+        self.board.sync(view, state, seat);
     }
 
     fn click(
         &self,
         view: &BoardView<'_>,
         state: &GameState,
+        seat: LocalSeat,
         board: GameObject,
         input: &Input,
     ) -> Option<RobberClick> {
@@ -512,12 +564,13 @@ impl RobberFlow {
                 return card;
             }
         }
-        let picking =
-            state.phase() == Phase::Robber(RobberStep::Move) && self.dialog == RobberDialog::Closed;
+        let picking = seat.acts(state)
+            && state.phase() == Phase::Robber(RobberStep::Move)
+            && self.dialog == RobberDialog::Closed;
         // A pick on release: on press, the release would land on the steal dialog the
         // move opens under the pointer and count as a click on it.
         let released = input.action(PLACE_ACTION).just_released();
-        if !picking || !released || screens::pointer_on_hud(input, state) {
+        if !picking || !released || screens::pointer_on_hud(input, state, seat) {
             return None;
         }
         let point = pick_pointer(view.scene, board, input)?;

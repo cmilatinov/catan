@@ -12,9 +12,10 @@ use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 
 use crate::rules::game::BANK_RATIO;
-use crate::rules::{Action, GameState, Phase, Rejection, Resource, ResourceCounts};
+use crate::rules::{Action, Event, GameState, Phase, Rejection, Resource, ResourceCounts};
 
 use super::hand::CardId;
+use super::local_seat::LocalSeat;
 use super::player_trade::TRADE_OPEN;
 use super::screens::{
     self, dialog_title, player_label, resource_name, ResourceRow, RowCards, Screen, BUTTON_HEIGHT,
@@ -163,34 +164,59 @@ impl BankDraft {
         }
     }
 
-    /// Makes the chosen trade if the rules accept it, and remembers it. The cards given
-    /// leave the hand, so the picks are dropped.
-    fn confirm(&mut self, state: &mut GameState) {
-        let Some(trade) = self.trade() else {
-            return;
-        };
-        if state.apply(&trade.action(state)).is_ok() {
-            self.last = Some(trade);
-            self.give.clear();
-        }
+    /// Remembers a trade the bank made. The cards given left the hand, so the picks are
+    /// dropped.
+    fn traded(&mut self, trade: BankTrade) {
+        self.last = Some(trade);
+        self.give.clear();
     }
 }
 
 impl BankTrade {
+    /// The trade `event` reports, if it is one with the bank.
+    fn of(event: &Event) -> Option<Self> {
+        match *event {
+            Event::BankTraded {
+                gave,
+                count,
+                received,
+                ..
+            } => Some(Self {
+                give: gave,
+                count,
+                receive: received,
+            }),
+            _ => None,
+        }
+    }
+
     fn action(self, state: &GameState) -> Action {
         Action::trade_with_bank(state.active_player(), self.give, self.count, self.receive)
     }
 }
 
 impl BankDialog {
-    /// Follows the pointer over the hand and applies the bank click made this frame, if
-    /// any.
-    pub(super) fn update(&mut self, state: &mut GameState, input: &Input) {
+    /// Follows the pointer over the hand, carries out the bank click made this frame and
+    /// returns the action it asks the game for, if any.
+    pub(super) fn update(
+        &mut self,
+        state: &GameState,
+        seat: LocalSeat,
+        input: &Input,
+    ) -> Option<Action> {
         if let Self::Open(draft) = self {
             draft.give.hover(state, input);
         }
-        if let Some(click) = self.click(state, input) {
-            self.handle(state, click);
+        let click = self.click(state, input)?;
+        self.clicked(state, seat, click)
+    }
+
+    /// Follows an action the game applied with `events`.
+    pub(super) fn applied(&mut self, events: &[Event]) {
+        if let Self::Open(draft) = self {
+            if let Some(trade) = events.iter().find_map(BankTrade::of) {
+                draft.traded(trade);
+            }
         }
     }
 
@@ -203,22 +229,19 @@ impl BankDialog {
         })
     }
 
-    fn handle(&mut self, state: &mut GameState, click: BankClick) {
-        *self = match (std::mem::take(self), click) {
-            (Self::Closed, BankClick::Open) if state.phase() == Phase::Main => {
-                Self::Open(BankDraft::new(state))
+    fn clicked(&mut self, state: &GameState, seat: LocalSeat, click: BankClick) -> Option<Action> {
+        match (&mut *self, click) {
+            (Self::Closed, BankClick::Open) if seat.acts(state) && state.phase() == Phase::Main => {
+                *self = Self::Open(BankDraft::new(state));
             }
-            (Self::Open(_), BankClick::Close | BankClick::Players) => Self::Closed,
-            (Self::Open(mut draft), BankClick::Trade) => {
-                draft.confirm(state);
-                Self::Open(draft)
+            (Self::Open(_), BankClick::Close | BankClick::Players) => *self = Self::Closed,
+            (Self::Open(draft), BankClick::Trade) => {
+                return draft.trade().map(|trade| trade.action(state));
             }
-            (Self::Open(mut draft), click) => {
-                draft.edit(state, click);
-                Self::Open(draft)
-            }
-            (dialog, _) => dialog,
-        };
+            (Self::Open(draft), click) => draft.edit(state, click),
+            _ => {}
+        }
+        None
     }
 
     pub(super) fn hud(
@@ -246,7 +269,7 @@ fn dialog_view(
     let mut screen = Screen::centered_in(ui, viewport, area, WIDTH, HEIGHT);
     screen.frame(WIDTH, HEIGHT);
     let player = state.active_player();
-    let title = format!("{} trades with the bank", player_label(player));
+    let title = format!("{} trades with the bank", player_label(state, player));
     dialog_title(&mut screen, state, player, &title);
     trade_tabs(&mut screen, TradeTab::Bank);
     let column = ResourceRow::width(CARD_WIDTH);

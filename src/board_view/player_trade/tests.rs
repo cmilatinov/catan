@@ -5,6 +5,21 @@ use crate::board_view::hand::CardFace;
 use crate::board_view::screens::HudPointer;
 use crate::rules::{PlayerColour, Seed, SetupStep};
 
+const HOT_SEAT: LocalSeat = LocalSeat::HotSeat;
+
+impl TradeDialog {
+    /// Clicks at a shared screen and applies the action the click asks for, as the session
+    /// does.
+    fn handle(&mut self, state: &mut GameState, click: TradeClick) {
+        let Some(action) = self.clicked(state, HOT_SEAT, click) else {
+            return;
+        };
+        if state.apply(&action).is_ok() {
+            self.follow(state, HOT_SEAT);
+        }
+    }
+}
+
 const PROPOSER: PlayerId = PlayerId(0);
 const FIRST: PlayerId = PlayerId(1);
 const SECOND: PlayerId = PlayerId(2);
@@ -202,7 +217,7 @@ fn one_resource_both_ways_is_refused_with_its_reason() {
     dialog.handle(&mut state, TradeClick::Send);
     assert!(matches!(dialog, TradeDialog::Building(_)));
     assert_eq!(
-        rejection_message(rejection, PROPOSER),
+        rejection_message(&state, rejection, PROPOSER),
         "Give and ask for different resources."
     );
 }
@@ -291,13 +306,13 @@ fn answers_applied_outside_the_dialog_move_it_on() {
     let (mut state, give, want) = tradeable_game();
     let mut dialog = offer(&mut state, give, want);
     state.apply(&Action::decline_trade(FIRST)).unwrap();
-    dialog.follow(&state);
+    dialog.follow(&state, HOT_SEAT);
     assert_eq!(dialog, TradeDialog::PassTo { player: SECOND });
     state.apply(&Action::accept_trade(SECOND)).unwrap();
-    dialog.follow(&state);
+    dialog.follow(&state, HOT_SEAT);
     assert_eq!(dialog, TradeDialog::PassBack);
     state.apply(&Action::cancel_trade(PROPOSER)).unwrap();
-    dialog.follow(&state);
+    dialog.follow(&state, HOT_SEAT);
     assert_eq!(dialog, TradeDialog::Closed);
 }
 
@@ -350,10 +365,55 @@ fn the_hand_back_names_every_player_who_accepted() {
 
 #[test]
 fn the_bank_tab_leaves_the_offer_for_the_bank_trade() {
-    let (mut state, _, _) = tradeable_game();
+    let (state, _, _) = tradeable_game();
     let mut dialog = TradeDialog::Closed;
-    dialog.handle(&mut state, TradeClick::Open);
-    dialog.handle(&mut state, TradeClick::Bank);
+    dialog.clicked(&state, LocalSeat::HotSeat, TradeClick::Open);
+    dialog.clicked(&state, LocalSeat::HotSeat, TradeClick::Bank);
     assert_eq!(dialog, TradeDialog::Closed);
     assert_eq!(TradeClick::Bank.id(), BANK_OPEN);
+}
+
+#[test]
+fn an_offer_opens_on_every_own_screen_at_once() {
+    let (mut state, give, want) = tradeable_game();
+    let offer = Action::offer_trade(PROPOSER, single(give, 1), single(want, 1));
+    let seats = [PROPOSER, FIRST, SECOND].map(LocalSeat::Fixed);
+    let mut dialogs = [PROPOSER, FIRST, SECOND].map(|_| TradeDialog::Closed);
+    let mut follow = |state: &GameState| {
+        for (dialog, seat) in dialogs.iter_mut().zip(seats) {
+            dialog.follow(state, seat);
+        }
+        dialogs.clone()
+    };
+    let responding = |player| TradeDialog::Responding { player };
+
+    state.apply(&offer).unwrap();
+    let [proposer, first, second] = follow(&state);
+    assert_eq!(proposer, TradeDialog::Choosing);
+    assert_eq!(first, responding(FIRST));
+    assert_eq!(second, responding(SECOND));
+
+    // The second player answers first; the first still has the offer open.
+    let accept = second.clone().clicked(&state, seats[2], TradeClick::Accept);
+    assert_eq!(accept, Some(Action::accept_trade(SECOND)));
+    state.apply(&accept.unwrap()).unwrap();
+    let [proposer, first, second] = follow(&state);
+    assert_eq!(first, responding(FIRST));
+    assert_eq!(second, TradeDialog::Closed);
+
+    let pick = TradeClick::Partner(SECOND);
+    let trade = proposer.clone().clicked(&state, seats[0], pick);
+    assert_eq!(trade, Some(Action::confirm_trade(PROPOSER, SECOND)));
+    state.apply(&trade.unwrap()).unwrap();
+    assert_eq!(follow(&state), [(); 3].map(|()| TradeDialog::Closed));
+}
+
+#[test]
+fn only_the_active_players_own_screen_builds_an_offer() {
+    let (state, _, _) = tradeable_game();
+    let mut dialog = TradeDialog::Closed;
+    dialog.clicked(&state, LocalSeat::Fixed(FIRST), TradeClick::Open);
+    assert_eq!(dialog, TradeDialog::Closed);
+    dialog.clicked(&state, LocalSeat::Fixed(PROPOSER), TradeClick::Open);
+    assert!(matches!(dialog, TradeDialog::Building(_)));
 }

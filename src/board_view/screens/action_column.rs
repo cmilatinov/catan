@@ -7,7 +7,7 @@
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
 
 use crate::rules::game::{CITY_COST, DEVELOPMENT_COST, ROAD_COST, SETTLEMENT_COST};
-use crate::rules::{Action, GameState, Phase, ResourceCounts};
+use crate::rules::{Action, GameState, Phase, PlayerId, ResourceCounts};
 
 use super::super::pieces::Placement;
 use super::super::player_trade::TRADE_OPEN;
@@ -87,10 +87,10 @@ impl ColumnItem {
         }
     }
 
-    /// How many are left to take: pieces in the active player's supply, or cards in the
+    /// How many are left to take: pieces in `player`'s supply, or cards in the
     /// deck.
-    pub(super) fn left(self, state: &GameState) -> Option<u32> {
-        let pieces = state.player(state.active_player()).pieces;
+    pub(super) fn left(self, state: &GameState, player: PlayerId) -> Option<u32> {
+        let pieces = state.player(player).pieces;
         match self {
             ColumnItem::Piece(Placement::Road) => Some(pieces.roads),
             ColumnItem::Piece(Placement::Settlement) => Some(pieces.settlements),

@@ -89,6 +89,14 @@ impl<T: Transport> Host<T> {
         }
     }
 
+    /// The host's own seat in the started match.
+    pub fn seat(&self) -> Option<PlayerId> {
+        match &self.stage {
+            Stage::Playing(playing) => playing.seat_of(Holder::Host),
+            _ => None,
+        }
+    }
+
     /// The seats that dropped and hold the match paused.
     pub fn dropped(&self) -> Vec<PlayerId> {
         match &self.stage {
@@ -306,6 +314,13 @@ impl<T: Transport> Host<T> {
 }
 
 impl Playing {
+    fn seat_of(&self, holder: Holder) -> Option<PlayerId> {
+        self.holders
+            .iter()
+            .find(|h| h.holder == holder)
+            .map(|h| h.player)
+    }
+
     fn dropped(&self) -> Vec<PlayerId> {
         self.holders
             .iter()
@@ -315,15 +330,11 @@ impl Playing {
     }
 
     fn check(&self, sender: Holder, action: &Action) -> Result<(), ActionRefusal> {
-        let seat = self
-            .holders
-            .iter()
-            .find(|h| h.holder == sender)
-            .ok_or(ActionRefusal::NotSeated)?;
+        let seat = self.seat_of(sender).ok_or(ActionRefusal::NotSeated)?;
         if !self.dropped().is_empty() {
             return Err(ActionRefusal::Paused);
         }
-        if seat.player != action.player {
+        if seat != action.player {
             return Err(ActionRefusal::NotYourSeat);
         }
         self.state

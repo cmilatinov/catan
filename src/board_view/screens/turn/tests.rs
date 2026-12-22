@@ -56,7 +56,7 @@ fn the_hud_parts_and_the_hand_keep_clear_of_each_other() {
         let trade = action_column::item_rect(viewport, ColumnItem::Trade);
         assert!(trade.max.y < prompt.min.y);
         assert!(!overlap(prompt, scaled(phase_rect(viewport), scale)));
-        let hand = hand_layout(&state, viewport, None);
+        let hand = hand_layout(&state, LocalSeat::HotSeat, viewport, None);
         let held = state.player(state.active_player()).hand.total();
         assert_eq!(hand.cards.len(), held as usize);
         assert!(hand.cards.iter().all(|card| !overlap(card.rect, prompt)));
@@ -72,7 +72,7 @@ fn a_click_on_any_hud_part_is_not_a_board_pick() {
         action_column::item_rect(viewport, ColumnItem::Trade),
         phase_rect(viewport),
         prompt_area(viewport),
-        hand_layout(&state, viewport, None).cards[0].rect,
+        hand_layout(&state, LocalSeat::HotSeat, viewport, None).cards[0].rect,
     ];
     for part in parts {
         let middle = UiPoint::new(
@@ -80,11 +80,16 @@ fn a_click_on_any_hud_part_is_not_a_board_pick() {
             (part.min.y + part.max.y) * 0.5,
         );
         assert!(
-            on_hud(viewport, &state, middle),
+            on_hud(viewport, &state, LocalSeat::HotSeat, middle),
             "{part:?} lets clicks through"
         );
     }
-    assert!(!on_hud(viewport, &state, UiPoint::new(960.0, 540.0)));
+    assert!(!on_hud(
+        viewport,
+        &state,
+        LocalSeat::HotSeat,
+        UiPoint::new(960.0, 540.0)
+    ));
 }
 
 #[test]
@@ -106,6 +111,7 @@ fn the_prompt_box_follows_its_text_and_ends_with_the_phase_button() {
 /// The view with no dice tumbling and `build` picked.
 fn idle(build: Option<Placement>) -> TurnView {
     TurnView {
+        seat: LocalSeat::HotSeat,
         build,
         tumbling: false,
         hovered: None,
@@ -119,6 +125,7 @@ fn idle(build: Option<Placement>) -> TurnView {
 fn the_roll_waits_while_the_dice_tumble() {
     let state = after_setup(7);
     let tumbling = TurnView {
+        seat: LocalSeat::HotSeat,
         build: None,
         tumbling: true,
         hovered: None,
@@ -189,7 +196,7 @@ fn the_hand_leaves_out_the_cards_still_flying_to_it() {
         arriving,
         ..idle(None)
     };
-    let all = hand_layout(&state, viewport, None);
+    let all = hand_layout(&state, LocalSeat::HotSeat, viewport, None);
     let drawn = landed_hand(&state, viewport, turn);
     assert_eq!(drawn.cards.len(), all.cards.len() - 1);
     let last_copy = held.get(resource) - 1;
@@ -198,4 +205,40 @@ fn the_hand_leaves_out_the_cards_still_flying_to_it() {
         .iter()
         .all(|card| !(card.id.face == hand::CardFace::Resource(resource)
             && card.id.copy == last_copy)));
+}
+
+#[test]
+fn an_own_screen_shows_its_players_hand_on_every_turn() {
+    let state = after_setup(7);
+    let viewport = UiRect {
+        min: UiPoint::ZERO,
+        max: UiPoint::new(1920.0, 1080.0),
+    };
+    for index in 0..state.players().len() {
+        let player = crate::rules::PlayerId::from_index(index);
+        let seat = LocalSeat::Fixed(player);
+        let hand = hand_layout(&state, seat, viewport, None);
+        assert_eq!(
+            hand.cards.len() as u32,
+            state.player(player).hand.total(),
+            "seat {index}"
+        );
+        assert_eq!(seat.waits(&state), player != state.active_player());
+    }
+    assert!(!LocalSeat::HotSeat.waits(&state));
+}
+
+#[test]
+fn every_prompt_fits_its_box_on_one_line() {
+    let fits = |prompt: &str| {
+        let width = estimated_width(prompt, LABEL.size) + 2.0 * PROMPT_PADDING;
+        assert!(width <= PROMPT_MAX_WIDTH, "{prompt:?} is {width} wide");
+    };
+    play_until(after_setup(7), |state| {
+        fits(&status(state, idle(None)));
+        fits(&status(state, idle(Some(Placement::Settlement))));
+        fits(&waiting::note(state, false));
+        fits(&waiting::note(state, true));
+        false
+    });
 }
