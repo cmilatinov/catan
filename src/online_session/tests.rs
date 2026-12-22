@@ -226,6 +226,33 @@ fn a_session_says_why_it_ended() {
 }
 
 #[test]
+fn a_host_that_never_answers_is_unreachable() {
+    // Holding the port keeps every other host off it.
+    let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = silent.local_addr().unwrap();
+    let join = Machine::open(|network| OnlineSession::join(network, address, "Bob".to_owned()));
+    let Machine {
+        mut context,
+        mut session,
+        ..
+    } = join.expect("the client binds a socket");
+    // The network gives up after 15 seconds, which pass here without waiting for them.
+    let resources = &mut context.resources;
+    for _ in 0..20 {
+        assert_eq!(session.update(&mut resources.network), []);
+        resources.time.advance_by(1.0);
+        resources.network.update(&mut resources.time);
+    }
+    session.update(&mut resources.network);
+    let ending = session.ending().expect("the join gave up");
+    assert_eq!(ending, Ending::Unreachable { address });
+    assert_eq!(
+        ending.to_string(),
+        format!("Could not reach a host at {address}.")
+    );
+}
+
+#[test]
 fn an_address_already_taken_cannot_host() {
     let host = Machine::host();
     let taken = host.context.resources.network.host_addr().unwrap();

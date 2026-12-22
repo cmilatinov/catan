@@ -3,7 +3,7 @@
 
 use calyx_engine::net::Network;
 
-use crate::online_session::{Launch, OnlineEvent, OnlineSession};
+use crate::online_session::{Ending, Launch, OnlineEvent, OnlineSession};
 use crate::rules::GameState;
 
 use super::moves::Move;
@@ -110,7 +110,10 @@ impl OnlineGame {
         let session = self.session.as_ref()?;
         if let Some(ending) = session.ending() {
             return Some(OnlineNote {
-                title: "Online game over",
+                title: match ending {
+                    Ending::Unreachable { .. } | Ending::Refused { .. } => "Could not join",
+                    Ending::HostLeft | Ending::OutOfSync => "Online game over",
+                },
                 line: ending.to_string(),
             });
         }

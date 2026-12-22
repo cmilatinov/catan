@@ -133,7 +133,8 @@ impl OnlineSession {
 
     /// Asks the host at `address` to join as `name`, or to rejoin the dropped seat with
     /// that name, replacing any earlier session of `network`. A host that never answers
-    /// shows up as [`Ending::Unreachable`].
+    /// shows up as [`Ending::Unreachable`] once the network gives up, after 15 seconds or
+    /// more.
     pub fn join(
         network: &mut Network,
         address: SocketAddr,
