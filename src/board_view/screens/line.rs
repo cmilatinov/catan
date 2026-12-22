@@ -13,8 +13,9 @@ pub(super) enum Align {
     Right,
 }
 
-/// A line of text in its node's text color and font size.
+/// A line of text in its node's text color and font size, drawn in `font`.
 pub(super) struct Line {
+    pub(super) font: UiFont,
     pub(super) text: String,
     pub(super) align: Align,
 }
@@ -34,7 +35,7 @@ impl UiWidget for Line {
         commands.push(PaintCommand::Label(TextLabel {
             position: UiPoint::new(x, (rect.min.y + rect.max.y) * 0.5),
             text: self.text.clone(),
-            font: UiFont::Bold,
+            font: self.font,
             font_size: node.style.font_size,
             scale: 1.0,
             color: node.style.text_color.with_alpha(node.style.opacity),
@@ -42,22 +43,5 @@ impl UiWidget for Line {
             max_width: Some(rect.width()),
             outline: None,
         }));
-    }
-}
-
-/// How wide `text` is at `font_size` in the HUD's font, rounded up by a few percent. The
-/// engine only measures text as it paints it, so a box that fits its text is sized from
-/// this.
-pub(super) fn estimated_width(text: &str, font_size: f32) -> f32 {
-    text.chars().map(character_width).sum::<f32>() * font_size
-}
-
-/// How wide `character` is in Barlow Bold, in font sizes, by its kind.
-fn character_width(character: char) -> f32 {
-    match character {
-        'i' | 'j' | 'l' | 'I' | ' ' | '·' | ',' | '.' => 0.27,
-        'f' | 'r' | 't' | '1' => 0.39,
-        'm' | 'w' | 'M' | 'W' => 0.84,
-        _ => 0.58,
     }
 }

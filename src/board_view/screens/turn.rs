@@ -14,7 +14,6 @@ use super::super::local_seat::LocalSeat;
 use super::super::pieces::Placement;
 use super::super::style::{BACKGROUND, BORDER, LABEL};
 use super::action_column::{self, ColumnItem};
-use super::line::estimated_width;
 use super::tooltip::HudSpot;
 use super::{
     corners, hud_scale, player_label, scaled, scoreboard_rect, waiting, ButtonRole, Screen, MARGIN,
@@ -82,11 +81,10 @@ fn prompt_area(viewport: UiRect) -> UiRect {
     UiRect::from_min_size(min, UiSize::new(PROMPT_MAX_WIDTH, PROMPT_HEIGHT))
 }
 
-/// The box around `prompt`, in HUD units: as wide as its text, but no narrower than the
+/// The box around a prompt `text` wide, in HUD units: as wide as its text, but no narrower than the
 /// phase button below it, whose right edge it shares.
-fn prompt_rect(viewport: UiRect, prompt: &str) -> UiRect {
+fn prompt_rect(viewport: UiRect, text: f32) -> UiRect {
     let area = prompt_area(viewport);
-    let text = estimated_width(prompt, LABEL.size);
     let width = (text + 2.0 * PROMPT_PADDING).clamp(PHASE_WIDTH, PROMPT_MAX_WIDTH);
     UiRect {
         min: UiPoint::new(area.max.x - width, area.min.y),
@@ -212,7 +210,8 @@ pub(super) fn controls(
         status(state, turn)
     };
     if !prompt.is_empty() {
-        prompt_line(&mut screen, corners(prompt_rect(viewport, &prompt)), prompt);
+        let text = screen.text_width(&prompt, LABEL);
+        prompt_line(&mut screen, corners(prompt_rect(viewport, text)), prompt);
     }
     screen.root
 }

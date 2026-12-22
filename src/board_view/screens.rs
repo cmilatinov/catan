@@ -491,6 +491,13 @@ impl<'a> Screen<'a> {
         self.aligned_text(rect, text, style, Align::Left);
     }
 
+    /// How wide `text` is in `style`, in this screen's units. It is a pixel more than the
+    /// text, so rounding never cuts a box of this width short.
+    fn text_width(&self, text: &str, style: TextStyle) -> f32 {
+        let size = style.size * self.scale;
+        (self.ui.measure_text(style.font, size, text).width + 1.0) / self.scale
+    }
+
     /// A line of text centred in `rect`.
     pub(super) fn centred_text(
         &mut self,
@@ -509,7 +516,11 @@ impl<'a> Screen<'a> {
         align: Align,
     ) {
         let text = text.into();
-        let node = self.ui.alloc_node(Line { text, align });
+        let node = self.ui.alloc_node(Line {
+            font: style.font,
+            text,
+            align,
+        });
         self.place(
             node,
             rect,
@@ -569,6 +580,7 @@ impl<'a> Screen<'a> {
         role: ButtonRole,
     ) {
         let node = self.ui.alloc_node(Line {
+            font: LABEL.font,
             text: label.to_owned(),
             align: Align::Centre,
         });
@@ -585,7 +597,7 @@ impl<'a> Screen<'a> {
 
     /// A single-line text field over `rect`, in the look of a button.
     pub(super) fn text_field(&mut self, rect: [f32; 4], field: TextField) {
-        let node = self.ui.build(field);
+        let node = self.ui.build(field.font(NOTE.font));
         let look = ButtonLook::resting(ButtonRole::Choice { chosen: false }, true);
         let inset = EdgeInsets::symmetric(TEXT_FIELD_INSET * self.scale, 0.0);
         let patch = StylePatch {

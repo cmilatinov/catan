@@ -20,6 +20,13 @@ role and never a color of its own, so the look changes in one place.
 `PRIMARY` is a golden yellow, the one warm color on the navy panels. There is no second
 accent: when everything stands out, nothing does.
 
+## Text
+
+A text style in `src/board_view/style.rs` carries its size, color and font, and a screen picks
+a style, never a font. Body text, captions, hints and typed text are Regular. Names, labels and
+buttons are Medium. Only titles and the counts on badges are Bold: when every line is bold,
+nothing is a title. A box that fits its text measures the text and never guesses.
+
 ## Actions
 
 - Actions sit at the bottom right of a dialog, the main one last.
