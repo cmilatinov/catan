@@ -97,8 +97,12 @@ impl fmt::Display for Ending {
                     write!(f, "The lobby is full: a game takes {MAX_LOBBY_PLAYERS}.")
                 }
                 JoinRefusal::GameStarted => write!(f, "The game has already started."),
+                // The host takes 15 seconds to notice a connection that was lost.
+                JoinRefusal::SeatHeld => {
+                    write!(f, "That seat is still connected. Try again in 15 seconds.")
+                }
             },
-            Self::HostLeft => write!(f, "The host left, so the game is over."),
+            Self::HostLeft => write!(f, "The host left or the connection was lost."),
             Self::OutOfSync => write!(f, "This game no longer matches the host's."),
         }
     }

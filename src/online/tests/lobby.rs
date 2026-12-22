@@ -116,10 +116,7 @@ fn a_join_after_the_start_is_refused() {
     let impostor = join_late(&mut table, "Alice");
 
     assert_eq!(join_refusal(&late.notices), Some(JoinRefusal::GameStarted));
-    assert_eq!(
-        join_refusal(&impostor.notices),
-        Some(JoinRefusal::GameStarted)
-    );
+    assert_eq!(join_refusal(&impostor.notices), Some(JoinRefusal::SeatHeld));
     assert_eq!(table.host_state().seats().len(), 3);
 }
 

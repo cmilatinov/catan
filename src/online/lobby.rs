@@ -27,8 +27,11 @@ pub enum JoinRefusal {
     NameTaken,
     /// The lobby holds the most players a game takes.
     LobbyFull,
-    /// The match has started and the name holds no dropped seat.
+    /// The match has started and no seat has the name.
     GameStarted,
+    /// The match has started and the client in the seat with the name is still connected,
+    /// or lost its connection too recently for the host to know.
+    SeatHeld,
 }
 
 /// Why the host could not start the match.

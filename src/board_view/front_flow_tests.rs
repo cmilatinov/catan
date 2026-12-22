@@ -1,14 +1,21 @@
 //! The front screens driven by clicks and typed text in a headless scene. The scene has no
 //! assets, so no game starts here.
 
+use std::time::Duration;
+
 use calyx_engine::component::ComponentCamera;
 use calyx_engine::runtime::HostCommand;
 use calyx_engine::scene::GameObject;
-use calyx_engine::test_support::{test_registries, HeadlessSceneRunner, SceneBuilder};
+use calyx_engine::test_support::{
+    test_game_context, test_registries, HeadlessSceneRunner, SceneBuilder,
+};
 use calyx_engine::ui::{Theme, UiArena, UiInput, UiPoint, UiRect, UiRuntime, UiSize};
 use egui::{Event, PointerButton, Pos2};
 
+use super::online_game::OnlineGame;
+use super::screens::LEAVE_ONLINE;
 use super::BoardController;
+use crate::online_session::{Ending, OnlineSession};
 use crate::orbit_camera::ComponentOrbitCamera;
 
 struct Table {
@@ -109,6 +116,51 @@ fn back_returns_to_the_menu_and_quit_closes_the_player() {
     assert!(table.centre_of("menu-quit").is_none());
     assert!(table.click("setup-back").is_empty());
     assert_eq!(table.click("menu-quit"), [HostCommand::Quit]);
+}
+
+/// A client's session whose host quit after the client joined its lobby.
+fn left_by_its_host() -> OnlineSession {
+    let (mut hosting, mut joined) = (test_game_context(), test_game_context());
+    let address = "127.0.0.1:0".parse().unwrap();
+    let network = &mut hosting.resources.network;
+    let mut host = OnlineSession::host(network, address, "Ann".to_owned()).unwrap();
+    let address = network.host_addr().unwrap();
+    let network = &mut joined.resources.network;
+    let mut client = OnlineSession::join(network, address, "Bob".to_owned()).unwrap();
+    let frame = Duration::from_millis(1);
+    while client.lobby().is_none() {
+        assert_eq!(client.ending(), None);
+        hosting.update();
+        host.update(&mut hosting.resources.network, frame);
+        joined.update();
+        client.update(&mut joined.resources.network, frame);
+        std::thread::sleep(frame);
+    }
+    host.leave(&mut hosting.resources.network);
+    while client.ending().is_none() {
+        joined.update();
+        client.update(&mut joined.resources.network, frame);
+        std::thread::sleep(frame);
+    }
+    client
+}
+
+#[test]
+fn a_client_whose_host_left_reads_it_and_returns_to_the_menu() {
+    let session = left_by_its_host();
+    assert_eq!(session.ending(), Some(Ending::HostLeft));
+    let mut table = Table::new();
+    table.click("menu-local-game");
+    table
+        .runner
+        .scene_mut()
+        .write_component(table.board, |board: &mut BoardController| {
+            board.online = OnlineGame::over(session);
+        });
+    table.runner.step();
+    assert!(table.centre_of("menu-local-game").is_none());
+    table.click(LEAVE_ONLINE);
+    assert!(table.centre_of("menu-local-game").is_some());
 }
 
 #[test]
