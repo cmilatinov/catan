@@ -85,7 +85,8 @@ pub(super) fn play(
         .or_else(|| dialogs.bank.hud(ui, viewport, state));
     let waits = turn.seat.waits(state);
     let discard = dialogs.robber.owed_discard(state, turn.seat);
-    let enabled = dialog.is_none() && discard.is_none() && !waits;
+    let dialog_open = dialog.is_some();
+    let enabled = !dialog_open && discard.is_none() && !waits;
     let hand = hand_view::hand(ui, viewport, &turn.hand.drawn());
     let screen = ui
         .stack()
@@ -102,7 +103,7 @@ pub(super) fn play(
     let flying = flights_view::layer(ui, viewport, state, turn.hand, flights);
     let tooltip = turn.spot.map(|spot| {
         let player = turn.seat.player(state);
-        tooltip::view(ui, viewport, state, player, spot)
+        tooltip::view(ui, viewport, state, player, spot, dialog_open)
     });
     let layers = [scores, rolls, column, controls].into_iter().chain(dialog);
     let layers = layers.chain([hand, flying]).chain(tooltip);
@@ -165,6 +166,11 @@ impl DialogPlace {
             area.min.y + (area.height() - size.height * scale) * 0.5,
         );
         Self { origin, scale }
+    }
+
+    /// The dialog's top left.
+    pub(super) fn origin(self) -> UiPoint {
+        self.origin
     }
 
     /// `point` of the viewport in the dialog's units.

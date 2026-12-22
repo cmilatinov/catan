@@ -3,10 +3,11 @@ use std::time::{Duration, Instant};
 use calyx_engine::ui::{PaintCommand, Theme, UiInput, UiRuntime};
 use egui::Pos2;
 
-use super::super::{above_hand, hand_area};
+use super::super::hand_area;
 use super::*;
 use crate::board_view::test_games::{after_setup, play_out_robber};
 use crate::board_view::test_table::Table;
+use crate::board_view::trade_tabs::dialog_place;
 use crate::rules::{Action, PlayerColor, Seed};
 
 fn viewport(width: f32, height: f32) -> UiRect {
@@ -33,7 +34,7 @@ fn dice(first: u32, second: u32) -> Dice {
 fn texts(state: &GameState) -> Vec<String> {
     let viewport = viewport(1920.0, 1080.0);
     let mut ui = UiArena::default();
-    let root = chart(&mut ui, viewport, state);
+    let root = chart(&mut ui, viewport, state, false);
     let input = UiInput::default();
     let frame = UiRuntime::default().frame(&ui, root, viewport, input, &Theme::default());
     let text = |command| match command {
@@ -81,21 +82,37 @@ fn before_the_first_roll_the_chart_says_so_over_its_empty_axis() {
 fn the_icon_and_the_chart_cover_no_other_part_of_the_hud() {
     let colors = &PlayerColor::ALL[..4];
     let state = GameState::new(colors, Seed(7)).expect("four distinct colors");
+    // The first is a window of 1280x720 on a screen scaled to 125%.
     for viewport in [
+        viewport(1024.0, 576.0),
         viewport(1280.0, 720.0),
         viewport(1920.0, 1080.0),
         viewport(2560.0, 1440.0),
     ] {
         let icon = icon_rect(viewport, &state);
-        let chart = chart_rect(viewport, &state);
+        let chart = chart_rect(viewport, &state, false);
         assert!(icon.min.y > scoreboard_rect(viewport, &state).max.y);
         assert!(chart.min.y > icon.max.y);
-        // The dialogs and the hand stay right of this column, and the control hints of the
-        // discard are at its bottom.
-        assert!(chart.max.x <= above_hand(viewport, &state).min.x);
+        // The control hints of the discard are at the bottom of this column.
         assert!(chart.max.x <= hand_area(viewport).min.x);
         assert!(chart.max.y < viewport.height() * 0.75);
+        let beside_dialog = chart_rect(viewport, &state, true);
+        for height in [200.0, 420.0, 560.0] {
+            let dialog = dialog_place(viewport, &state, height).origin();
+            assert!(beside_dialog.max.x <= dialog.x, "{viewport:?}");
+        }
     }
+}
+
+#[test]
+fn the_chart_shrinks_only_beside_a_dialog_in_a_small_window() {
+    let state = after_setup(7);
+    let width = |viewport, dialog_open| chart_rect(viewport, &state, dialog_open).width();
+    let small = viewport(1024.0, 576.0);
+    assert!(width(small, true) < width(small, false));
+    assert!(width(small, true) >= scoreboard_rect(small, &state).width());
+    let large = viewport(1920.0, 1080.0);
+    assert_eq!(width(large, true), width(large, false));
 }
 
 #[test]
