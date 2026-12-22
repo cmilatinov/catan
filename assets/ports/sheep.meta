@@ -1,9 +1,0 @@
-{
-  "main": {
-    "id": "8cba4aed-87d4-e7ec-4037-20540db8ddf1",
-    "name": "ports/sheep",
-    "display_name": "sheep",
-    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
-  },
-  "inner": []
-}
