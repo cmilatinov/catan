@@ -127,6 +127,25 @@ fn two_players_start_a_game_from_the_lobby() {
 }
 
 #[test]
+fn the_machines_load_a_started_game_together_and_never_show_the_menu() {
+    let mut tables = [Table::with_models(), Table::with_models()];
+    let address = host(&mut tables[0]).to_string();
+    join(&mut tables[1], "Bob", &address);
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| lobby_names(table).len() == 2)
+    });
+    tables[0].click("lobby-start");
+    step_until(&mut tables, |tables| {
+        let menu = |table: &Table| table.centre_of("menu-host-online").is_some();
+        assert!(!tables.iter().any(menu), "a table shows the main menu");
+        tables[0].game().is_some()
+    });
+    // The host stands still from here, as it does while it makes its board. The client
+    // starts all the same, as the host's message was already on its way.
+    tables[1].step_until_the_game();
+}
+
+#[test]
 fn a_player_leaves_the_lobby_to_the_menu() {
     let mut tables = [Table::new(), Table::new()];
     let address = host(&mut tables[0]).to_string();

@@ -1,9 +1,0 @@
-{
-  "main": {
-    "id": "92a518d4-91d9-c45d-f264-a1754fb4ca3e",
-    "name": "ports/brick",
-    "display_name": "brick",
-    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
-  },
-  "inner": []
-}

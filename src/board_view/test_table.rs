@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use calyx_engine::component::ComponentCamera;
 use calyx_engine::net::Network;
@@ -102,6 +103,16 @@ impl Table {
         self.read(|board| board.session.as_ref().map(|session| session.state.clone()))
     }
 
+    /// Steps until the game that was started is on the table.
+    pub(super) fn step_until_the_game(&mut self) {
+        let start = Instant::now();
+        while self.game().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(20), "no game started");
+            self.step();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     /// Where the runner's screen shows the element `id`.
     pub(super) fn centre_of(&self, id: &str) -> Option<Pos2> {
         let viewport = UiRect::from_min_size(UiPoint::new(0.0, 0.0), UiSize::new(1280.0, 720.0));
@@ -192,10 +203,12 @@ fn game_assets() -> &'static Path {
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-assets");
         copy_files(&source, &target);
-        for folder in ["models", "textures", "ports"] {
+        for folder in ["models", "textures"] {
             copy_files(&source.join(folder), &target.join(folder));
         }
-        copy_names(&source.join("tokens"), &target.join("tokens"));
+        for folder in ["tokens", "ports"] {
+            copy_names(&source.join(folder), &target.join(folder));
+        }
         target
     })
 }
@@ -212,9 +225,9 @@ fn copy_files(source: &Path, target: &Path) {
     }
 }
 
-/// A small picture that stands in for the number tokens' pictures, which are slow to read in a
-/// debug build.
-const STAND_IN: &str = "assets/tokens/06_roughness.jpg";
+/// A small picture that stands in for the token and port art, which is slow to read in a debug
+/// build.
+const STAND_IN: &str = "assets/ports/any_roughness.jpg";
 
 /// Writes the stand-in picture under the name of every picture in `source`.
 fn copy_names(source: &Path, target: &Path) {
