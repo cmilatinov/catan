@@ -119,27 +119,7 @@ The table's materials read the textures in `assets/textures` by relative path, s
 keep the model and the textures where they are. The glTF import keeps the
 textures' repeat wrapping, which a texture loaded on its own does not.
 
-## Room sky
-
-`assets/sky/winter_lodge_4k.hdr` is converted from the developer's 8000 x 4000
-panorama `examples/sky_hdr/winter_lodge_8k.jpg`. To change it, edit the grade in
-`examples/sky_hdr/main.rs` and run:
-
-```
-cargo run --release --example sky_hdr
-```
-
-The converter linearizes the JPG, scales it to 4096 x 2048 (the most the engine's
-1024-pixel sky cube map can show), turns it so the fireplace is off to the side of
-the table and the room shows behind it, dims the room a little so the lamp-lit board
-stands out, and lifts the fire and lamp highlights up to three times so they light
-the board.
-
 ## Asset credits
-
-The winter lodge panorama (`examples/sky_hdr/winter_lodge_8k.jpg`, converted to
-`assets/sky/winter_lodge_4k.hdr`) was supplied by the developer and is the room's sky
-light and background.
 
 These assets come from [Poly Haven](https://polyhaven.com) under
 [CC0](https://polyhaven.com/license):
