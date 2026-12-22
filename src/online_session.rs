@@ -8,6 +8,7 @@
 
 use std::fmt;
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use calyx_engine::net::Network;
 
@@ -21,12 +22,21 @@ mod launch;
 
 pub use launch::{parse_address, Launch, LaunchError, Opening, DEFAULT_PORT};
 
+/// How long a join waits for a host before it gives up. The network itself takes 15 seconds
+/// or more to give up on one connection.
+const JOIN_PATIENCE: Duration = Duration::from_secs(8);
+/// The most one frame counts towards [`JOIN_PATIENCE`]: a frame that loads the scene can
+/// take longer than the whole wait, and no answer is read during it.
+const LONGEST_WAITING_FRAME: Duration = Duration::from_millis(250);
+
 /// A hosted or joined session, from its lobby until it ends or this machine leaves.
 pub struct OnlineSession {
     machine: Machine,
     /// Whether this machine was ever in the lobby or the match, so losing the connection
-    /// means the host left rather than that it was never reached.
+    /// means the host left rather than that the join goes on.
     joined: bool,
+    /// How long this machine has waited for the host to answer its join.
+    waited: Duration,
     /// Whether the host still has to answer this machine's last request.
     awaiting: bool,
     ending: Option<Ending>,
@@ -87,8 +97,12 @@ impl fmt::Display for Ending {
                     write!(f, "The lobby is full: a game takes {MAX_LOBBY_PLAYERS}.")
                 }
                 JoinRefusal::GameStarted => write!(f, "The game has already started."),
+                // The host takes 15 seconds to notice a connection that was lost.
+                JoinRefusal::SeatHeld => {
+                    write!(f, "That seat is still connected. Try again in 15 seconds.")
+                }
             },
-            Self::HostLeft => write!(f, "The host left, so the game is over."),
+            Self::HostLeft => write!(f, "The host left or the connection was lost."),
             Self::OutOfSync => write!(f, "This game no longer matches the host's."),
         }
     }
@@ -133,33 +147,44 @@ impl OnlineSession {
 
     /// Asks the host at `address` to join as `name`, or to rejoin the dropped seat with
     /// that name, replacing any earlier session of `network`. A host that never answers
-    /// shows up as [`Ending::Unreachable`] once the network gives up, after 15 seconds or
-    /// more.
+    /// shows up as [`Ending::Unreachable`] after 8 seconds of frames.
     pub fn join(
         network: &mut Network,
         address: SocketAddr,
         name: String,
     ) -> Result<Self, OpenError> {
+        let client = Self::connect(network, address, name)?;
+        Ok(Self::new(Machine::Client { client, address }))
+    }
+
+    fn connect(
+        network: &mut Network,
+        address: SocketAddr,
+        name: String,
+    ) -> Result<Client<EngineTransport>, OpenError> {
         *network = Network::default();
         network
             .connect(address)
             .map_err(|cause| OpenError { address, cause })?;
-        let client = Client::join(EngineTransport::new(), name);
-        Ok(Self::new(Machine::Client { client, address }))
+        Ok(Client::join(EngineTransport::new(), name))
     }
 
     fn new(machine: Machine) -> Self {
         Self {
             machine,
             joined: false,
+            waited: Duration::ZERO,
             awaiting: false,
             ending: None,
         }
     }
 
     /// Moves messages between the match and `network`, and returns what happened. Call it
-    /// once a frame.
-    pub fn update(&mut self, network: &mut Network) -> Vec<OnlineEvent> {
+    /// once a frame, with the time since the last frame.
+    pub fn update(&mut self, network: &mut Network, elapsed: Duration) -> Vec<OnlineEvent> {
+        if !self.joined && self.ending.is_none() {
+            self.keep_joining(network, elapsed);
+        }
         let notices = match &mut self.machine {
             Machine::Host(host) => {
                 host.transport_mut().exchange(network);
@@ -182,6 +207,24 @@ impl OnlineSession {
             events.extend(self.event(notice, applied_later));
         }
         events
+    }
+
+    /// Connects again when the connection was lost before the host answered, as when a long
+    /// first frame outlasts it, and gives up once the host had its time to answer.
+    fn keep_joining(&mut self, network: &mut Network, elapsed: Duration) {
+        let Machine::Client { client, address } = &mut self.machine else {
+            return;
+        };
+        self.waited += elapsed.min(LONGEST_WAITING_FRAME);
+        if self.waited >= JOIN_PATIENCE && !network.is_connected() {
+            *network = Network::default();
+            self.ending = Some(Ending::Unreachable { address: *address });
+        } else if client.has_ended() {
+            match Self::connect(network, *address, client.name().to_owned()) {
+                Ok(again) => *client = again,
+                Err(error) => eprintln!("{error}"),
+            }
+        }
     }
 
     /// `notice` as an event for the game, with `applied_later` actions applied after it in
@@ -215,7 +258,7 @@ impl OnlineSession {
                 None
             }
             Notice::Ended { reason } => {
-                self.ending = Some(self.ending_for(reason));
+                self.ending = self.ending_for(reason);
                 None
             }
             Notice::Paused { .. } | Notice::Resumed => None,
@@ -235,13 +278,12 @@ impl OnlineSession {
         })
     }
 
-    fn ending_for(&self, reason: EndReason) -> Ending {
-        match (reason, &self.machine) {
-            (EndReason::HostLeft, Machine::Client { address, .. }) if !self.joined => {
-                Ending::Unreachable { address: *address }
-            }
-            (EndReason::HostLeft, _) => Ending::HostLeft,
-            (EndReason::OutOfSync, _) => Ending::OutOfSync,
+    /// The ending `reason` stands for, or `None` for a connection lost before the host
+    /// answered, which [`Self::keep_joining`] replaces.
+    fn ending_for(&self, reason: EndReason) -> Option<Ending> {
+        match reason {
+            EndReason::HostLeft => self.joined.then_some(Ending::HostLeft),
+            EndReason::OutOfSync => Some(Ending::OutOfSync),
         }
     }
 

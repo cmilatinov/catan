@@ -364,7 +364,8 @@ fn accepted_note(state: &GameState) -> String {
         .map(|player| player_label(state, player))
         .collect();
     match acceptors.as_slice() {
-        [] => "Nobody accepted.".to_owned(),
+        [] if state.trade_responders_left().is_empty() => "Nobody accepted.".to_owned(),
+        [] => "Nobody has accepted yet.".to_owned(),
         [one] => format!("{one} accepted."),
         [many @ .., last] => format!("{} and {last} accepted.", many.join(", ")),
     }
