@@ -10,8 +10,8 @@ use crate::online::{LobbyPlayer, MAX_LOBBY_PLAYERS};
 use crate::rules::game::MIN_PLAYERS;
 use crate::rules::PlayerColour;
 
-use super::super::screens::{colour_name, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
-use super::super::style::{colour_swatch, INK, LABEL, NOTE, TITLE};
+use super::super::screens::{colour_name, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
+use super::super::style::{colour_swatch, FOREGROUND, LABEL, NOTE, TITLE};
 use super::colours::{ColourRow, COLOUR_SIDE};
 
 const START: &str = "lobby-start";
@@ -82,8 +82,8 @@ fn joining(ui: &mut UiArena, viewport: UiRect, address: SocketAddr) -> UiNodeHan
     screen.text([DIALOG_PADDING, 16.0, INNER, LINE_HEIGHT], "Joining", TITLE);
     let line = format!("Waiting for {address} to answer.");
     screen.text([DIALOG_PADDING, 48.0, INNER, LINE_HEIGHT], line, NOTE);
-    let cancel = [DIALOG_PADDING, buttons, INNER, BUTTON_HEIGHT];
-    screen.button(cancel, "Cancel", Some(LEAVE), false);
+    let cancel = FooterAction::secondary("Cancel", Some(LEAVE));
+    screen.footer(WIDTH, buttons, &[], &[cancel]);
     screen.root
 }
 
@@ -144,7 +144,11 @@ fn player_line(screen: &mut Screen<'_>, top: f32, player: Option<&LobbyPlayer>, 
     let swatch = [DIALOG_PADDING, top + 6.0, 12.0, 12.0];
     screen.panel(swatch, colour_swatch(player.colour));
     if player.name == own.name {
-        screen.text(name, format!("{} (you)", player.name), LABEL.coloured(INK));
+        screen.text(
+            name,
+            format!("{} (you)", player.name),
+            LABEL.coloured(FOREGROUND),
+        );
     } else {
         screen.text(name, player.name.as_str(), LABEL);
     }
@@ -153,16 +157,12 @@ fn player_line(screen: &mut Screen<'_>, top: f32, player: Option<&LobbyPlayer>, 
 /// The buttons from `top`: Leave, and on the host Start, which takes clicks while
 /// `can_start` holds.
 fn footer(screen: &mut Screen<'_>, top: f32, can_start: Option<bool>) {
-    let Some(can_start) = can_start else {
-        let leave = [DIALOG_PADDING, top, INNER, BUTTON_HEIGHT];
-        screen.button(leave, "Leave", Some(LEAVE), false);
-        return;
-    };
-    let leave = [DIALOG_PADDING, top, 86.0, BUTTON_HEIGHT];
-    screen.button(leave, "Leave", Some(LEAVE), false);
-    let left = 114.0;
-    let start = [left, top, WIDTH - DIALOG_PADDING - left, BUTTON_HEIGHT];
-    screen.button(start, "Start game", can_start.then_some(START), can_start);
+    let mut actions = vec![FooterAction::secondary("Leave", Some(LEAVE))];
+    if let Some(can_start) = can_start {
+        let start = can_start.then_some(START);
+        actions.push(FooterAction::primary("Start game", start));
+    }
+    screen.footer(WIDTH, top, &[], &actions);
 }
 
 fn can_start(players: &[LobbyPlayer]) -> bool {

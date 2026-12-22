@@ -19,13 +19,13 @@ use super::hand_motion::DialogHand;
 use super::local_seat::LocalSeat;
 use super::player_trade::TRADE_OPEN;
 use super::screens::{
-    dialog_title, player_label, resource_name, ResourceRow, RowCards, Screen, BUTTON_HEIGHT,
-    DIALOG_PADDING,
+    dialog_title, player_label, resource_name, FooterAction, ResourceRow, RowCards, Screen,
+    BUTTON_HEIGHT, DIALOG_PADDING,
 };
-use super::style::{ACCENT, CAPTION, LABEL, NOTE};
+use super::style::{CAPTION, LABEL, NOTE, PRIMARY};
 use super::trade_hand::TradeHand;
 use super::trade_tabs::{
-    lowering_at, row_card_at, trade_screen, trade_tabs, TradeTab, BUTTON_WIDTH, CARD_WIDTH,
+    lowering_at, row_card_at, trade_screen, trade_tabs, TradeTab, CARD_WIDTH, COUNT_HINTS,
     RIGHT_COLUMN, WIDTH,
 };
 
@@ -333,7 +333,7 @@ fn give_row(screen: &mut Screen<'_>, state: &GameState, draft: &BankDraft) {
     for resource in Resource::ALL {
         let ratio = ratios.get(resource);
         let style = if ratio < BANK_RATIO {
-            CAPTION.coloured(ACCENT)
+            CAPTION.coloured(PRIMARY)
         } else {
             CAPTION
         };
@@ -372,13 +372,12 @@ fn footer(screen: &mut Screen<'_>, state: &GameState, draft: &BankDraft) {
     let width = WIDTH - 2.0 * DIALOG_PADDING;
     let rect = [DIALOG_PADDING, STATUS_TOP, width, 24.0];
     screen.text(rect, status_message(state, draft), style);
-    let close = BankClick::Close.id();
-    let rect = [DIALOG_PADDING, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT];
-    screen.button(rect, "Close", Some(&close), false);
     let trade = allowed.then(|| BankClick::Trade.id());
-    let right = WIDTH - DIALOG_PADDING - BUTTON_WIDTH;
-    let rect = [right, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT];
-    screen.button(rect, "Trade", trade.as_deref(), allowed);
+    let actions = [
+        FooterAction::secondary("Close", Some(BankClick::Close.id())),
+        FooterAction::primary("Trade", trade),
+    ];
+    screen.footer(WIDTH, BUTTON_TOP, &COUNT_HINTS, &actions);
 }
 
 /// What the chosen trade gives, or why it cannot be made yet. With no card picked it says

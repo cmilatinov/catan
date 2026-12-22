@@ -8,7 +8,10 @@ use crate::rules::{GameState, Resource};
 
 use super::bank_trade::BANK_OPEN;
 use super::player_trade::TRADE_OPEN;
-use super::screens::{above_hand, DialogPlace, HudPointer, ResourceRow, Screen, DIALOG_PADDING};
+use super::screens::{
+    above_hand, ButtonRole, DialogPlace, Hint, HudPointer, MouseButton, ResourceRow, Screen,
+    DIALOG_PADDING,
+};
 
 /// The input action that lowers the count on the card under the pointer.
 const LOWER_ACTION: &str = "lower_count";
@@ -20,7 +23,18 @@ pub(super) const WIDTH: f32 = 620.0;
 pub(super) const CARD_WIDTH: f32 = 48.0;
 /// The left edge of the right-hand column: what the player asks for.
 pub(super) const RIGHT_COLUMN: f32 = 328.0;
-pub(super) const BUTTON_WIDTH: f32 = 110.0;
+
+/// What the mouse does on a card that counts.
+pub(super) const COUNT_HINTS: [Hint; 2] = [
+    Hint {
+        button: MouseButton::Left,
+        action: "Raise count",
+    },
+    Hint {
+        button: MouseButton::Right,
+        action: "Lower count",
+    },
+];
 
 const TAB_WIDTH: f32 = 84.0;
 const TAB_HEIGHT: f32 = 28.0;
@@ -74,7 +88,7 @@ pub(super) fn trade_tabs(screen: &mut Screen<'_>, open: TradeTab) {
         let selected = tab == open;
         let id = (!selected).then_some(id);
         let rect = [left, TAB_TOP, TAB_WIDTH, TAB_HEIGHT];
-        screen.button(rect, label, id, selected);
+        screen.button(rect, label, id, ButtonRole::Choice { chosen: selected });
     };
     tab(TradeTab::Players, bank - TAB_WIDTH, "Players", TRADE_OPEN);
     tab(TradeTab::Bank, bank, "Bank", BANK_OPEN);
