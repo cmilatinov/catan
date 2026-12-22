@@ -1,5 +1,32 @@
 {
   "components": {
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0d": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0d",
+        "name": "Table Setting",
+        "visible": true
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0.25881904510252074,
+            0,
+            0.9659258262890683
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    },
     "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79": {
       "02289c92-3412-406e-a7e5-3bbb15d7041e": {
         "id": "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79",
@@ -9,7 +36,7 @@
       "3f6d2a8e-7b41-4c9e-9a15-d0e8b6c4f217": {
         "distance": 23,
         "max_distance": 60,
-        "max_pitch": 85,
+        "max_pitch": 80,
         "min_distance": 8,
         "min_pitch": 10,
         "orbit_sensitivity": 0.3,
@@ -19,7 +46,7 @@
           0,
           0
         ],
-        "yaw": 0,
+        "yaw": 30,
         "zoom_sensitivity": 0.002
       },
       "a85867d2-3e68-42b2-b943-ea78c7c6ddb5": {
@@ -36,15 +63,15 @@
       "c5b3b71f-1f14-4b5b-9881-436118684d29": {
         "transform": {
           "position": [
-            0,
+            -6.094071538681855,
             19.5051062115978,
-            -12.188143077363712
+            -10.55524152995642
           ],
           "rotation": [
-            0.48480962024633706,
-            0,
-            0,
-            0.8746197071393957
+            0.46829013302933253,
+            0.22636823742966475,
+            -0.12547796296867267,
+            0.8448177633073237
           ],
           "scale": [
             1,
@@ -183,8 +210,8 @@
         "transform": {
           "position": [
             0,
-            12,
-            3
+            20.5,
+            0
           ],
           "rotation": [
             0,
@@ -342,10 +369,10 @@
             0
           ],
           "rotation": [
-            0.776,
+            0.7071067811865476,
             0,
             0,
-            0.631
+            0.7071067811865476
           ],
           "scale": [
             1,
@@ -364,9 +391,9 @@
         ],
         "depth_bias": 1,
         "normal_bias": 1,
-        "inner_angle": 62,
-        "outer_angle": 85,
-        "intensity": 385,
+        "inner_angle": 0,
+        "outer_angle": 41,
+        "intensity": 1015,
         "range": 80,
         "shadow_distance": 80
       }
@@ -576,6 +603,12 @@
     }
   },
   "hierarchy": {
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0d": [
+      "3c50ca1b-9d02-40fe-adf7-6474b497ddf2",
+      "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a03",
+      "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0a",
+      "8db5c4c6-5869-591e-bc5d-9f0227dcef7f"
+    ],
     "3c50ca1b-9d02-40fe-adf7-6474b497ddf2": [
       "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a01",
       "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a02"
@@ -589,14 +622,11 @@
     ]
   },
   "roots": [
-    "3c50ca1b-9d02-40fe-adf7-6474b497ddf2",
-    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a03",
-    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0a",
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0d",
     "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0b",
     "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0c",
     "e9da875d-34e4-4381-88a8-31e96452778e",
     "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a09",
-    "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79",
-    "8db5c4c6-5869-591e-bc5d-9f0227dcef7f"
+    "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79"
   ]
 }

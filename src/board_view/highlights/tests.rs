@@ -148,6 +148,19 @@ fn the_choice_under_the_pointer_is_the_one_a_click_takes() {
 }
 
 #[test]
+fn a_click_on_a_turned_board_takes_the_corner_under_it() {
+    let mut table = new_game();
+    table.turn_board(30.0);
+    let game = table.game().unwrap();
+    let corner = game.legal_corners()[20];
+    let place = game
+        .grid()
+        .corner_position(corner, crate::board_view::TILE_RADIUS);
+    table.press_at(table.on_screen(place));
+    assert!(table.game().unwrap().building(corner).is_some());
+}
+
+#[test]
 fn a_fixed_seat_sees_marks_only_on_its_own_turn() {
     let mut table = new_game();
     let first = table.game().unwrap().active_player();
