@@ -85,7 +85,7 @@ pub(super) fn play(
         .width(ui, UiLength::Px(viewport.width()))
         .height(ui, UiLength::Px(viewport.height()))
         .pointer_events(ui, PointerEvents::None);
-    let scores = scoreboard::scoreboard(ui, viewport, state, flights.flights);
+    let scores = scoreboard::scoreboard(ui, viewport, state, turn, flights.flights);
     let column = action_column::column(ui, viewport, state, turn.build, enabled);
     let controls = turn::controls(ui, viewport, state, turn, enabled);
     let flying = flights_view::layer(ui, viewport, state, turn.hand, flights);

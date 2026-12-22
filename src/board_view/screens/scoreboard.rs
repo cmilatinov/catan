@@ -1,6 +1,7 @@
 //! The scoreboard in the top left: one row per player with their color, name, card count
 //! and points, the active player's row highlighted, and a small mark for each award on its
-//! holder's row. The rest of a player's counts show while the pointer is on their row; see
+//! holder's row. A player's own screen accents their name and counts the victory point cards
+//! only they know of. The rest of a player's counts show while the pointer is on their row; see
 //! [`super::tooltip`].
 
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
@@ -11,6 +12,7 @@ use super::super::animation::Flights;
 use super::super::hand;
 use super::super::style::{BACKGROUND, BORDER, LABEL, MUTED, MUTED_FOREGROUND, NOTE, PRIMARY};
 use super::awards::Award;
+use super::turn::TurnView;
 use super::{color_swatch, corners, hud_scale, scaled, Align, Screen, MARGIN};
 
 /// The board's width and the height of one row, in HUD units.
@@ -82,6 +84,7 @@ pub(super) fn scoreboard(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
+    turn: TurnView<'_>,
     flights: &Flights,
 ) -> UiNodeHandle {
     let scale = hud_scale(viewport);
@@ -89,13 +92,25 @@ pub(super) fn scoreboard(
     let height = ROW_HEIGHT * state.players().len() as f32;
     screen.panel([0.0, 0.0, WIDTH, height], BACKGROUND);
     for seat in 0..state.players().len() {
-        row(&mut screen, state, PlayerId::from_index(seat), flights);
+        row(
+            &mut screen,
+            state,
+            PlayerId::from_index(seat),
+            turn,
+            flights,
+        );
     }
     screen.outline([0.0, 0.0, WIDTH, height], BORDER);
     screen.root
 }
 
-fn row(screen: &mut Screen<'_>, state: &GameState, id: PlayerId, flights: &Flights) {
+fn row(
+    screen: &mut Screen<'_>,
+    state: &GameState,
+    id: PlayerId,
+    turn: TurnView<'_>,
+    flights: &Flights,
+) {
     let row = row_rect(id);
     let (top, player) = (row.min.y, state.player(id));
     if id == state.active_player() {
@@ -106,7 +121,12 @@ fn row(screen: &mut Screen<'_>, state: &GameState, id: PlayerId, flights: &Fligh
     screen.panel(swatch, color_swatch(player.color));
     let marks = marks(screen, state, id, top);
     let name = [NAME_X, top, marks - GAP - NAME_X, ROW_HEIGHT];
-    screen.text(name, player.name.clone(), LABEL);
+    let name_style = if turn.seat.owner() == Some(id) {
+        LABEL.colored(PRIMARY)
+    } else {
+        LABEL
+    };
+    screen.text(name, player.name.clone(), name_style);
     let card_top = top + (ROW_HEIGHT - CARD_HEIGHT) * 0.5;
     let card = [CARD_X, card_top, CARD_WIDTH, CARD_HEIGHT];
     screen.thick_outline(card, MUTED_FOREGROUND, CARD_LINE);
@@ -115,8 +135,18 @@ fn row(screen: &mut Screen<'_>, state: &GameState, id: PlayerId, flights: &Fligh
     let count = [COUNT_X, top, COUNT_WIDTH, ROW_HEIGHT];
     screen.text(count, landed.to_string(), NOTE);
     let points = [POINTS_X, top, POINTS_WIDTH, ROW_HEIGHT];
-    let total = state.victory_points(id).to_string();
+    let total = points_shown(state, id, turn).to_string();
     screen.aligned_text(points, total, LABEL, Align::Right);
+}
+
+/// The points on the row of `player`. They count their victory point cards only where
+/// nobody else learns of them.
+fn points_shown(state: &GameState, player: PlayerId, turn: TurnView<'_>) -> u32 {
+    if turn.points_shown_to() == Some(player) {
+        state.total_victory_points(player)
+    } else {
+        state.victory_points(player)
+    }
 }
 
 /// Draws the marks of the awards `player` holds, right to left from the card count, and
