@@ -16,7 +16,7 @@ use super::super::pieces::Placement;
 use super::super::player_trade::TRADE_OPEN;
 use super::super::style::{radius, DARK, DIE_BLANK, DIE_FACE, LABEL, PHASE_TEXT_SIZE, STATUS};
 use super::build_bar::{self, BarItem};
-use super::{colour_name, colour_swatch, hand_view, Screen};
+use super::{colour_name, colour_swatch, hand_view, player_name, Screen};
 
 const ROLL: &str = "catan-roll";
 const END_TURN: &str = "catan-end-turn";
@@ -230,7 +230,7 @@ fn header(screen: &mut Screen<'_>, state: &GameState, turn: TurnView) {
     );
     screen.text(
         [38.0, 12.0, WIDTH - 54.0, 26.0],
-        format!("Player {} · {}", player.index() + 1, colour_name(colour)),
+        format!("{} · {}", player_name(state, player), colour_name(colour)),
         LABEL,
     );
     screen.text(

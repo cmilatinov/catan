@@ -12,17 +12,24 @@ use calyx_engine::input::Input;
 use calyx_engine::math::Transform;
 use calyx_engine::registries::Registries;
 use calyx_engine::resource::Resources;
+use calyx_engine::runtime::HostCommand;
 use calyx_engine::scene::{GameObject, Scene};
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 use nalgebra_glm::Vec3;
 
-use crate::rules::{Action, GameState, Phase, PlanePoint, PortKind, Resource, Terrain, TileId};
+use crate::orbit_camera::ComponentOrbitCamera;
+use crate::rules::{
+    Action, GameState, Phase, PlanePoint, PortKind, Resource, Seat, Seed, Terrain, TileId,
+};
 
 mod animation;
 mod bank_trade;
 mod card_drag;
 mod development;
 mod dice_view;
+mod front;
+#[cfg(test)]
+mod front_flow_tests;
 mod hand;
 mod pieces;
 mod player_trade;
@@ -38,11 +45,12 @@ use bank_trade::BankDialog;
 use card_drag::CardDrag;
 use development::DevelopmentDialog;
 use dice_view::DiceView;
+use front::{FrontCommand, FrontScreen};
 use hand::{CardFace, CardId};
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
 use robber::RobberFlow;
-use screens::{Dialogs, Lobby, TurnCommand, NEW_GAME};
+use screens::{Dialogs, TurnCommand, NEW_GAME};
 
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
@@ -57,10 +65,21 @@ const TOKEN_Y: f32 = TILE_TOP + TOKEN_SCALE * 0.088366;
 pub struct BoardController {
     #[serde(skip)]
     #[reflect_skip]
-    lobby: Lobby,
+    front: FrontScreen,
+    /// The board on the table behind the front screens.
+    #[serde(skip)]
+    #[reflect_skip]
+    backdrop: Option<Backdrop>,
     #[serde(skip)]
     #[reflect_skip]
     session: Option<BoardSession>,
+}
+
+/// A shuffled board without pieces, which the next game is then played on.
+struct Backdrop {
+    seed: Seed,
+    /// The board's objects, unless they could not be created.
+    root: Option<GameObject>,
 }
 
 struct BoardSession {
@@ -307,7 +326,7 @@ impl ComponentHud for BoardController {
         viewport: UiRect,
     ) -> Option<UiNodeHandle> {
         this.read(ctx.scene, |controller| match &controller.session {
-            None => screens::start(ui, viewport, &controller.lobby),
+            None => controller.front.hud(ui, viewport),
             Some(session) => match session.state.phase() {
                 Phase::GameOver { winner } => screens::win(ui, viewport, &session.state, winner),
                 _ => session.play_screen(ui, viewport, ctx.scene),
@@ -316,19 +335,114 @@ impl ComponentHud for BoardController {
     }
 }
 
+/// An empty object to hold a board and its pieces.
+fn create_root(ctx: &mut ComponentEventContext<'_>) -> GameObject {
+    ctx.scene.create(
+        Some(ComponentID {
+            name: "Generated board".into(),
+            ..Default::default()
+        }),
+        Some(ctx.game_object),
+    )
+}
+
+/// Lets the main camera drift around the table, or brings it back to where it was.
+fn drift_camera(scene: &mut Scene, drifting: bool) {
+    let Some((object, _)) = scene.main_camera() else {
+        return;
+    };
+    scene.write_component::<ComponentOrbitCamera, _>(object, |rig| rig.drifting = drifting);
+}
+
 impl BoardController {
+    /// Runs the front screens over a shuffled board, until a game starts.
+    fn update_front(
+        this: &HookTarget<Self>,
+        ctx: &mut ComponentEventContext<'_>,
+        resources: &mut Resources,
+        input: &Input,
+    ) {
+        Self::ensure_backdrop(this, ctx);
+        let command = this
+            .write(ctx.scene, |controller| controller.front.update(input))
+            .flatten();
+        match command {
+            Some(FrontCommand::StartLocal) => Self::start_local(this, ctx),
+            Some(FrontCommand::Quit) => resources.host_commands.push(HostCommand::Quit),
+            None => {}
+        }
+    }
+
+    /// Lays out a new shuffled board unless one already lies behind the front screens.
+    fn ensure_backdrop(this: &HookTarget<Self>, ctx: &mut ComponentEventContext<'_>) {
+        let missing = this.read(ctx.scene, |controller| controller.backdrop.is_none());
+        if missing != Some(true) {
+            return;
+        }
+        let seed = randomness::game_seed();
+        let players = this.read(ctx.scene, |controller| controller.front.setup().players());
+        let root = Self::spawn_board(ctx, &players.unwrap_or_default(), seed)
+            .inspect_err(|error| eprintln!("Catan menu board could not be created: {error}"))
+            .ok();
+        this.write(ctx.scene, |controller| {
+            controller.backdrop = Some(Backdrop { seed, root });
+        });
+    }
+
+    fn spawn_board(
+        ctx: &mut ComponentEventContext<'_>,
+        players: &[Seat],
+        seed: Seed,
+    ) -> ViewResult<GameObject> {
+        let state = GameState::with_seats(players, seed)?;
+        let root = create_root(ctx);
+        let mut view = BoardView {
+            scene: ctx.scene,
+            registries: ctx.registries,
+            root,
+        };
+        if let Err(error) = view.spawn(&state) {
+            view.scene.delete(root);
+            return Err(error);
+        }
+        Ok(root)
+    }
+
+    /// Starts a local game on the board behind the menu.
+    fn start_local(this: &HookTarget<Self>, ctx: &mut ComponentEventContext<'_>) {
+        let Some((players, seed)) = this.read(ctx.scene, |controller| {
+            let seed = controller.backdrop.as_ref().map(|backdrop| backdrop.seed);
+            (controller.front.setup().players(), seed)
+        }) else {
+            return;
+        };
+        let seed = seed.unwrap_or_else(randomness::game_seed);
+        match Self::spawn_session(ctx, &players, seed) {
+            Ok(session) => {
+                let backdrop = this
+                    .write(ctx.scene, |controller| {
+                        controller.session = Some(session);
+                        controller.backdrop.take()
+                    })
+                    .flatten();
+                if let Some(root) = backdrop.and_then(|backdrop| backdrop.root) {
+                    ctx.scene.delete(root);
+                }
+            }
+            Err(error) => {
+                this.write(ctx.scene, |controller| controller.front.start_failed());
+                eprintln!("Catan board could not be created: {error}");
+            }
+        }
+    }
+
     fn spawn_session(
         ctx: &mut ComponentEventContext<'_>,
-        lobby: &Lobby,
+        players: &[Seat],
+        seed: Seed,
     ) -> ViewResult<BoardSession> {
-        let state = GameState::new(lobby.colours(), randomness::game_seed())?;
-        let root = ctx.scene.create(
-            Some(ComponentID {
-                name: "Generated board".into(),
-                ..Default::default()
-            }),
-            Some(ctx.game_object),
-        );
+        let state = GameState::with_seats(players, seed)?;
+        let root = create_root(ctx);
         let mut view = BoardView {
             scene: ctx.scene,
             registries: ctx.registries,
@@ -391,31 +505,16 @@ impl ComponentUpdate for BoardController {
         }) else {
             return;
         };
+        drift_camera(ctx.scene, play_phase.is_none());
         if play_phase.is_none() {
-            let Some(lobby) = this.write(ctx.scene, |controller| {
-                controller.lobby.update(input);
-                controller.lobby
-            }) else {
-                return;
-            };
-            if input.hud_clicked(NEW_GAME) {
-                match Self::spawn_session(&mut ctx, &lobby) {
-                    Ok(session) => {
-                        this.write(ctx.scene, |controller| controller.session = Some(session));
-                    }
-                    Err(error) => {
-                        this.write(ctx.scene, |controller| controller.lobby.start_failed = true);
-                        eprintln!("Catan board could not be created: {error}");
-                    }
-                }
-            }
+            Self::update_front(&this, &mut ctx, resources, input);
             return;
         }
         if matches!(play_phase, Some(Phase::GameOver { .. })) {
             if input.hud_clicked(NEW_GAME) {
                 let session = this
                     .write(ctx.scene, |controller| {
-                        controller.lobby.start_failed = false;
+                        controller.front.open_setup();
                         controller.session.take()
                     })
                     .flatten();

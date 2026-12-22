@@ -23,7 +23,7 @@ use crate::rules::{
 use super::hand::CardId;
 use super::pieces::{pick_pointer, PLACE_ACTION};
 use super::screens::{
-    self, colour_name, dialog_title, handover, player_label, resource_name, HudPointer, Screen,
+    self, colour_name, dialog_title, handover, player_name, resource_name, HudPointer, Screen,
 };
 use super::style::{radius, HIGHLIGHT, NOTE};
 use super::{model_transform, BoardView, ViewResult, TILE_RADIUS, TILE_TOP};
@@ -218,7 +218,7 @@ impl RobberDialog {
             Self::PassTo { player } => {
                 let note = format!(
                     "{} holds too many cards and discards {}.",
-                    player_label(player),
+                    player_name(state, player),
                     state.cards_to_discard(player)
                 );
                 Some(handover(
@@ -299,7 +299,7 @@ fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
     let mut screen = Screen::centered(ui, viewport, STEAL_WIDTH, height);
     screen.frame(STEAL_WIDTH, height);
     let thief = state.active_player();
-    let title = format!("{} steals a card", player_label(thief));
+    let title = format!("{} steals a card", player_name(state, thief));
     dialog_title(&mut screen, state, thief, &title);
     let note = "Pick a player with a building next to the robber.";
     screen.text([25.0, 72.0, 410.0, 26.0], note, NOTE);
@@ -307,7 +307,7 @@ fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
         let player = state.player(victim);
         let label = format!(
             "{} · {} · {} cards",
-            player_label(victim),
+            player_name(state, victim),
             colour_name(player.colour),
             player.hand.total()
         );
@@ -334,11 +334,11 @@ fn outcome_view(
             victim,
             resource,
         } => (
-            format!("{} stole a card", player_label(thief)),
+            format!("{} stole a card", player_name(state, thief)),
             format!(
                 "Took 1 {} from {}.",
                 resource_name(resource),
-                player_label(victim)
+                player_name(state, victim)
             ),
         ),
         RobberOutcome::NothingToSteal => (

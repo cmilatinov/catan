@@ -1,5 +1,6 @@
 //! The table camera: orbits the table centre with a right-drag and zooms with
-//! the scroll wheel, never dipping under the table.
+//! the scroll wheel, never dipping under the table. Behind the menu it drifts slowly
+//! around the table, and eases back once a game starts.
 
 use calyx_engine::component::{component, ComponentEventContext, ComponentUpdate, HookTarget};
 use calyx_engine::input::Input;
@@ -8,6 +9,14 @@ use calyx_engine::resource::Resources;
 use egui::{PointerButton, Vec2};
 use nalgebra::UnitQuaternion;
 use nalgebra_glm::{vec3, Vec3};
+
+/// Degrees a second the camera drifts around the table behind the menu.
+const DRIFT_SPEED: f32 = 2.0;
+/// How fast the drift eases back once it stops: the time constant is its inverse, in
+/// seconds.
+const DRIFT_RETURN_RATE: f32 = 4.0;
+/// The drift, in degrees, below which the camera counts as back in place.
+const DRIFT_SETTLED: f32 = 0.01;
 
 /// Places its object, a camera, on a sphere around `target`, facing it.
 /// Yaw and pitch say where on the sphere, and `distance` its radius. In play,
@@ -49,6 +58,15 @@ pub struct ComponentOrbitCamera {
     /// zooms in.
     #[reflect_attr(min = 0.0, speed = 0.0001)]
     pub zoom_sensitivity: f32,
+    /// Whether the camera drifts around the target on its own, as behind the menu.
+    #[serde(skip)]
+    #[reflect_skip]
+    pub drifting: bool,
+    /// How far the drift has turned the camera away from `yaw`, in degrees from -180 to
+    /// 180. It stays apart from `yaw`, so the camera returns to where it was.
+    #[serde(skip)]
+    #[reflect_skip]
+    drift: f32,
 }
 
 impl Default for ComponentOrbitCamera {
@@ -64,6 +82,8 @@ impl Default for ComponentOrbitCamera {
             max_distance: 60.0,
             orbit_sensitivity: 0.3,
             zoom_sensitivity: 0.002,
+            drifting: false,
+            drift: 0.0,
         }
     }
 }
@@ -74,7 +94,7 @@ impl ComponentUpdate for ComponentOrbitCamera {
         ComponentEventContext {
             scene, game_object, ..
         }: ComponentEventContext,
-        _resources: &mut Resources,
+        resources: &mut Resources,
         input: &Input,
     ) {
         let drag = input
@@ -84,6 +104,7 @@ impl ComponentUpdate for ComponentOrbitCamera {
         let Some(transform) = this.write(scene, |rig| {
             rig.orbit(drag.x, drag.y);
             rig.zoom(scroll);
+            rig.advance_drift(resources.time.delta_time);
             rig.camera_transform()
         }) else {
             return;
@@ -108,6 +129,24 @@ impl ComponentOrbitCamera {
         self.distance = self.clamp_distance(scaled);
     }
 
+    /// Carries the drift on by `seconds`: slowly around the target while `drifting`, and
+    /// otherwise back the short way to `yaw`.
+    pub fn advance_drift(&mut self, seconds: f32) {
+        if self.drifting {
+            self.drift = (self.drift + DRIFT_SPEED * seconds + 180.0).rem_euclid(360.0) - 180.0;
+            return;
+        }
+        self.drift *= (-DRIFT_RETURN_RATE * seconds).exp();
+        if self.drift.abs() < DRIFT_SETTLED {
+            self.drift = 0.0;
+        }
+    }
+
+    /// The yaw the camera is drawn at: `yaw`, turned by the drift.
+    fn drawn_yaw(&self) -> f32 {
+        self.yaw + self.drift
+    }
+
     /// `pitch` within the pitch limits.
     pub fn clamp_pitch(&self, pitch: f32) -> f32 {
         let low = self.min_pitch.clamp(0.0, 89.0);
@@ -123,7 +162,7 @@ impl ComponentOrbitCamera {
     /// The camera's position: on the sphere around the target, with the
     /// pitch and distance clamped.
     pub fn camera_position(&self) -> Vec3 {
-        let yaw = self.yaw.to_radians();
+        let yaw = self.drawn_yaw().to_radians();
         let pitch = self.clamp_pitch(self.pitch).to_radians();
         let distance = self.clamp_distance(self.distance);
         let back = vec3(
@@ -140,7 +179,7 @@ impl ComponentOrbitCamera {
         let pitch = self.clamp_pitch(self.pitch).to_radians();
         Transform::from_components(
             self.camera_position(),
-            UnitQuaternion::from_euler_angles(pitch, self.yaw.to_radians(), 0.0),
+            UnitQuaternion::from_euler_angles(pitch, self.drawn_yaw().to_radians(), 0.0),
             vec3(1.0, 1.0, 1.0),
         )
     }

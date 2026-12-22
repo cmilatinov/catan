@@ -9,7 +9,7 @@ use crate::rules::{Action, GameState, PlayerId, Resource};
 
 use super::super::hand::{self, CardFace, CardId, HandLayout, Selection};
 use super::super::screens::{
-    self, dialog_title, player_label, HudPointer, ResourceRow, RowCards, Screen,
+    self, dialog_title, player_name, HudPointer, ResourceRow, RowCards, Screen,
 };
 use super::super::style::{NOTE, STATUS};
 use super::RobberClick;
@@ -131,7 +131,7 @@ impl DiscardHand {
 
     fn dialog(&self, screen: &mut Screen<'_>, state: &GameState) {
         let owed = state.cards_to_discard(self.player);
-        let title = format!("{} discards {owed} cards", player_label(self.player));
+        let title = format!("{} discards {owed} cards", player_name(state, self.player));
         dialog_title(screen, state, self.player, &title);
         let note = "Rolled 7 · click cards in your hand to pick them";
         screen.text([25.0, 72.0, 470.0, 26.0], note, NOTE);

@@ -16,7 +16,7 @@ use crate::rules::{Action, GameState, Phase, Rejection, Resource, ResourceCounts
 
 use super::hand::CardId;
 use super::screens::{
-    self, dialog_title, player_label, resource_name, ResourceRow, RowCards, Screen,
+    self, dialog_title, player_name, resource_name, ResourceRow, RowCards, Screen,
 };
 use super::style::{CAPTION, COLUMN, GOLD, MESSAGE, MUTED, NOTE, STATUS};
 use super::trade_hand::TradeHand;
@@ -246,7 +246,7 @@ fn dialog_view(
     let mut screen = Screen::centered_in(ui, viewport, area, WIDTH, HEIGHT);
     screen.frame(WIDTH, HEIGHT);
     let player = state.active_player();
-    let title = format!("{} trades with the bank", player_label(player));
+    let title = format!("{} trades with the bank", player_name(state, player));
     dialog_title(&mut screen, state, player, &title);
     screen.text([25.0, HEADER_TOP, 370.0, 24.0], "You give", COLUMN);
     screen.text([RIGHT_COLUMN, HEADER_TOP, 370.0, 24.0], "You get", COLUMN);

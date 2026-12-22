@@ -6,7 +6,7 @@ use calyx_engine::ui::UiPoint;
 use crate::rules::game::{
     LARGEST_ARMY_MIN_KNIGHTS, LARGEST_ARMY_POINTS, LONGEST_ROAD_MIN_LENGTH, LONGEST_ROAD_POINTS,
 };
-use crate::rules::{GameState, PlayerId};
+use crate::rules::{GameState, Player, PlayerId};
 
 use super::super::style::{radius, BADGE, CAPTION, COLUMN, GOLD, INK, MUTED};
 use super::{colour_name, Screen};
@@ -97,17 +97,17 @@ impl Award {
     }
 
     /// The footer line naming the holder, or what it takes to claim the award.
-    fn summary(self, standing: Standing, holder_colour: Option<&str>) -> String {
-        match (standing.holder, holder_colour) {
-            (Some(player), Some(colour)) => format!(
-                "{} · Player {} · {} · {} · +{} pts",
+    fn summary(self, standing: Standing, holder: Option<&Player>) -> String {
+        match holder {
+            Some(player) => format!(
+                "{} · {} · {} · {} · +{} pts",
                 self.name(),
-                player.index() + 1,
-                colour,
+                player.name,
+                colour_name(player.colour),
                 self.cell(standing.count),
                 self.points()
             ),
-            _ => format!(
+            None => format!(
                 "{} · unclaimed · needs {}",
                 self.name(),
                 self.cell(self.minimum())
@@ -154,10 +154,8 @@ pub(super) fn columns(screen: &mut Screen<'_>, state: &GameState, player: Player
 pub(super) fn footer(screen: &mut Screen<'_>, state: &GameState, at: UiPoint, width: f32) {
     for (line, award) in Award::ALL.into_iter().enumerate() {
         let standing = award.standing(state);
-        let colour = standing
-            .holder
-            .map(|player| colour_name(state.player(player).colour));
-        let held = standing.holder.is_some();
+        let holder = standing.holder.map(|player| state.player(player));
+        let held = holder.is_some();
         screen.text(
             [
                 at.x,
@@ -165,7 +163,7 @@ pub(super) fn footer(screen: &mut Screen<'_>, state: &GameState, at: UiPoint, wi
                 width,
                 FOOTER_LINE_HEIGHT,
             ],
-            award.summary(standing, colour),
+            award.summary(standing, holder),
             CAPTION.coloured(if held { INK } else { MUTED }),
         );
     }

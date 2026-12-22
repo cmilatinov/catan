@@ -18,7 +18,7 @@ use crate::rules::{
 };
 
 use super::hand::CardId;
-use super::screens::{self, dialog_title, handover, player_label, ResourceRow, RowCards, Screen};
+use super::screens::{self, dialog_title, handover, player_name, ResourceRow, RowCards, Screen};
 use super::style::{COLUMN, GOLD, MUTED, NOTE, STATUS};
 use super::trade_hand::{self, TradeHand};
 
@@ -278,7 +278,7 @@ impl TradeDialog {
             Self::PassTo { player } => state.pending_trade().map(|offer| {
                 let note = format!(
                     "{} offers a trade to everyone.",
-                    player_label(offer.proposer)
+                    player_name(state, offer.proposer)
                 );
                 handover(ui, viewport, state, player, &note, &TradeClick::Reveal.id())
             }),
@@ -341,10 +341,10 @@ fn withdraw(state: &mut GameState) -> TradeDialog {
 
 /// Who accepted the open offer, in a sentence.
 fn accepted_note(state: &GameState) -> String {
-    let acceptors: Vec<String> = state
+    let acceptors: Vec<&str> = state
         .trade_acceptors()
         .into_iter()
-        .map(player_label)
+        .map(|player| player_name(state, player))
         .collect();
     match acceptors.as_slice() {
         [] => "Nobody accepted.".to_owned(),
@@ -369,7 +369,7 @@ fn offer_view(
 ) -> UiNodeHandle {
     let mut screen = dialog_screen(ui, viewport, state);
     let proposer = state.active_player();
-    let title = format!("{} offers a trade", player_label(proposer));
+    let title = format!("{} offers a trade", player_name(state, proposer));
     dialog_title(&mut screen, state, proposer, &title);
     let note = "Every other player sees the offer and accepts or declines";
     screen.text([25.0, NOTE_LINE_TOP, WIDTH - 50.0, 26.0], note, NOTE);
@@ -405,7 +405,7 @@ fn offer_footer(screen: &mut Screen<'_>, state: &GameState, draft: &OfferDraft) 
     let status = draft.check(state);
     let message = match status {
         Ok(()) => "Ready to offer.".to_owned(),
-        Err(rejection) => rejection_message(rejection, state.active_player()),
+        Err(rejection) => rejection_message(state, rejection, state.active_player()),
     };
     let colour = if status.is_ok() { GOLD } else { MUTED };
     let rect = [25.0, STATUS_TOP, WIDTH - 50.0, 24.0];
@@ -430,9 +430,9 @@ fn response_view(
     recipient: PlayerId,
 ) -> UiNodeHandle {
     let mut screen = dialog_screen(ui, viewport, state);
-    let title = format!("{} offers you a trade", player_label(offer.proposer));
+    let title = format!("{} offers you a trade", player_name(state, offer.proposer));
     dialog_title(&mut screen, state, offer.proposer, &title);
-    let note = format!("Showing the hand of {}", player_label(recipient));
+    let note = format!("Showing the hand of {}", player_name(state, recipient));
     screen.text([25.0, NOTE_LINE_TOP, WIDTH - 50.0, 26.0], note, NOTE);
     headers(&mut screen, "You get", "You give");
     screen.offer_cards(UiPoint::new(25.0, ROW_TOP), CARD_WIDTH, offer.give);
@@ -452,7 +452,7 @@ fn response_footer(
 ) {
     let accept = state.check_accept(recipient);
     if let Err(rejection) = accept {
-        let message = rejection_message(rejection, offer.proposer);
+        let message = rejection_message(state, rejection, offer.proposer);
         screen.text([25.0, STATUS_TOP, WIDTH - 50.0, 24.0], message, STATUS);
     }
     let decline = TradeClick::Decline.id();
@@ -476,7 +476,10 @@ fn choose_view(
     offer: &TradeOffer,
 ) -> UiNodeHandle {
     let mut screen = dialog_screen(ui, viewport, state);
-    let title = format!("{} picks a trade partner", player_label(offer.proposer));
+    let title = format!(
+        "{} picks a trade partner",
+        player_name(state, offer.proposer)
+    );
     dialog_title(&mut screen, state, offer.proposer, &title);
     let note = "Trade with a player who accepted, or withdraw the offer";
     screen.text([25.0, NOTE_LINE_TOP, WIDTH - 50.0, 26.0], note, NOTE);
@@ -503,7 +506,7 @@ fn partner_buttons(screen: &mut Screen<'_>, state: &GameState, offer: &TradeOffe
     for (slot, player) in others.enumerate() {
         let x = PARTNER_LEFT + (PARTNER_WIDTH + PARTNER_GAP) * slot as f32;
         let rect = [x, BUTTON_TOP, PARTNER_WIDTH, 42.0];
-        let name = player_label(player);
+        let name = player_name(state, player);
         let pickable = state.check_confirm(player).is_ok();
         let label = match state.trade_answers().get(&player) {
             Some(TradeAnswer::Accept) => format!("Trade with {name}"),
@@ -520,18 +523,21 @@ fn headers(screen: &mut Screen<'_>, left: &str, right: &str) {
     screen.text([RIGHT_COLUMN, HEADER_TOP, 370.0, 24.0], right, COLUMN);
 }
 
-fn rejection_message(rejection: Rejection, proposer: PlayerId) -> String {
+fn rejection_message(state: &GameState, rejection: Rejection, proposer: PlayerId) -> String {
     match rejection {
         Rejection::EmptyTradeSide => "Choose cards to give and cards to ask for.".to_owned(),
         Rejection::SameResourceTrade => "Give and ask for different resources.".to_owned(),
 
         Rejection::TradeCannotAfford { player, .. } if player == proposer => {
-            format!("{} does not hold the cards offered.", player_label(player))
+            format!(
+                "{} does not hold the cards offered.",
+                player_name(state, player)
+            )
         }
         Rejection::TradeCannotAfford { player, .. } => {
             format!(
                 "{} does not hold the cards asked for.",
-                player_label(player)
+                player_name(state, player)
             )
         }
         _ => "Trading is not allowed now.".to_owned(),

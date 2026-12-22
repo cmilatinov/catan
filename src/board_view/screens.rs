@@ -1,9 +1,9 @@
-//! Start, score, turn and win screens for the hot-seat game.
+//! Score, turn and win screens for the hot-seat game.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{
-    Border, CornerRadius, EdgeInsets, PointerEvents, StylePatch, UiArena, UiColor, UiLength,
-    UiNodeHandle, UiPoint, UiRect, UiSize,
+    Border, CornerRadius, EdgeInsets, PointerEvents, StylePatch, TextField, UiArena, UiColor,
+    UiLength, UiNodeHandle, UiPoint, UiRect, UiSize,
 };
 
 use crate::rules::{DevelopmentCard, GameState, Phase, PlayerColour, PlayerId};
@@ -16,9 +16,8 @@ use super::hand;
 use super::player_trade::TradeDialog;
 use super::robber::RobberDialog;
 use super::style::{
-    self, radius, TextStyle, CAPTION, CELL, COLUMN, CONTROL, CONTROL_DISABLED, CONTROL_EDGE,
-    CONTROL_HOVER, DARK, DISPLAY, GOLD, HEADING, HIGHLIGHT, INK, LABEL, LABEL_DISABLED, MUTED,
-    NOTE, SUBTITLE, TITLE,
+    self, radius, TextStyle, CELL, COLUMN, CONTROL, CONTROL_DISABLED, CONTROL_EDGE, CONTROL_HOVER,
+    DARK, DISPLAY, GOLD, HEADING, HIGHLIGHT, INK, LABEL_DISABLED, NOTE, SUBTITLE, TITLE,
 };
 
 mod awards;
@@ -42,136 +41,8 @@ pub(super) struct Dialogs<'a> {
 }
 
 pub(super) const NEW_GAME: &str = "catan-new-game";
-const THREE_PLAYERS: &str = "catan-three-players";
-const FOUR_PLAYERS: &str = "catan-four-players";
 
 pub(super) use super::style::colour_swatch;
-
-#[derive(Clone, Copy)]
-pub(super) struct Lobby {
-    seats: usize,
-    colours: [PlayerColour; 4],
-    pub(super) start_failed: bool,
-}
-
-impl Default for Lobby {
-    fn default() -> Self {
-        Self {
-            seats: 3,
-            colours: [
-                PlayerColour::Red,
-                PlayerColour::Blue,
-                PlayerColour::Green,
-                PlayerColour::Orange,
-            ],
-            start_failed: false,
-        }
-    }
-}
-
-impl Lobby {
-    pub(super) fn colours(&self) -> &[PlayerColour] {
-        &self.colours[..self.seats]
-    }
-
-    fn colour_available(&self, seat: usize, colour: PlayerColour) -> bool {
-        self.colours()
-            .iter()
-            .enumerate()
-            .all(|(other, &current)| other == seat || current != colour)
-    }
-
-    fn set_seats(&mut self, seats: usize) {
-        if seats == 4 && self.colours[..3].contains(&self.colours[3]) {
-            self.colours[3] = PlayerColour::ALL
-                .into_iter()
-                .find(|colour| !self.colours[..3].contains(colour))
-                .expect("five colours for three existing players");
-        }
-        self.seats = seats;
-    }
-
-    fn choose_colour(&mut self, seat: usize, colour: PlayerColour) {
-        if self.colour_available(seat, colour) {
-            self.colours[seat] = colour;
-        }
-    }
-
-    pub(super) fn update(&mut self, input: &Input) {
-        if input.hud_clicked(THREE_PLAYERS) {
-            self.set_seats(3);
-        } else if input.hud_clicked(FOUR_PLAYERS) {
-            self.set_seats(4);
-        }
-        for seat in 0..self.seats {
-            for colour in PlayerColour::ALL {
-                if input.hud_clicked(&colour_id(seat, colour)) {
-                    self.choose_colour(seat, colour);
-                }
-            }
-        }
-    }
-}
-
-pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNodeHandle {
-    let footer_y = 124.0 + 44.0 * lobby.seats as f32;
-    let height = footer_y + 61.0;
-    let mut screen = Screen::centered(ui, viewport, 550.0, height);
-    screen.frame(550.0, height);
-    screen.text([25.0, 23.0, 280.0, 38.0], "Players", TITLE);
-    screen.button(
-        [367.0, 23.0, 72.0, 35.0],
-        "3",
-        Some(THREE_PLAYERS),
-        lobby.seats == 3,
-    );
-    screen.button(
-        [449.0, 23.0, 72.0, 35.0],
-        "4",
-        Some(FOUR_PLAYERS),
-        lobby.seats == 4,
-    );
-    screen.text(
-        [25.0, 76.0, 480.0, 28.0],
-        "Player colours",
-        LABEL.coloured(MUTED),
-    );
-    for (seat, &selected) in lobby.colours().iter().enumerate() {
-        let y = 107.0 + 44.0 * seat as f32;
-        screen.text(
-            [25.0, y + 6.0, 105.0, 24.0],
-            format!("Player {}", seat + 1),
-            LABEL,
-        );
-        for (index, colour) in PlayerColour::ALL.into_iter().enumerate() {
-            let rect = [133.0 + 78.0 * index as f32, y, 71.0, 35.0];
-            let available = lobby.colour_available(seat, colour);
-            let id = colour_id(seat, colour);
-            screen.button(
-                rect,
-                colour_name(colour),
-                available.then_some(id.as_str()),
-                selected == colour,
-            );
-            let cue = colour_swatch(colour).with_alpha(if available { 1.0 } else { 0.30 });
-            screen.panel([rect[0] + 7.0, rect[1] + 29.0, 57.0, 2.0], cue, radius::PIP);
-        }
-    }
-    screen.button(
-        [25.0, footer_y, 495.0, 42.0],
-        "New game",
-        Some(NEW_GAME),
-        true,
-    );
-    if lobby.start_failed {
-        screen.text(
-            [25.0, footer_y + 43.0, 495.0, 18.0],
-            "Could not start the game.",
-            CAPTION.coloured(INK),
-        );
-    }
-    screen.root
-}
 
 /// The screen during play: the scoreboard, and either an open cards, robber, trade or bank
 /// dialog or the active player's turn panel, so a dialog never shows one player's hand or
@@ -317,11 +188,7 @@ fn scoreboard(
             colour_swatch(player.colour),
             radius::SWATCH,
         );
-        screen.text(
-            [37.0, y + 6.0, 146.0, 24.0],
-            format!("{} · {}", player.name, colour_name(player.colour)),
-            CELL,
-        );
+        screen.text([37.0, y + 6.0, 146.0, 24.0], player.name.as_str(), CELL);
         screen.text(
             [192.0, y + 6.0, 55.0, 24.0],
             format!("{} pts", state.victory_points(player_id)),
@@ -378,7 +245,7 @@ pub(super) fn win(
     );
     screen.text(
         [57.0, 23.0, 370.0, 42.0],
-        format!("Player {} wins", winner.index() + 1),
+        format!("{} wins", player_name(state, winner)),
         DISPLAY,
     );
     screen.text(
@@ -428,12 +295,12 @@ pub(super) fn handover(
         &mut screen,
         state,
         player,
-        &format!("Pass the screen to {}", player_label(player)),
+        &format!("Pass the screen to {}", player_name(state, player)),
     );
     screen.text([25.0, 76.0, 410.0, 26.0], note, NOTE);
     screen.button(
         [25.0, 128.0, 410.0, 42.0],
-        &format!("I am {}", player_label(player)),
+        &format!("I am {}", player_name(state, player)),
         Some(id),
         true,
     );
@@ -456,12 +323,9 @@ pub(super) fn dialog_title(
     screen.text([55.0, 22.0, 520.0, 38.0], text, TITLE);
 }
 
-pub(super) fn player_label(player: PlayerId) -> String {
-    format!("Player {}", player.index() + 1)
-}
-
-fn colour_id(seat: usize, colour: PlayerColour) -> String {
-    format!("catan-seat-{seat}-{}", colour_name(colour))
+/// The name `player` typed in setup.
+pub(super) fn player_name(state: &GameState, player: PlayerId) -> &str {
+    &state.player(player).name
 }
 
 pub(super) fn colour_name(colour: PlayerColour) -> &'static str {
@@ -473,6 +337,9 @@ pub(super) fn colour_name(colour: PlayerColour) -> &'static str {
         PlayerColour::Purple => "Purple",
     }
 }
+
+/// The gap left of a screen beside the table, as a share of the viewport's width.
+const BESIDE_TABLE_MARGIN: f32 = 0.04;
 
 pub(super) struct Screen<'a> {
     ui: &'a mut UiArena,
@@ -517,6 +384,22 @@ impl<'a> Screen<'a> {
         let origin = (
             area.min.x + (area.width() - width * scale) * 0.5,
             area.min.y + (area.height() - height * scale) * 0.5,
+        );
+        Self::new(ui, viewport, origin, scale)
+    }
+
+    /// A screen of `width` by `height` at the left of `viewport`, clear of the table.
+    pub(super) fn beside_table(
+        ui: &'a mut UiArena,
+        viewport: UiRect,
+        width: f32,
+        height: f32,
+    ) -> Self {
+        let scale = Self::fit_scale(viewport, width, height);
+        let centred = (viewport.width() - width * scale) * 0.5;
+        let origin = (
+            centred.min(viewport.width() * BESIDE_TABLE_MARGIN),
+            (viewport.height() - height * scale) * 0.5,
         );
         Self::new(ui, viewport, origin, scale)
     }
@@ -642,6 +525,24 @@ impl<'a> Screen<'a> {
                 border: Some(look.edge),
                 radius: Some(CornerRadius::all(radius::CONTROL * self.scale)),
                 pointer_events: Some(events),
+                ..Default::default()
+            },
+        );
+    }
+
+    /// A single-line text field over `rect`, in the look of a button.
+    pub(super) fn text_field(&mut self, rect: [f32; 4], field: TextField) {
+        let node = self.ui.build(field);
+        self.place(
+            node,
+            rect,
+            StylePatch {
+                background: Some(CONTROL),
+                text_color: Some(INK),
+                border: Some(Border::solid(CONTROL_EDGE, style::EDGE_WIDTH)),
+                font_size: Some(style::BUTTON_TEXT_SIZE * self.scale),
+                radius: Some(CornerRadius::all(radius::CONTROL * self.scale)),
+                padding: Some(EdgeInsets::all(style::BUTTON_PADDING * self.scale)),
                 ..Default::default()
             },
         );
@@ -778,26 +679,5 @@ mod tests {
             victory_point_cards_note(&state, winner),
             "Including 2 victory point cards"
         );
-    }
-
-    #[test]
-    fn selecting_a_taken_colour_does_not_change_the_seat() {
-        let mut lobby = Lobby::default();
-        lobby.choose_colour(0, PlayerColour::Blue);
-        assert_eq!(lobby.colours()[0], PlayerColour::Red);
-        lobby.choose_colour(0, PlayerColour::Purple);
-        assert_eq!(lobby.colours()[0], PlayerColour::Purple);
-    }
-
-    #[test]
-    fn a_fourth_player_takes_an_unused_colour() {
-        let mut lobby = Lobby::default();
-        lobby.choose_colour(1, PlayerColour::Orange);
-        lobby.set_seats(4);
-        assert_eq!(lobby.colours().len(), 4);
-        assert_eq!(lobby.colours()[1], PlayerColour::Orange);
-        assert!(!lobby.colours()[..3].contains(&lobby.colours()[3]));
-        lobby.set_seats(3);
-        assert_eq!(lobby.colours().len(), 3);
     }
 }

@@ -202,7 +202,7 @@ fn one_resource_both_ways_is_refused_with_its_reason() {
     dialog.handle(&mut state, TradeClick::Send);
     assert!(matches!(dialog, TradeDialog::Building(_)));
     assert_eq!(
-        rejection_message(rejection, PROPOSER),
+        rejection_message(&state, rejection, PROPOSER),
         "Give and ask for different resources."
     );
 }

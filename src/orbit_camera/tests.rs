@@ -15,6 +15,7 @@ fn rig() -> ComponentOrbitCamera {
         max_distance: 20.0,
         orbit_sensitivity: 0.5,
         zoom_sensitivity: 0.01,
+        ..Default::default()
     }
 }
 
@@ -120,4 +121,31 @@ fn position_clamps_out_of_range_fields() {
     let offset = rig.camera_position() - rig.target;
     assert!((offset.magnitude() - 20.0).abs() < EPS);
     assert!(offset.y > 0.0);
+}
+
+#[test]
+fn the_drift_turns_the_camera_and_eases_back_to_where_it_was() {
+    let mut rig = rig();
+    let home = rig.camera_position();
+    rig.drifting = true;
+    for _ in 0..600 {
+        rig.advance_drift(0.1);
+    }
+    assert!((rig.camera_position() - home).magnitude() > 1.0);
+    let to_target = (rig.target - rig.camera_position()).normalize();
+    assert_close(rig.camera_transform().forward(), to_target);
+
+    rig.drifting = false;
+    for _ in 0..30 {
+        rig.advance_drift(0.1);
+    }
+    assert_eq!(rig.camera_position(), home);
+}
+
+#[test]
+fn the_drift_returns_the_short_way() {
+    let mut rig = rig();
+    rig.drifting = true;
+    rig.advance_drift(175.0);
+    assert!((rig.drift + 10.0).abs() < 1e-3);
 }

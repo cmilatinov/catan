@@ -26,12 +26,13 @@ fn a_new_game_has_both_awards_unclaimed() {
 
 #[test]
 fn a_held_award_names_the_holder_count_and_points() {
+    let state = new_game();
     let standing = Standing {
         holder: Some(PlayerId::from_index(1)),
         count: 6,
     };
     assert_eq!(
-        Award::LongestRoad.summary(standing, Some("Blue")),
+        Award::LongestRoad.summary(standing, Some(&state.players()[1])),
         "Longest Road · Player 2 · Blue · Road 6 · +2 pts"
     );
     let standing = Standing {
@@ -39,7 +40,7 @@ fn a_held_award_names_the_holder_count_and_points() {
         count: 3,
     };
     assert_eq!(
-        Award::LargestArmy.summary(standing, Some("Red")),
+        Award::LargestArmy.summary(standing, Some(&state.players()[0])),
         "Largest Army · Player 1 · Red · Knights 3 · +2 pts"
     );
 }
