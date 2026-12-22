@@ -173,13 +173,15 @@ fn beside_button(viewport: UiRect, item: ColumnItem, height: f32) -> UiRect {
     UiRect::from_min_size(min, size)
 }
 
-/// The tooltip for `spot` on the screen of `player` as a full-viewport layer that takes no pointer events.
+/// The tooltip for `spot` on the screen of `player` as a full-viewport layer that
+/// takes no pointer events. The chart of the rolls keeps clear of a dialog, if `dialog_open`.
 pub(super) fn view(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
     player: PlayerId,
     spot: HudSpot,
+    dialog_open: bool,
 ) -> UiNodeHandle {
     match spot {
         HudSpot::Player(shown) => {
@@ -192,7 +194,7 @@ pub(super) fn view(
             let at = beside_button(viewport, item, tooltip.height()).min;
             tooltip.draw(ui, viewport, at)
         }
-        HudSpot::Rolls => roll_chart::chart(ui, viewport, state),
+        HudSpot::Rolls => roll_chart::chart(ui, viewport, state, dialog_open),
     }
 }
 
