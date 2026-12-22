@@ -12,12 +12,12 @@ use super::bank_trade::BankDialog;
 use super::development::DevelopmentDialog;
 use super::hand;
 use super::local_seat::LocalSeat;
-use super::online_game::OnlineNote;
+use super::online_game::{OnlineNote, Stop};
 use super::player_trade::TradeDialog;
 use super::robber::RobberDialog;
 use super::style::{
     self, TextStyle, ACCENT, ACCENT_HOVER, DISABLED, DISPLAY, EDGE, EDGE_DISABLED, INK, LABEL,
-    NOTE, ON_ACCENT, PANEL, RAISED, TITLE,
+    NOTE, ON_ACCENT, PANEL, PAUSE_VEIL, RAISED, TITLE,
 };
 
 mod action_column;
@@ -191,8 +191,59 @@ fn victory_point_cards_note(state: &GameState, winner: PlayerId) -> String {
     }
 }
 
-/// A note that covers the screen while an online game cannot go on, with a button to leave
-/// it.
+/// The size of the banner over a paused game, in HUD units.
+const BANNER: UiSize = UiSize {
+    width: 560.0,
+    height: 64.0,
+};
+
+/// Where the paused banner is in `viewport`: centred at its top edge.
+fn banner_rect(viewport: UiRect) -> UiRect {
+    let scale = hud_scale(viewport);
+    let left = (viewport.width() / scale - BANNER.width) * 0.5;
+    scaled(
+        UiRect::from_min_size(UiPoint::new(left, MARGIN), BANNER),
+        scale,
+    )
+}
+
+/// The play screen `game` under a veil, and a banner that says who the paused game waits
+/// for, with a button to leave it.
+pub(super) fn paused(
+    ui: &mut UiArena,
+    viewport: UiRect,
+    game: UiNodeHandle,
+    note: &OnlineNote,
+) -> UiNodeHandle {
+    let scale = hud_scale(viewport);
+    let banner = banner_rect(viewport);
+    let origin = (banner.min.x, banner.min.y);
+    let mut screen = Screen::new(ui, viewport, origin, scale);
+    let veil = UiRect {
+        min: UiPoint::new(-origin.0, -origin.1),
+        max: UiPoint::new(viewport.width() - origin.0, viewport.height() - origin.1),
+    };
+    screen.panel(corners(scaled(veil, 1.0 / scale)), PAUSE_VEIL);
+    screen.frame(BANNER.width, BANNER.height);
+    let leave_left = BANNER.width - 14.0 - LEAVE_WIDTH;
+    let text_width = leave_left - 28.0;
+    screen.text([14.0, 9.0, text_width, 22.0], note.title, TITLE);
+    screen.text([14.0, 33.0, text_width, 22.0], note.line.as_str(), NOTE);
+    let leave = [leave_left, 14.0, LEAVE_WIDTH, BUTTON_HEIGHT];
+    screen.button(leave, "Leave", Some(LEAVE_ONLINE), false);
+    let banner = screen.root;
+    ui.stack()
+        .width(ui, UiLength::Px(viewport.width()))
+        .height(ui, UiLength::Px(viewport.height()))
+        .pointer_events(ui, PointerEvents::None)
+        .children(ui, [game, banner])
+}
+
+/// The width of the paused banner's button.
+const LEAVE_WIDTH: f32 = 84.0;
+
+/// A note in place of the game, before it began or once it is over, with a button back to
+/// the main menu.
 pub(super) fn online_note(ui: &mut UiArena, viewport: UiRect, note: &OnlineNote) -> UiNodeHandle {
     let (width, height) = (480.0, 140.0);
     let mut screen = Screen::centered(ui, viewport, width, height);
@@ -205,7 +256,9 @@ pub(super) fn online_note(ui: &mut UiArena, viewport: UiRect, note: &OnlineNote)
         NOTE,
     );
     let leave = [DIALOG_PADDING, 84.0, inner, BUTTON_HEIGHT];
-    screen.button(leave, "Leave", Some(LEAVE_ONLINE), false);
+    let over = note.stop == Stop::Over;
+    let label = if over { "Main menu" } else { "Leave" };
+    screen.button(leave, label, Some(LEAVE_ONLINE), over);
     screen.root
 }
 
@@ -595,6 +648,24 @@ impl ButtonLook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_paused_banner_is_clear_of_the_scoreboard() {
+        let state = crate::board_view::test_games::after_setup(7);
+        for size in [
+            UiSize::new(1920.0, 1080.0),
+            UiSize::new(1280.0, 720.0),
+            UiSize::new(1024.0, 576.0),
+        ] {
+            let viewport = UiRect::from_min_size(UiPoint::ZERO, size);
+            let banner = banner_rect(viewport);
+            assert!(
+                banner.min.x >= scoreboard_rect(viewport, &state).max.x,
+                "{size:?}"
+            );
+            assert!(banner.max.x <= size.width, "{size:?}");
+        }
+    }
 
     #[test]
     fn the_win_screen_reveals_the_winners_victory_point_cards() {

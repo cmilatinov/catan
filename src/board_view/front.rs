@@ -68,6 +68,11 @@ impl FrontScreen {
         &self.setup
     }
 
+    /// Opens the main menu, wherever the player was before.
+    pub(super) fn open_menu(&mut self) {
+        self.page = Page::Menu;
+    }
+
     /// Opens the local setup, which keeps the names and colours of the last game.
     fn open_setup(&mut self) {
         self.page = Page::Setup;
@@ -93,7 +98,7 @@ impl FrontScreen {
             Page::Setup => {
                 self.setup.update(input);
                 if input.hud_clicked(setup::BACK) {
-                    self.page = Page::Menu;
+                    self.open_menu();
                 }
                 let start = input.hud_clicked(setup::START);
                 start.then_some(FrontCommand::StartLocal)

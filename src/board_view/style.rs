@@ -41,6 +41,9 @@ pub(super) const CARD_HOVER_EDGE: UiColor = INK;
 /// The veil over a resource row card that takes no clicks.
 pub(super) const CARD_VEIL: UiColor = UiColor::rgba(16, 26, 42, 165);
 
+/// The veil over the game while it is paused.
+pub(super) const PAUSE_VEIL: UiColor = UiColor::rgba(16, 26, 42, 110);
+
 /// The width of a panel's, button's and card's border.
 pub(super) const EDGE_WIDTH: f32 = 1.0;
 /// The width of the border around the build button of the piece being placed.

@@ -99,7 +99,7 @@ fn a_seated_name_cannot_take_over_a_connected_seat() {
     impostor.notices.extend(impostor.client.update());
 
     assert!(impostor.notices.contains(&Notice::JoinRefused {
-        refusal: JoinRefusal::GameStarted,
+        refusal: JoinRefusal::SeatHeld,
     }));
     assert!(table.host.dropped().is_empty());
     assert_eq!(table.bob.client.seat(), Some(BOB));
