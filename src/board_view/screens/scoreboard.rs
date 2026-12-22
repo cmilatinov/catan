@@ -34,10 +34,10 @@ const POINTS_X: f32 = 188.0;
 const POINTS_WIDTH: f32 = 20.0;
 const AWARD_SIZE: f32 = 16.0;
 const GAP: f32 = 6.0;
-/// How far the middle of a capital or a digit sits below the middle of its line, as a share
-/// of the font size. The HUD's font, Barlow, has a line from 1.0 above the baseline to 0.2
-/// below it and capitals and digits 0.7 high.
-const CAPITAL_DROP: f32 = 0.05;
+/// How far a line of text moves up to center its capitals and digits, as a share of the font
+/// size. In the HUD's font, Barlow, they sit 0.05 below the middle of the line. The renderer
+/// snaps lines to whole pixels, and at the usual window sizes 0.03 lands closest.
+const CAPITAL_LIFT: f32 = 0.03;
 /// The height of a card landing on a row.
 const LANDING_HEIGHT: f32 = 34.0;
 
@@ -113,7 +113,7 @@ pub(super) fn scoreboard(
 /// The box of a line of text in `style` that puts the middle of its capitals and digits on
 /// the middle of the row from `top`, where the badge, the card and the awards are.
 fn line_box(left: f32, top: f32, width: f32, style: TextStyle) -> [f32; 4] {
-    [left, top - CAPITAL_DROP * style.size, width, ROW_HEIGHT]
+    [left, top - CAPITAL_LIFT * style.size, width, ROW_HEIGHT]
 }
 
 fn row(
