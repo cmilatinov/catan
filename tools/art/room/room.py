@@ -5,8 +5,8 @@
 writes assets/sky/fireplace_room.hdr. After `--` it takes:
 
     --out PATH      another file to write
-    --width N       the picture's width in pixels, 4096 unless given
-    --samples N     how many samples a pixel takes, 1024 unless given
+    --width N       the picture's width in pixels, 8192 unless given
+    --samples N     how many samples a pixel takes, 512 unless given
 
 Everything is modelled here in metres and nothing is read from disk, so a rerun gives the
 same room. The table itself is in the game, not here: one unit of the table scene is
@@ -46,7 +46,9 @@ TABLE_HEIGHT = 0.83
 # Between the default camera, 1.6 m over the floor, and the zoomed-out one at 2.1 m to 2.9 m.
 EYE_HEIGHT = 1.9
 
-SOFTNESS_DEGREES = 0.11
+# The widest texture Calyx loads. At 1920 x 1080 the game shows about one pixel of it per
+# screen pixel.
+WIDTH = 8192
 # Where the fire stands in the game: degrees to the right of what the default camera faces.
 FIRE_BEARING = 30.0
 
@@ -57,7 +59,7 @@ def main():
     build_room()
     panorama.set_up_camera((0.0, 0.0, EYE_HEIGHT))
     panorama.set_up_cycles(options.width, options.samples)
-    pixels = panorama.softened(panorama.render(), SOFTNESS_DEGREES)
+    pixels = panorama.render()
     # The picture's centre column shows the fire. A Calyx sky's faces the scene's +X axis,
     # 90 degrees right of the default view.
     panorama.write_hdr(panorama.turned(pixels, 90.0 - FIRE_BEARING), options.out)
@@ -67,8 +69,8 @@ def parse():
     given = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(prog="room.py")
     parser.add_argument("--out", default=SKY)
-    parser.add_argument("--width", type=int, default=4096)
-    parser.add_argument("--samples", type=int, default=1024)
+    parser.add_argument("--width", type=int, default=WIDTH)
+    parser.add_argument("--samples", type=int, default=512)
     options = parser.parse_args(given)
     options.out = os.path.abspath(options.out)
     return options

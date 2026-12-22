@@ -45,7 +45,8 @@ class Palette:
         self.paper = materials.plain("paper", (0.42, 0.35, 0.24), 0.8)
         self.leaf = materials.plain("leaf", (0.022, 0.060, 0.018), 0.42)
         self.soil = materials.plain("soil", (0.02, 0.013, 0.009), 0.95)
-        self.snow = materials.plain("snow", (0.50, 0.60, 0.78), 0.7)
+        # Snow on the window bars, lit by the night behind it and not by the lamps.
+        self.snow = materials.glowing("snow", (0.50, 0.60, 0.78), 0.12)
         self.bark = materials.cloth("bark", (0.055, 0.032, 0.018), 60.0, 0.0)
         self.cut_wood = materials.wood("cut wood", (0.16, 0.09, 0.045), (0.36, 0.22, 0.12), 0.8)
         self.wax = materials.plain("wax", (0.62, 0.52, 0.36), 0.4)

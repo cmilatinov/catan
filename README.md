@@ -221,8 +221,9 @@ To change the room, edit the script and run, from this directory:
 blender --background --factory-startup --python-exit-code 1 --python tools/art/room/room.py
 ```
 
-A rerun gives the same room: two runs differed in fewer than 1 of 1,000 pixels, by one
-step of the file format. The 4096 x 2048 picture takes 10 to 20 minutes on an RTX 2070.
+A rerun gives the same room: two runs at 4096 x 2048 differed in fewer than 1 of 1,000
+pixels, by one step of the file format. The 8192 x 4096 picture takes about 30 minutes on
+an RTX 2070. It is the widest texture Calyx loads, and GitHub refuses files over 100 MB.
 For a quick look, write a small one somewhere else:
 
 ```
