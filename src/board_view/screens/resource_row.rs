@@ -3,23 +3,21 @@
 //! count on each card.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{
-    Border, CornerRadius, PointerEvents, StylePatch, UiColor, UiPoint, UiRect, UiSize,
-};
+use calyx_engine::ui::{PointerEvents, StylePatch, UiColor, UiPoint, UiRect, UiSize};
 
 use crate::rules::{Resource, ResourceCounts};
 
 use super::super::hand::CARD_ASPECT;
 use super::super::style::{
-    radius, BADGE, CARD_ART_TINT, CARD_BADGE, CARD_HOVER_EDGE, CARD_VEIL, EDGE_WIDTH,
+    ACCENT, BADGE, CARD_FRAME, CARD_HOVER_EDGE, CARD_VEIL, EDGE, SELECTED_EDGE_WIDTH,
 };
 use super::hand_view::{art_rect, resource_art};
-use super::Screen;
+use super::{corners, Screen};
 
 /// The space between two cards of the row, in dialog units.
-const GAP: f32 = 10.0;
+const GAP: f32 = 8.0;
 /// The count badge's side, in dialog units.
-const BADGE_SIZE: f32 = 26.0;
+const BADGE_SIZE: f32 = 20.0;
 
 /// One resource row of a dialog. Its name keeps its cards' ids apart from another row's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,7 +106,7 @@ impl Screen<'_> {
             .filter(|&resource| counts.get(resource) > 0);
         for resource in counted {
             let badge = badge_rect(ResourceRow::card_rect(at, card_width, resource));
-            self.card_button(&row.badge_id(resource), badge, BADGE_SIZE * 0.5);
+            self.card_button(&row.badge_id(resource), badge);
         }
     }
 
@@ -134,44 +132,40 @@ impl Screen<'_> {
         self.card_art(resource, rect);
         let takes = (cards.takes)(resource);
         if !takes {
-            self.panel(corners(rect), CARD_VEIL, radius::CARD);
+            self.panel(corners(rect), CARD_VEIL);
         }
         if let Some(count) = cards.counts.map(|counts| counts.get(resource)) {
             self.count_badge(rect, count);
         }
         if takes {
-            self.card_button(&row.card_id(resource), rect, radius::CARD);
+            self.card_button(&row.card_id(resource), rect);
         }
     }
 
-    /// `resource`'s card art filling the card at `rect`.
+    /// `resource`'s card art filling the card at `rect`, with square corners and a thin
+    /// border.
     fn card_art(&mut self, resource: Resource, rect: UiRect) {
-        let image = self.ui.image(resource_art(resource));
-        let art = StylePatch {
-            text_color: Some(CARD_ART_TINT),
-            pointer_events: Some(PointerEvents::None),
-            ..Default::default()
-        };
-        self.place(image, corners(art_rect(rect)), art);
+        self.panel(corners(rect), CARD_FRAME);
+        self.art(art_rect(rect), resource_art(resource));
+        self.outline(corners(rect), EDGE);
     }
 
-    /// A gold badge with `count` at the top right of the card at `rect`, unless it is 0.
+    /// A badge with `count` over the top right corner of the card at `rect`, unless it
+    /// is 0.
     fn count_badge(&mut self, rect: UiRect, count: u32) {
         if count == 0 {
             return;
         }
-        let badge = badge_rect(rect);
-        let (x, y) = (badge.min.x, badge.min.y);
-        self.panel(corners(badge), CARD_BADGE, BADGE_SIZE * 0.5);
-        let label = [x + 8.0, y + 4.0, BADGE_SIZE - 8.0, BADGE_SIZE - 4.0];
-        self.text(label, count.to_string(), BADGE);
+        let badge = corners(badge_rect(rect));
+        self.panel(badge, ACCENT);
+        self.centred_text(badge, count.to_string(), BADGE);
     }
 
-    /// A clear button over `rect`, with corners of `corner` radius, that takes its clicks
-    /// as `id` and edges `rect` while the pointer is on it.
-    fn card_button(&mut self, id: &str, rect: UiRect, corner: f32) {
+    /// A clear button over `rect` that takes its clicks as `id` and edges `rect` while the
+    /// pointer is on it.
+    fn card_button(&mut self, id: &str, rect: UiRect) {
         let hover = StylePatch {
-            border: Some(Border::solid(CARD_HOVER_EDGE, 2.0 * EDGE_WIDTH)),
+            border: Some(self.border(CARD_HOVER_EDGE, SELECTED_EDGE_WIDTH)),
             ..Default::default()
         };
         let node = self.ui.sized_box();
@@ -179,7 +173,6 @@ impl Screen<'_> {
         let node = node.hover_style(self.ui, hover);
         let look = StylePatch {
             background: Some(UiColor::TRANSPARENT),
-            radius: Some(CornerRadius::all(corner * self.scale)),
             pointer_events: Some(PointerEvents::Auto),
             ..Default::default()
         };
@@ -199,11 +192,6 @@ fn slot_rect(at: UiPoint, card_width: f32, slot: usize) -> UiRect {
 fn badge_rect(rect: UiRect) -> UiRect {
     let min = UiPoint::new(rect.max.x - BADGE_SIZE * 0.7, rect.min.y - BADGE_SIZE * 0.3);
     UiRect::from_min_size(min, UiSize::new(BADGE_SIZE, BADGE_SIZE))
-}
-
-/// `rect` as the left, top, width and height a [`Screen`] places by.
-fn corners(rect: UiRect) -> [f32; 4] {
-    [rect.min.x, rect.min.y, rect.width(), rect.height()]
 }
 
 #[cfg(test)]

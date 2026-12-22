@@ -122,6 +122,7 @@ fn clicking_cards_in_the_hand_makes_the_trade_at_the_players_ratio() {
     assert_eq!(after.get(receive), hand.get(receive) + 1);
     assert_eq!(draft(&dialog).last, Some(trade));
     assert_eq!(draft(&dialog).given(), ResourceCounts::default());
+    assert!(status_message(&state, draft(&dialog)).starts_with("Traded"));
 }
 
 #[test]
@@ -133,13 +134,6 @@ fn a_give_row_card_picks_exactly_its_ratio_in_place_of_the_picks() {
     let mut expected = ResourceCounts::default();
     expected.add(give, ratio(&state, give));
     assert_eq!(draft(&dialog).given(), expected);
-}
-
-#[test]
-fn a_port_ratio_is_labelled_with_its_port() {
-    assert_eq!(ratio_label(BANK_RATIO), "4:1");
-    assert_eq!(ratio_label(3), "3:1 port");
-    assert_eq!(ratio_label(2), "2:1 port");
 }
 
 #[test]
@@ -240,4 +234,13 @@ fn every_click_has_its_own_id() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), ids.len());
+}
+
+#[test]
+fn the_players_tab_leaves_the_bank_trade_for_an_offer() {
+    let (mut state, _) = tradeable_game();
+    let mut dialog = open(&mut state);
+    dialog.handle(&mut state, BankClick::Players);
+    assert!(matches!(dialog, BankDialog::Closed));
+    assert_eq!(BankClick::Players.id(), TRADE_OPEN);
 }

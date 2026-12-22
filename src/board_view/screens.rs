@@ -2,13 +2,12 @@
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{
-    Border, CornerRadius, EdgeInsets, PointerEvents, StylePatch, UiArena, UiColor, UiLength,
-    UiNodeHandle, UiPoint, UiRect, UiSize,
+    Border, EdgeInsets, PointerEvents, StylePatch, UiArena, UiColor, UiLength, UiNodeHandle,
+    UiPoint, UiRect, UiSize,
 };
 
 use crate::rules::{DevelopmentCard, GameState, Phase, PlayerColour, PlayerId};
 
-use super::animation::Flights;
 use super::bank_trade::BankDialog;
 use super::development::DevelopmentDialog;
 use super::hand;
@@ -17,24 +16,29 @@ use super::online_game::OnlineNote;
 use super::player_trade::TradeDialog;
 use super::robber::RobberDialog;
 use super::style::{
-    self, radius, TextStyle, CAPTION, CELL, COLUMN, CONTROL, CONTROL_DISABLED, CONTROL_EDGE,
-    CONTROL_HOVER, DARK, DISPLAY, GOLD, HEADING, HIGHLIGHT, INK, LABEL, LABEL_DISABLED, MUTED,
-    NOTE, SUBTITLE, TITLE,
+    self, TextStyle, ACCENT, ACCENT_HOVER, CAPTION, DISABLED, DISPLAY, EDGE, EDGE_DISABLED, INK,
+    LABEL, NOTE, ON_ACCENT, PANEL, RAISED, TITLE,
 };
 
+mod action_column;
 mod awards;
-mod build_bar;
 mod flights_view;
 mod hand_view;
+mod line;
 mod resource_row;
+mod scoreboard;
+mod tooltip;
 mod turn;
 mod waiting;
 pub(super) use flights_view::FlightView;
 pub(super) use hand_view::hand;
+use line::{Align, Line};
 pub(super) use resource_row::{ResourceRow, RowCards};
-pub(super) use turn::{hand_layout, resource_name, HudPointer, TurnCommand, TurnView};
+pub(super) use scoreboard::scoreboard_rect;
+pub(super) use tooltip::HudSpot;
+pub(super) use turn::{hand_area, hand_layout, resource_name, HudPointer, TurnCommand, TurnView};
 
-/// The dialogs that can cover the turn panel during play.
+/// The dialogs that can open during play.
 #[derive(Clone, Copy)]
 pub(super) struct Dialogs<'a> {
     pub(super) development: &'a DevelopmentDialog,
@@ -120,26 +124,22 @@ impl Lobby {
 pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNodeHandle {
     let footer_y = 124.0 + 44.0 * lobby.seats as f32;
     let height = footer_y + 61.0;
-    let mut screen = Screen::centered(ui, viewport, 550.0, height);
-    screen.frame(550.0, height);
+    let mut screen = Screen::centered(ui, viewport, 545.0, height);
+    screen.frame(545.0, height);
     screen.text([25.0, 23.0, 280.0, 38.0], "Players", TITLE);
     screen.button(
-        [367.0, 23.0, 72.0, 35.0],
+        [366.0, 23.0, 72.0, 35.0],
         "3",
         Some(THREE_PLAYERS),
         lobby.seats == 3,
     );
     screen.button(
-        [449.0, 23.0, 72.0, 35.0],
+        [448.0, 23.0, 72.0, 35.0],
         "4",
         Some(FOUR_PLAYERS),
         lobby.seats == 4,
     );
-    screen.text(
-        [25.0, 76.0, 480.0, 28.0],
-        "Player colours",
-        LABEL.coloured(MUTED),
-    );
+    screen.text([25.0, 76.0, 480.0, 28.0], "Player colours", NOTE);
     for (seat, &selected) in lobby.colours().iter().enumerate() {
         let y = 107.0 + 44.0 * seat as f32;
         screen.text(
@@ -148,7 +148,7 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
             LABEL,
         );
         for (index, colour) in PlayerColour::ALL.into_iter().enumerate() {
-            let rect = [133.0 + 78.0 * index as f32, y, 71.0, 35.0];
+            let rect = [133.0 + 79.0 * index as f32, y, 71.0, 35.0];
             let available = lobby.colour_available(seat, colour);
             let id = colour_id(seat, colour);
             screen.button(
@@ -158,7 +158,13 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
                 selected == colour,
             );
             let cue = colour_swatch(colour).with_alpha(if available { 1.0 } else { 0.30 });
-            screen.panel([rect[0] + 7.0, rect[1] + 29.0, 57.0, 2.0], cue, radius::PIP);
+            let bar = [rect[0] + 7.0, rect[1] + 28.0, 57.0, 3.0];
+            if selected == colour {
+                // Sets the cue off from the accent fill, which is close to the blue.
+                let backing = [bar[0] - 1.0, bar[1] - 1.0, bar[2] + 2.0, bar[3] + 2.0];
+                screen.panel(backing, ON_ACCENT);
+            }
+            screen.panel(bar, cue);
         }
     }
     screen.button(
@@ -177,9 +183,11 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
     screen.root
 }
 
-/// The screen during play: the scoreboard, and either an open cards, robber, trade or bank
-/// dialog or the active player's turn panel, so a dialog never shows one player's hand or
-/// cards to another.
+/// The screen during play: the scoreboard, the action column, the phase button and the
+/// prompt line, and either an open cards, robber, trade or bank dialog or the hand
+/// of the player at the screen, so a dialog never shows one player's hand or cards to
+/// another. While a dialog is open, or others choose in an online game, the buttons outside
+/// the dialog take no clicks.
 pub(super) fn play(
     ui: &mut UiArena,
     viewport: UiRect,
@@ -188,184 +196,83 @@ pub(super) fn play(
     dialogs: Dialogs<'_>,
     flights: FlightView<'_>,
 ) -> UiNodeHandle {
-    let scores = scoreboard(ui, viewport, state, flights.flights);
     let dialog = dialogs
         .development
         .hud(ui, viewport, state)
         .or_else(|| dialogs.robber.hud(ui, viewport, state, turn.seat))
         .or_else(|| dialogs.trade.hud(ui, viewport, state, turn.seat))
         .or_else(|| dialogs.bank.hud(ui, viewport, state));
+    let waits = turn.seat.waits(state);
+    let enabled = dialog.is_none() && !waits;
     let front = match dialog {
         Some(dialog) => Some(dialog),
-        None if turn.seat.waits(state) => Some(waiting::panel(ui, viewport, state, turn)),
-        None if matches!(state.phase(), Phase::TradeResponse { .. }) => None,
-        None => Some(turn::panel(ui, viewport, state, turn)),
+        None if !waits && matches!(state.phase(), Phase::TradeResponse { .. }) => None,
+        None => Some(turn::hand_at_screen(ui, viewport, state, turn)),
     };
     let screen = ui
         .stack()
         .width(ui, UiLength::Px(viewport.width()))
         .height(ui, UiLength::Px(viewport.height()))
-        .pointer_events(ui, PointerEvents::None)
-        .child(ui, scores);
-    let screen = match front {
-        Some(front) => screen.child(ui, front),
-        None => screen,
-    };
+        .pointer_events(ui, PointerEvents::None);
+    let scores = scoreboard::scoreboard(ui, viewport, state, flights.flights);
+    let column = action_column::column(ui, viewport, state, turn.build, enabled);
+    let controls = turn::controls(ui, viewport, state, turn, enabled);
     let flying = flights_view::layer(ui, viewport, state, turn.seat, flights);
-    screen.child(ui, flying)
+    let tooltip = turn.spot.map(|spot| {
+        let player = turn.seat.player(state);
+        tooltip::view(ui, viewport, state, player, spot)
+    });
+    let layers = [scores, column, controls].into_iter().chain(front);
+    let layers = layers.chain([flying]).chain(tooltip);
+    screen.children(ui, layers)
 }
 
-/// Whether the pointer is over a play-screen panel that takes clicks, or over a card of
-/// the hand on the screen at `seat`.
+/// Whether the pointer is over a part of the play screen that takes clicks, or over a card
+/// of the hand on the screen at `seat`.
 pub(super) fn pointer_on_hud(input: &Input, state: &GameState, seat: LocalSeat) -> bool {
-    turn::pointer_on_panel(input) || turn::pointer_on_hand(input, state, seat)
+    HudPointer::of(input)
+        .is_some_and(|pointer| turn::on_hud(pointer.viewport, state, seat, pointer.at))
 }
 
-/// The scoreboard's scale in a viewport.
-fn scoreboard_scale(viewport: UiRect) -> f32 {
-    1.0_f32
-        .min(viewport.width() / SCOREBOARD_FIT_WIDTH)
-        .min(viewport.height() / 340.0)
+/// The space between the HUD's panels and the viewport's edges, in HUD units.
+const MARGIN: f32 = 24.0;
+/// The viewport a HUD unit is one point in; the HUD scales with the viewport.
+const REFERENCE_VIEWPORT: UiSize = UiSize {
+    width: 1920.0,
+    height: 1080.0,
+};
+/// The smallest scale the HUD takes, so its text stays legible in a small window.
+const MIN_HUD_SCALE: f32 = 0.8;
+/// The size of the smallest viewport the HUD fits in at its smallest scale. It shrinks
+/// further in a viewport smaller than this.
+const MIN_VIEWPORT: UiSize = UiSize {
+    width: 800.0,
+    height: 480.0,
+};
+
+/// How many points a HUD unit spans in `viewport`.
+fn hud_scale(viewport: UiRect) -> f32 {
+    let fit = |size: UiSize| (viewport.width() / size.width).min(viewport.height() / size.height);
+    fit(REFERENCE_VIEWPORT).max(MIN_HUD_SCALE * fit(MIN_VIEWPORT).min(1.0))
 }
 
-/// The scoreboard's height in its own units, before scaling.
-fn scoreboard_height(state: &GameState) -> f32 {
-    49.0 + 37.0 * state.players().len() as f32
-}
-
-/// The scoreboard's width in its own units, before scaling.
-const SCOREBOARD_WIDTH: f32 = 326.0 + DEVELOPMENT_COLUMN_WIDTH + awards::COLUMNS_WIDTH;
-
-/// Where the scoreboard sits in `viewport`, so a dialog can keep clear of it.
-pub(super) fn scoreboard_rect(viewport: UiRect, state: &GameState) -> UiRect {
-    let scale = scoreboard_scale(viewport);
-    let height = scoreboard_height(state) + awards::FOOTER_HEIGHT;
-    let min = UiPoint::new(14.0 * scale, 14.0 * scale);
-    UiRect::from_min_size(min, UiSize::new(SCOREBOARD_WIDTH * scale, height * scale))
-}
-
-/// The smallest scale a dialog over the hand takes in the band below the scoreboard
-/// before it moves right of the scoreboard instead.
-const BELOW_SCOREBOARD_MIN_SCALE: f32 = 0.9;
-
-/// Where a dialog of `width` by `height` that picks from the hand is centred, clear of the
-/// scoreboard and of the highest a card of the hand reaches. It is the band across the
-/// viewport below the scoreboard, which keeps the dialog over the hand, while that band
-/// fits the dialog at nearly full size. Otherwise it is whichever of that band and the one
-/// right of the scoreboard fits it larger.
-pub(super) fn above_hand(viewport: UiRect, state: &GameState, width: f32, height: f32) -> UiRect {
-    let scoreboard = scoreboard_rect(viewport, state);
-    let reach = hand::reach(viewport);
-    let below = UiRect {
-        min: UiPoint::new(0.0, scoreboard.max.y),
-        max: UiPoint::new(viewport.width(), reach),
-    };
-    let beside = UiRect {
-        min: UiPoint::new(scoreboard.max.x, 0.0),
-        max: UiPoint::new(viewport.width(), reach),
-    };
-    let fit = |area| Screen::fit_scale(area, width, height);
-    if fit(below) >= BELOW_SCOREBOARD_MIN_SCALE || fit(below) >= fit(beside) {
-        below
-    } else {
-        beside
+/// `rect` in HUD units as points.
+fn scaled(rect: UiRect, scale: f32) -> UiRect {
+    UiRect {
+        min: UiPoint::new(rect.min.x * scale, rect.min.y * scale),
+        max: UiPoint::new(rect.max.x * scale, rect.max.y * scale),
     }
 }
 
-/// Where a card flying to `player`'s scoreboard row lands: a small card on their card
-/// count.
-pub(super) fn scoreboard_card(viewport: UiRect, player: PlayerId) -> UiRect {
-    let scale = scoreboard_scale(viewport);
-    let height = SCOREBOARD_CARD_HEIGHT * scale;
-    let size = UiSize::new(height * hand::CARD_ASPECT, height);
-    let row_middle = ROW_TOP + ROW_STEP * player.index() as f32 + ROW_HEIGHT * 0.5;
-    let min = UiPoint::new(
-        (14.0 + CARDS_COLUMN_X) * scale,
-        (14.0 + row_middle) * scale - height * 0.5,
-    );
-    UiRect::from_min_size(min, size)
-}
-
-/// The top of the first scoreboard row and the step to the next, in scoreboard units.
-const ROW_TOP: f32 = 42.0;
-const ROW_STEP: f32 = 37.0;
-const ROW_HEIGHT: f32 = 32.0;
-/// The left of the scoreboard's card count column.
-const CARDS_COLUMN_X: f32 = 249.0;
-/// The height of a card landing on a scoreboard row, in scoreboard units.
-const SCOREBOARD_CARD_HEIGHT: f32 = 34.0;
-
-fn scoreboard(
-    ui: &mut UiArena,
-    viewport: UiRect,
-    state: &GameState,
-    flights: &Flights,
-) -> UiNodeHandle {
-    let height = scoreboard_height(state);
-    let scale = scoreboard_scale(viewport);
-    let mut screen = Screen::new(ui, viewport, (14.0 * scale, 14.0 * scale), scale);
-    screen.frame(SCOREBOARD_WIDTH, height + awards::FOOTER_HEIGHT);
-    screen.text([14.0, 11.0, 280.0, 26.0], "Scoreboard", HEADING);
-    for (seat, player) in state.players().iter().enumerate() {
-        let player_id = PlayerId::from_index(seat);
-        let y = ROW_TOP + ROW_STEP * seat as f32;
-        if player_id == state.active_player() {
-            screen.panel(
-                [9.0, y, SCOREBOARD_WIDTH - 19.0, ROW_HEIGHT],
-                CONTROL,
-                radius::CONTROL,
-            );
-            screen.panel([9.0, y + 3.0, 3.0, 26.0], GOLD, radius::PIP);
-        }
-        screen.panel(
-            [17.0, y + 10.0, 12.0, 12.0],
-            colour_swatch(player.colour),
-            radius::SWATCH,
-        );
-        screen.text(
-            [37.0, y + 6.0, 146.0, 24.0],
-            format!("{} · {}", player.name, colour_name(player.colour)),
-            CELL,
-        );
-        screen.text(
-            [192.0, y + 6.0, 55.0, 24.0],
-            format!("{} pts", state.victory_points(player_id)),
-            CELL,
-        );
-        // A card still flying to the player counts once it lands.
-        let landed = player.hand.total() - flights.arriving(player_id).total();
-        screen.text(
-            [CARDS_COLUMN_X, y + 6.0, 65.0, 24.0],
-            format!("{landed} cards"),
-            COLUMN,
-        );
-        // Only the count: the cards themselves stay hidden from the other players.
-        screen.text(
-            [319.0, y + 6.0, DEVELOPMENT_COLUMN_WIDTH - 5.0, 24.0],
-            format!("{} dev", state.development_cards(player_id).len()),
-            COLUMN,
-        );
-        let awards_x = 322.0 + DEVELOPMENT_COLUMN_WIDTH;
-        awards::columns(
-            &mut screen,
-            state,
-            player_id,
-            UiPoint::new(awards_x, y + 6.0),
-        );
+/// Where a dialog that picks from the hand is centred: over the hand, clear of the highest
+/// a card of it reaches and of the scoreboard on the left.
+pub(super) fn above_hand(viewport: UiRect, state: &GameState) -> UiRect {
+    let side = scoreboard_rect(viewport, state).max.x;
+    UiRect {
+        min: UiPoint::new(side, 0.0),
+        max: UiPoint::new(viewport.width() - side, hand::reach(viewport)),
     }
-    awards::footer(
-        &mut screen,
-        state,
-        UiPoint::new(17.0, height - 4.0),
-        SCOREBOARD_WIDTH - 34.0,
-    );
-    screen.root
 }
-
-/// The viewport width below which the scoreboard scales down.
-const SCOREBOARD_FIT_WIDTH: f32 = 590.0;
-/// The scoreboard column with each player's development card count.
-const DEVELOPMENT_COLUMN_WIDTH: f32 = 70.0;
 
 pub(super) fn win(
     ui: &mut UiArena,
@@ -376,14 +283,10 @@ pub(super) fn win(
     let colour = state.player(winner).colour;
     let mut screen = Screen::centered(ui, viewport, 450.0, 223.0);
     screen.frame(450.0, 223.0);
-    screen.panel(
-        [25.0, 34.0, 20.0, 20.0],
-        colour_swatch(colour),
-        radius::SWATCH,
-    );
+    screen.panel([25.0, 34.0, 20.0, 20.0], colour_swatch(colour));
     screen.text(
         [57.0, 23.0, 370.0, 42.0],
-        format!("Player {} wins", winner.index() + 1),
+        format!("{} wins", player_label(state, winner)),
         DISPLAY,
     );
     screen.text(
@@ -393,12 +296,12 @@ pub(super) fn win(
             colour_name(colour),
             state.total_victory_points(winner)
         ),
-        SUBTITLE,
+        NOTE,
     );
     screen.text(
         [26.0, 105.0, 400.0, 26.0],
         victory_point_cards_note(state, winner),
-        HIGHLIGHT,
+        LABEL.coloured(ACCENT),
     );
     screen.button([25.0, 158.0, 400.0, 42.0], "New game", Some(NEW_GAME), true);
     screen.root
@@ -421,12 +324,18 @@ fn victory_point_cards_note(state: &GameState, winner: PlayerId) -> String {
 /// A note that covers the screen while an online game cannot go on, with a button to leave
 /// it.
 pub(super) fn online_note(ui: &mut UiArena, viewport: UiRect, note: &OnlineNote) -> UiNodeHandle {
-    let mut screen = Screen::centered(ui, viewport, 560.0, 196.0);
-    screen.frame(560.0, 196.0);
-    screen.text([25.0, 22.0, 510.0, 38.0], note.title, TITLE);
-    screen.text([25.0, 76.0, 510.0, 26.0], note.line.as_str(), NOTE);
-    let leave = Some(LEAVE_ONLINE);
-    screen.button([25.0, 128.0, 510.0, 42.0], "Leave", leave, false);
+    let (width, height) = (480.0, 140.0);
+    let mut screen = Screen::centered(ui, viewport, width, height);
+    screen.frame(width, height);
+    let inner = width - 2.0 * DIALOG_PADDING;
+    screen.text([DIALOG_PADDING, 16.0, inner, 24.0], note.title, TITLE);
+    screen.text(
+        [DIALOG_PADDING, 48.0, inner, 24.0],
+        note.line.as_str(),
+        NOTE,
+    );
+    let leave = [DIALOG_PADDING, 84.0, inner, BUTTON_HEIGHT];
+    screen.button(leave, "Leave", Some(LEAVE_ONLINE), false);
     screen.root
 }
 
@@ -439,23 +348,22 @@ pub(super) fn handover(
     note: &str,
     id: &str,
 ) -> UiNodeHandle {
-    let mut screen = Screen::centered(ui, viewport, 460.0, 196.0);
-    screen.frame(460.0, 196.0);
-    dialog_title(
-        &mut screen,
-        state,
-        player,
-        &format!("Pass the screen to {}", player_label(player)),
-    );
-    screen.text([25.0, 76.0, 410.0, 26.0], note, NOTE);
-    screen.button(
-        [25.0, 128.0, 410.0, 42.0],
-        &format!("I am {}", player_label(player)),
-        Some(id),
-        true,
-    );
+    let (width, height) = (400.0, 140.0);
+    let mut screen = Screen::centered(ui, viewport, width, height);
+    screen.frame(width, height);
+    let title = format!("Pass the screen to {}", player_label(state, player));
+    dialog_title(&mut screen, state, player, &title);
+    screen.text([DIALOG_PADDING, 48.0, width - 40.0, 24.0], note, NOTE);
+    let label = format!("I am {}", player_label(state, player));
+    let button = [DIALOG_PADDING, 84.0, width - 40.0, BUTTON_HEIGHT];
+    screen.button(button, &label, Some(id), true);
     screen.root
 }
+
+/// The space inside a dialog's border, in HUD units.
+pub(super) const DIALOG_PADDING: f32 = 20.0;
+/// The height of a dialog's button.
+pub(super) const BUTTON_HEIGHT: f32 = 36.0;
 
 /// A dialog's title, after the colour swatch of the player it concerns.
 pub(super) fn dialog_title(
@@ -465,16 +373,14 @@ pub(super) fn dialog_title(
     text: &str,
 ) {
     let colour = state.player(player).colour;
-    screen.panel(
-        [25.0, 32.0, 18.0, 18.0],
-        colour_swatch(colour),
-        radius::SWATCH,
-    );
-    screen.text([55.0, 22.0, 520.0, 38.0], text, TITLE);
+    let swatch = [DIALOG_PADDING, 22.0, 12.0, 12.0];
+    screen.panel(swatch, colour_swatch(colour));
+    screen.text([DIALOG_PADDING + 22.0, 16.0, 520.0, 24.0], text, TITLE);
 }
 
-pub(super) fn player_label(player: PlayerId) -> String {
-    format!("Player {}", player.index() + 1)
+/// The name `player` goes by.
+pub(super) fn player_label(state: &GameState, player: PlayerId) -> &str {
+    &state.player(player).name
 }
 
 fn colour_id(seat: usize, colour: PlayerColour) -> String {
@@ -530,7 +436,7 @@ impl<'a> Screen<'a> {
         width: f32,
         height: f32,
     ) -> Self {
-        let scale = Self::fit_scale(area, width, height);
+        let scale = Self::fit_scale(viewport, area, width, height);
         let origin = (
             area.min.x + (area.width() - width * scale) * 0.5,
             area.min.y + (area.height() - height * scale) * 0.5,
@@ -538,12 +444,12 @@ impl<'a> Screen<'a> {
         Self::new(ui, viewport, origin, scale)
     }
 
-    /// The scale a screen of `width` by `height` centred in `area` is drawn at: as large
-    /// as fits with a margin, up to 1.2.
-    pub(super) fn fit_scale(area: UiRect, width: f32, height: f32) -> f32 {
-        (area.width() / (width + 28.0))
-            .min(area.height() / (height + 28.0))
-            .min(1.20)
+    /// The scale a screen of `width` by `height` centred in `area` is drawn at: the HUD's
+    /// scale in `viewport`, or smaller where that does not fit with a margin.
+    pub(super) fn fit_scale(viewport: UiRect, area: UiRect, width: f32, height: f32) -> f32 {
+        (area.width() / (width + MARGIN))
+            .min(area.height() / (height + MARGIN))
+            .min(hud_scale(viewport))
     }
 
     fn place(&mut self, node: UiNodeHandle, [x, y, w, h]: [f32; 4], style: StylePatch) {
@@ -562,46 +468,74 @@ impl<'a> Screen<'a> {
         self.root.child(self.ui, node);
     }
 
-    /// The panel behind a whole screen or dialog of `width` by `height`: dark and
-    /// translucent, edged in gold, with a gold accent bar along its top.
+    /// The panel behind a whole dialog of `width` by `height`, with a thin border.
     pub(super) fn frame(&mut self, width: f32, height: f32) {
-        let node = self.ui.sized_box();
-        self.place(
-            node,
-            [0.0, 0.0, width, height],
-            StylePatch {
-                background: Some(style::PANEL),
-                border: Some(Border::solid(style::PANEL_EDGE, style::EDGE_WIDTH)),
-                radius: Some(CornerRadius::all(radius::PANEL * self.scale)),
-                pointer_events: Some(PointerEvents::None),
-                ..Default::default()
-            },
-        );
-        let accent = [
-            radius::PANEL * 2.0,
-            0.0,
-            width - radius::PANEL * 4.0,
-            style::ACCENT_HEIGHT,
-        ];
-        self.panel(accent, GOLD, radius::PIP);
+        let rect = [0.0, 0.0, width, height];
+        self.panel(rect, PANEL);
+        self.outline(rect, EDGE);
     }
 
-    pub(super) fn panel(&mut self, rect: [f32; 4], colour: UiColor, radius: f32) {
+    pub(super) fn panel(&mut self, rect: [f32; 4], colour: UiColor) {
         let node = self.ui.sized_box();
         self.place(
             node,
             rect,
             StylePatch {
                 background: Some(colour),
-                radius: Some(CornerRadius::all(radius * self.scale)),
                 pointer_events: Some(PointerEvents::None),
                 ..Default::default()
             },
         );
     }
 
+    /// A thin border around `rect`.
+    pub(super) fn outline(&mut self, rect: [f32; 4], colour: UiColor) {
+        self.thick_outline(rect, colour, style::EDGE_WIDTH);
+    }
+
+    /// A border `width` wide around `rect`.
+    fn thick_outline(&mut self, rect: [f32; 4], colour: UiColor, width: f32) {
+        let node = self.ui.sized_box();
+        let border = self.border(colour, width);
+        self.place(
+            node,
+            rect,
+            StylePatch {
+                border: Some(border),
+                pointer_events: Some(PointerEvents::None),
+                ..Default::default()
+            },
+        );
+    }
+
+    fn border(&self, colour: UiColor, width: f32) -> Border {
+        Border::solid(colour, width * self.scale)
+    }
+
+    /// A line of text at the left of `rect`, centred vertically.
     pub(super) fn text(&mut self, rect: [f32; 4], text: impl Into<String>, style: TextStyle) {
-        let node = self.ui.text(text);
+        self.aligned_text(rect, text, style, Align::Left);
+    }
+
+    /// A line of text centred in `rect`.
+    pub(super) fn centred_text(
+        &mut self,
+        rect: [f32; 4],
+        text: impl Into<String>,
+        style: TextStyle,
+    ) {
+        self.aligned_text(rect, text, style, Align::Centre);
+    }
+
+    fn aligned_text(
+        &mut self,
+        rect: [f32; 4],
+        text: impl Into<String>,
+        style: TextStyle,
+        align: Align,
+    ) {
+        let text = text.into();
+        let node = self.ui.alloc_node(Line { text, align });
         self.place(
             node,
             rect,
@@ -614,133 +548,102 @@ impl<'a> Screen<'a> {
         );
     }
 
-    /// A button with `label`. It takes clicks as `id`, or is drawn disabled without one,
-    /// and is filled gold while `selected`.
-    pub(super) fn button(&mut self, rect: [f32; 4], label: &str, id: Option<&str>, selected: bool) {
-        self.sized_button(rect, label, id, selected, style::BUTTON_TEXT_SIZE);
+    /// The image `texture` stretched over `rect` in its own colours. It lets clicks
+    /// through to whatever is under it.
+    fn art(&mut self, rect: UiRect, texture: &str) {
+        self.image(rect, texture, style::CARD_ART_TINT);
     }
 
-    /// The image `texture` stretched over `rect`, drawn at `opacity`. It lets clicks
-    /// through to whatever is under it.
-    pub(super) fn image(&mut self, rect: UiRect, texture: &str, opacity: f32) {
+    /// The image `texture` stretched over `rect` and tinted `tint`, which colours a white
+    /// icon. It lets clicks through to whatever is under it.
+    fn image(&mut self, rect: UiRect, texture: &str, tint: UiColor) {
         let node = self.ui.image(texture);
         self.place(
             node,
             corners(rect),
             StylePatch {
-                text_color: Some(style::ICON_TINT),
-                opacity: Some(opacity),
+                text_color: Some(tint),
                 pointer_events: Some(PointerEvents::None),
                 ..Default::default()
             },
         );
     }
 
-    /// A clickable tile over `rect` for icons drawn on top of it. It takes clicks as
-    /// `id`, or is drawn disabled without one, and is edged in gold while `selected`.
-    pub(super) fn tile(&mut self, rect: UiRect, id: Option<&str>, selected: bool) {
-        let mut node = self.ui.sized_box();
-        if let Some(id) = id {
-            node = node
-                .id(self.ui, id)
-                .hover_style(self.ui, hover_style(selected));
-        }
-        let look = TileLook::of(selected, id.is_some());
-        let events = if id.is_some() {
-            PointerEvents::Auto
+    /// A square button over `rect` for an icon drawn on top of it. It takes clicks as
+    /// `id`, or is drawn disabled without one, and is outlined in the accent colour while
+    /// `selected`.
+    fn tile(&mut self, rect: UiRect, id: Option<&str>, selected: bool) {
+        let node = self.ui.sized_box();
+        let look = if selected {
+            ButtonLook {
+                background: RAISED,
+                label: INK,
+                edge: ACCENT,
+            }
         } else {
-            PointerEvents::None
+            ButtonLook::of(false, id.is_some())
         };
-        self.place(
-            node,
-            corners(rect),
-            StylePatch {
-                background: Some(look.background),
-                border: Some(look.edge),
-                radius: Some(CornerRadius::all(radius::CONTROL * self.scale)),
-                pointer_events: Some(events),
-                ..Default::default()
-            },
-        );
+        let width = if selected {
+            style::SELECTED_EDGE_WIDTH
+        } else {
+            style::EDGE_WIDTH
+        };
+        let hover = ButtonLook::hovered(false);
+        self.clickable(node, corners(rect), id, self.patch(&look, width), hover);
     }
 
-    /// A button whose label is `text_size` high; see [`Self::button`].
-    pub(super) fn sized_button(
-        &mut self,
-        rect: [f32; 4],
-        label: &str,
-        id: Option<&str>,
-        selected: bool,
-        text_size: f32,
-    ) {
-        let mut node = self.ui.button(label);
-        if let Some(id) = id {
-            node = node
-                .id(self.ui, id)
-                .hover_style(self.ui, hover_style(selected));
-        }
+    /// A button with `label` in its middle. It takes clicks as `id`, or is drawn disabled
+    /// without one, and is filled with the accent colour while `selected`.
+    pub(super) fn button(&mut self, rect: [f32; 4], label: &str, id: Option<&str>, selected: bool) {
+        let node = self.ui.alloc_node(Line {
+            text: label.to_owned(),
+            align: Align::Centre,
+        });
         let look = ButtonLook::of(selected, id.is_some());
-        self.place(
-            node,
-            rect,
-            StylePatch {
-                background: Some(look.background),
-                text_color: Some(look.label),
-                border: Some(Border::solid(look.edge, style::EDGE_WIDTH)),
-                font_size: Some(text_size * self.scale),
-                radius: Some(CornerRadius::all(radius::CONTROL * self.scale)),
-                padding: Some(EdgeInsets::all(style::BUTTON_PADDING * self.scale)),
-                pointer_events: Some(if id.is_some() {
-                    PointerEvents::Auto
-                } else {
-                    PointerEvents::None
-                }),
-                ..Default::default()
-            },
-        );
+        let hover = ButtonLook::hovered(selected);
+        self.clickable(node, rect, id, self.patch(&look, style::EDGE_WIDTH), hover);
+    }
+
+    /// The style of a button with `look` and a border `width` wide.
+    fn patch(&self, look: &ButtonLook, width: f32) -> StylePatch {
+        StylePatch {
+            background: Some(look.background),
+            text_color: Some(look.label),
+            font_size: Some(LABEL.size * self.scale),
+            border: Some(self.border(look.edge, width)),
+            ..Default::default()
+        }
+    }
+
+    /// Places `node` drawn as `look`, taking clicks as `id` and drawn as `hover` under the
+    /// pointer, or taking none without an `id`.
+    fn clickable(
+        &mut self,
+        node: UiNodeHandle,
+        rect: [f32; 4],
+        id: Option<&str>,
+        look: StylePatch,
+        hover: ButtonLook,
+    ) {
+        let (node, events) = match id {
+            Some(id) => {
+                let hover = self.patch(&hover, style::EDGE_WIDTH);
+                let node = node.id(self.ui, id).hover_style(self.ui, hover);
+                (node, PointerEvents::Auto)
+            }
+            None => (node, PointerEvents::None),
+        };
+        let look = StylePatch {
+            pointer_events: Some(events),
+            ..look
+        };
+        self.place(node, rect, look);
     }
 }
 
 /// A rect in the `[x, y, width, height]` form [`Screen`] places nodes with.
 fn corners(rect: UiRect) -> [f32; 4] {
     [rect.min.x, rect.min.y, rect.width(), rect.height()]
-}
-
-/// The colours of a tile in one of its states.
-struct TileLook {
-    background: UiColor,
-    edge: Border,
-}
-
-impl TileLook {
-    fn of(selected: bool, enabled: bool) -> Self {
-        match (selected, enabled) {
-            (true, _) => Self {
-                background: CONTROL_HOVER,
-                edge: Border::solid(GOLD, style::SELECTED_EDGE_WIDTH),
-            },
-            (false, true) => Self {
-                background: CONTROL,
-                edge: Border::solid(CONTROL_EDGE, style::EDGE_WIDTH),
-            },
-            (false, false) => Self {
-                background: CONTROL_DISABLED,
-                edge: Border::solid(UiColor::TRANSPARENT, style::EDGE_WIDTH),
-            },
-        }
-    }
-}
-
-/// Under the pointer, an enabled button lights up and its edge turns gold.
-fn hover_style(selected: bool) -> StylePatch {
-    StylePatch {
-        background: (!selected).then_some(CONTROL_HOVER),
-        border: Some(Border::solid(
-            if selected { INK } else { GOLD },
-            style::EDGE_WIDTH,
-        )),
-        ..Default::default()
-    }
 }
 
 /// The colours of a button in one of its states.
@@ -754,20 +657,37 @@ impl ButtonLook {
     fn of(selected: bool, enabled: bool) -> Self {
         match (selected, enabled) {
             (true, _) => Self {
-                background: GOLD,
-                label: DARK,
-                edge: GOLD,
+                background: ACCENT,
+                label: ON_ACCENT,
+                edge: ACCENT,
             },
             (false, true) => Self {
-                background: CONTROL,
+                background: PANEL,
                 label: INK,
-                edge: CONTROL_EDGE,
+                edge: EDGE,
             },
             (false, false) => Self {
-                background: CONTROL_DISABLED,
-                label: LABEL_DISABLED,
-                edge: UiColor::TRANSPARENT,
+                background: PANEL,
+                label: DISABLED,
+                edge: EDGE_DISABLED,
             },
+        }
+    }
+
+    /// An enabled button under the pointer.
+    fn hovered(selected: bool) -> Self {
+        if selected {
+            Self {
+                background: ACCENT_HOVER,
+                label: ON_ACCENT,
+                edge: INK,
+            }
+        } else {
+            Self {
+                background: RAISED,
+                label: INK,
+                edge: ACCENT,
+            }
         }
     }
 }

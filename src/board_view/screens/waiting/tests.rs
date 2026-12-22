@@ -44,10 +44,10 @@ fn the_note_follows_the_dice_and_the_answers_to_a_trade() {
         let text = note(&state, false);
         assert!(
             next.iter()
-                .all(|&player| text.contains(name(&state, player))),
+                .all(|&player| text.contains(player_label(&state, player))),
             "{text}"
         );
         state.apply(&Action::decline_trade(next[0])).unwrap();
     }
-    assert!(note(&state, false).ends_with("to pick a trade partner"));
+    assert!(note(&state, false).ends_with("to pick a partner"));
 }

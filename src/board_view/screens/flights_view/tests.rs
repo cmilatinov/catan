@@ -37,6 +37,7 @@ fn granted_to_active(state: &GameState) -> Flights {
 /// The play screen's layout with `flights` in the air from `origin`.
 fn play_layout(
     state: &GameState,
+    seat: LocalSeat,
     flights: &Flights,
     origin: &dyn Fn(TileId) -> Option<UiPoint>,
 ) -> calyx_engine::ui::LayoutNode {
@@ -53,10 +54,11 @@ fn play_layout(
         robber: &robber,
     };
     let turn = TurnView {
-        seat: LocalSeat::HotSeat,
+        seat,
         build: None,
         tumbling: false,
         hovered: None,
+        spot: None,
         arriving: ResourceCounts::default(),
         drag: crate::board_view::card_drag::CardDrag::default(),
     };
@@ -77,7 +79,7 @@ fn play_layout(
 fn a_click_on_the_phase_button_reaches_it_while_a_card_flies_over_it() {
     let state = after_setup(7);
     let flights = granted_to_active(&state);
-    let button = play_layout(&state, &flights, &|_| None)
+    let button = play_layout(&state, LocalSeat::HotSeat, &flights, &|_| None)
         .find(&ElementId::new(ROLL))
         .map(|node| node.rect)
         .expect("the roll button before the roll");
@@ -95,7 +97,10 @@ fn a_click_on_the_phase_button_reaches_it_while_a_card_flies_over_it() {
         flying.cards.iter().any(|card| card.rect.contains(under)),
         "a card is in the air over the button"
     );
-    let path = hit_test_path(&play_layout(&state, &flights, &origin), under);
+    let path = hit_test_path(
+        &play_layout(&state, LocalSeat::HotSeat, &flights, &origin),
+        under,
+    );
     assert_eq!(
         path.and_then(|path| path.last().cloned()),
         Some(ElementId::new(ROLL))
@@ -151,7 +156,7 @@ fn a_card_flying_to_another_player_lands_on_their_scoreboard_row() {
         at_screen(&state, &hand),
         &flight,
     );
-    assert_eq!(pose.rect, scoreboard_card(viewport(), other));
+    assert_eq!(pose.rect, landing_card(viewport(), other));
     assert_eq!(pose.rotation, 0.0);
 }
 
@@ -161,4 +166,18 @@ fn at_screen<'a>(state: &GameState, hand: &'a HandLayout) -> HandAtScreen<'a> {
         player: state.active_player(),
         hand,
     }
+}
+
+#[test]
+fn an_own_screen_takes_no_turn_clicks_while_others_choose() {
+    let state = after_setup(7);
+    let active = state.active_player();
+    let other = PlayerId::from_index((active.index() + 1) % 3);
+    let roll = |seat| {
+        play_layout(&state, seat, &Flights::default(), &|_| None)
+            .find(&ElementId::new(ROLL))
+            .is_some()
+    };
+    assert!(roll(LocalSeat::Fixed(active)));
+    assert!(!roll(LocalSeat::Fixed(other)));
 }

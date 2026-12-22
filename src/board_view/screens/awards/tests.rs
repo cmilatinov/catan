@@ -1,4 +1,5 @@
 use super::*;
+use crate::board_view::test_games::after_setup;
 use crate::rules::{PlayerColour, Seed};
 
 fn new_game() -> GameState {
@@ -7,49 +8,30 @@ fn new_game() -> GameState {
 }
 
 #[test]
-fn a_new_game_has_both_awards_unclaimed() {
+fn nobody_holds_an_award_in_a_new_game() {
     let state = new_game();
-    for award in Award::ALL {
-        assert_eq!(
-            award.standing(&state),
-            Standing {
-                holder: None,
-                count: 0
-            }
-        );
+    for seat in 0..state.players().len() {
+        let player = PlayerId::from_index(seat);
+        assert!(Award::held_by(&state, player).is_empty());
     }
-    let road = Award::LongestRoad.summary(Award::LongestRoad.standing(&state), None);
-    assert_eq!(road, "Longest Road · unclaimed · needs Road 5");
-    let army = Award::LargestArmy.summary(Award::LargestArmy.standing(&state), None);
-    assert_eq!(army, "Largest Army · unclaimed · needs Knights 3");
 }
 
 #[test]
-fn a_held_award_names_the_holder_count_and_points() {
-    let standing = Standing {
-        holder: Some(PlayerId::from_index(1)),
-        count: 6,
-    };
-    assert_eq!(
-        Award::LongestRoad.summary(standing, Some("Blue")),
-        "Longest Road · Player 2 · Blue · Road 6 · +2 pts"
-    );
-    let standing = Standing {
-        holder: Some(PlayerId::from_index(0)),
-        count: 3,
-    };
-    assert_eq!(
-        Award::LargestArmy.summary(standing, Some("Red")),
-        "Largest Army · Player 1 · Red · Knights 3 · +2 pts"
-    );
+fn an_unclaimed_award_says_what_it_takes() {
+    let state = after_setup(7);
+    let player = PlayerId::from_index(0);
+    assert_eq!(Award::LongestRoad.standing(&state, player), "1 · needs 5");
+    assert_eq!(Award::LargestArmy.standing(&state, player), "0 · needs 3");
 }
 
 #[test]
-fn counts_start_at_zero_for_every_player() {
-    let state = new_game();
-    for index in 0..state.players().len() {
-        let player = PlayerId::from_index(index);
-        assert_eq!(Award::LongestRoad.count(&state, player), 0);
-        assert_eq!(Award::LargestArmy.count(&state, player), 0);
-    }
+fn only_the_holders_row_shows_the_points() {
+    let holder = PlayerId::from_index(1);
+    let other = PlayerId::from_index(0);
+    let count = 6;
+    assert_eq!(
+        Award::LongestRoad.describe(count, Some(holder), holder),
+        "6 · +2 points"
+    );
+    assert_eq!(Award::LongestRoad.describe(count, Some(holder), other), "6");
 }

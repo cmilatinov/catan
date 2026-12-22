@@ -261,7 +261,7 @@ impl HandLayout {
 /// Card sizes and spacing at a 1080-pixel-high viewport; they scale with the height.
 mod metrics {
     /// A resting card's height.
-    pub(super) const CARD_HEIGHT: f32 = 210.0;
+    pub(super) const CARD_HEIGHT: f32 = 170.0;
     /// A card's width over its height, as the card art frames it.
     pub(super) const CARD_ASPECT: f32 = 848.0 / 993.0;
     /// The widest step between neighbouring cards, as a share of a card's width.
@@ -270,12 +270,12 @@ mod metrics {
     /// share of a card's width.
     pub(super) const DEVELOPMENT_GAP: f32 = 0.3;
     /// The widest the fan grows before it squeezes its cards tighter.
-    pub(super) const MAX_FAN_WIDTH: f32 = 1000.0;
+    pub(super) const MAX_FAN_WIDTH: f32 = 860.0;
     /// The space between the fan and the area's sides.
     pub(super) const MARGIN: f32 = 18.0;
     /// The space under the middle of the fan, which leaves room for the arc and tilt
     /// of the outer cards.
-    pub(super) const BOTTOM_MARGIN: f32 = 44.0;
+    pub(super) const BOTTOM_MARGIN: f32 = 32.0;
     /// The tilt of a card one reference distance from the fan's centre, in radians.
     pub(super) const TILT: f32 = 0.11;
     /// How far a card one reference distance from the centre drops below the middle.
@@ -283,11 +283,11 @@ mod metrics {
     /// The reference distance for the tilt and the drop.
     pub(super) const ARC_REACH: f32 = 500.0;
     /// How much bigger a hovered card is drawn.
-    pub(super) const HOVER_SCALE: f32 = 1.45;
+    pub(super) const HOVER_SCALE: f32 = 1.6;
     /// How far a hovered card's bottom edge rises.
-    pub(super) const HOVER_LIFT: f32 = 40.0;
+    pub(super) const HOVER_LIFT: f32 = 30.0;
     /// How far a selected card rises out of the fan.
-    pub(super) const SELECT_LIFT: f32 = 52.0;
+    pub(super) const SELECT_LIFT: f32 = 42.0;
     /// The height the metrics are given at.
     pub(super) const REFERENCE_HEIGHT: f32 = 1080.0;
 }

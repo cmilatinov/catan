@@ -26,17 +26,20 @@ use super::hand::CardId;
 use super::local_seat::LocalSeat;
 use super::pieces::{pick_pointer, PLACE_ACTION};
 use super::screens::{
-    self, colour_name, dialog_title, handover, player_label, resource_name, HudPointer, Screen,
+    self, dialog_title, handover, player_label, resource_name, HudPointer, Screen, BUTTON_HEIGHT,
+    DIALOG_PADDING,
 };
-use super::style::{radius, HIGHLIGHT, NOTE};
+use super::style::LABEL;
 use super::{model_transform, BoardView, Finish, ViewResult, TILE_RADIUS, TILE_TOP};
 
 mod discard;
 use discard::{DiscardHand, PICKED_ROW};
 
-const STEAL_WIDTH: f32 = 460.0;
-const VICTIM_TOP: f32 = 120.0;
-const VICTIM_HEIGHT: f32 = 50.0;
+const STEAL_WIDTH: f32 = 320.0;
+const VICTIM_TOP: f32 = 54.0;
+const VICTIM_STEP: f32 = 44.0;
+const VICTIM_SWATCH: f32 = 12.0;
+const OUTCOME_HEIGHT: f32 = 140.0;
 /// How far from a tile's centre a click still picks the tile.
 const TILE_PICK_RADIUS: f32 = TILE_RADIUS * 0.85;
 const ROBBER_SCALE: f32 = TILE_RADIUS * 0.009;
@@ -287,7 +290,7 @@ impl RobberDialog {
             Self::PassTo { player } => {
                 let note = format!(
                     "{} holds too many cards and discards {}.",
-                    player_label(player),
+                    player_label(state, player),
                     state.cards_to_discard(player)
                 );
                 Some(handover(
@@ -323,27 +326,25 @@ fn pick_tile(grid: &HexGrid, point: PlanePoint) -> Option<TileId> {
 /// The players the active player may rob, each with their colour and card count.
 fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
     let victims = state.legal_steal_targets();
-    let height = VICTIM_TOP + VICTIM_HEIGHT * victims.len() as f32 + 14.0;
+    let height = VICTIM_TOP + VICTIM_STEP * victims.len() as f32 + 12.0;
     let mut screen = Screen::centered(ui, viewport, STEAL_WIDTH, height);
     screen.frame(STEAL_WIDTH, height);
     let thief = state.active_player();
-    let title = format!("{} steals a card", player_label(thief));
-    dialog_title(&mut screen, state, thief, &title);
-    let note = "Pick a player with a building next to the robber.";
-    screen.text([25.0, 72.0, 410.0, 26.0], note, NOTE);
+    dialog_title(&mut screen, state, thief, "Steal a card from");
     for (slot, victim) in victims.into_iter().enumerate() {
         let player = state.player(victim);
         let label = format!(
-            "{} · {} · {} cards",
-            player_label(victim),
-            colour_name(player.colour),
+            "{} · {} cards",
+            player_label(state, victim),
             player.hand.total()
         );
-        let y = VICTIM_TOP + VICTIM_HEIGHT * slot as f32;
+        let y = VICTIM_TOP + VICTIM_STEP * slot as f32;
         let id = RobberClick::Victim(victim).id();
-        let swatch = screens::colour_swatch(player.colour);
-        screen.panel([25.0, y + 13.0, 14.0, 14.0], swatch, radius::SWATCH);
-        let rect = [49.0, y, STEAL_WIDTH - 74.0, 40.0];
+        let swatch_top = y + (BUTTON_HEIGHT - VICTIM_SWATCH) * 0.5;
+        let swatch = [DIALOG_PADDING, swatch_top, VICTIM_SWATCH, VICTIM_SWATCH];
+        screen.panel(swatch, screens::colour_swatch(player.colour));
+        let left = DIALOG_PADDING + VICTIM_SWATCH + 10.0;
+        let rect = [left, y, STEAL_WIDTH - DIALOG_PADDING - left, BUTTON_HEIGHT];
         screen.button(rect, &label, Some(&id), false);
     }
     screen.root
@@ -362,11 +363,11 @@ fn outcome_view(
             victim,
             resource,
         } => (
-            format!("{} stole a card", player_label(thief)),
+            format!("{} stole a card", player_label(state, thief)),
             format!(
                 "Took 1 {} from {}.",
                 resource_name(resource),
-                player_label(victim)
+                player_label(state, victim)
             ),
         ),
         RobberOutcome::NothingToSteal => (
@@ -374,12 +375,14 @@ fn outcome_view(
             "Nobody next to that tile can be robbed.".to_owned(),
         ),
     };
-    let mut screen = Screen::centered(ui, viewport, STEAL_WIDTH, 196.0);
-    screen.frame(STEAL_WIDTH, 196.0);
+    let mut screen = Screen::centered(ui, viewport, STEAL_WIDTH, OUTCOME_HEIGHT);
+    screen.frame(STEAL_WIDTH, OUTCOME_HEIGHT);
     dialog_title(&mut screen, state, active, &title);
-    screen.text([25.0, 76.0, 410.0, 26.0], note, HIGHLIGHT);
+    let width = STEAL_WIDTH - 2.0 * DIALOG_PADDING;
+    screen.text([DIALOG_PADDING, 48.0, width, 24.0], note, LABEL);
     let id = RobberClick::Continue.id();
-    screen.button([25.0, 128.0, 410.0, 42.0], "Continue", Some(&id), true);
+    let rect = [DIALOG_PADDING, 84.0, width, BUTTON_HEIGHT];
+    screen.button(rect, "Continue", Some(&id), true);
     screen.root
 }
 
