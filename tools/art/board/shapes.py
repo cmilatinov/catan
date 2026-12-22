@@ -1,4 +1,4 @@
-"""Mesh parts and noise shared by the board art scenes. A tile's outer radius is 1."""
+"""Mesh parts and noise shared by the board art scenes."""
 
 import math
 from dataclasses import dataclass, field
@@ -7,8 +7,6 @@ from functools import lru_cache
 import bmesh
 import bpy
 import numpy as np
-
-ROOT3 = math.sqrt(3.0)
 
 
 def rgb(code):
@@ -50,22 +48,14 @@ def noise(x, y, seed):
     return (low * (1 - v) + high * v) * 1.5
 
 
-def fbm(x, y, seed, scale=1.0, octaves=4, ridged=False):
+def fbm(x, y, seed, scale=1.0, octaves=4):
     x, y = np.asarray(x, float) * scale, np.asarray(y, float) * scale
     total, weight, amplitude = 0.0, 0.0, 1.0
     for octave in range(octaves):
         layer = noise(x + 13.7 * octave, y - 7.3 * octave, seed + octave)
-        if ridged:
-            layer = 1.0 - 2.0 * np.abs(layer)
         total, weight = total + layer * amplitude, weight + amplitude
         x, y, amplitude = x * 2.03, y * 2.03, amplitude * 0.5
     return total / weight
-
-
-def hex_distance(x, y):
-    """Distance from the centre in apothems: 1 on the edge of a pointy-top hex."""
-    x, y = np.abs(x), np.abs(y)
-    return np.maximum(x, 0.5 * x + 0.5 * ROOT3 * y) / (0.5 * ROOT3)
 
 
 @dataclass
@@ -190,38 +180,3 @@ def lumpy_ball(rng, subdivisions=3, roughness=0.25, scale=1.6):
     seed = int(rng.integers(1 << 30))
     offset = fbm(points[:, 0] + points[:, 2] * 1.7, points[:, 1] - points[:, 2], seed, scale)
     return points * (1.0 + roughness * offset)[:, None], faces
-
-
-def box(size, colour, roughness=0.85, bevel=0.12):
-    """A box standing on the ground with bevelled top edges."""
-    half = np.asarray(size, float) / 2.0
-    cut = bevel * half.min()
-    outline = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
-    levels = [(0.0, 0.0), (size[2] - cut, 0.0), (size[2], cut)]
-    points = np.concatenate(
-        [
-            np.column_stack([outline * (half[:2] - inset), np.full(4, z)])
-            for z, inset in levels
-        ]
-    )
-    quads = [
-        [ring * 4 + i, ring * 4 + (i + 1) % 4, ring * 4 + 4 + (i + 1) % 4, ring * 4 + 4 + i]
-        for ring in range(2)
-        for i in range(4)
-    ]
-    quads.append([8, 9, 10, 11])
-    return Part.new(points, triangles(quads), colour, roughness, smooth=False)
-
-
-def spread(rng, count, spacing, inside, attempts=60):
-    """Up to `count` points at least `spacing` apart for which `inside(x, y)` holds."""
-    points = []
-    for _ in range(count * attempts):
-        x, y = rng.uniform(-1.0, 1.0, 2)
-        if not inside(x, y):
-            continue
-        if all(math.hypot(x - px, y - py) >= spacing for px, py in points):
-            points.append((x, y))
-            if len(points) == count:
-                break
-    return points
