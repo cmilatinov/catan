@@ -626,6 +626,8 @@ fn every_roll_of_two_faces_is_taken_and_its_total_decides_the_phase() {
                 }
             );
             assert_eq!(state.last_roll(), Some(dice));
+            assert_eq!(state.roll_counts().of(dice.total()), 1);
+            assert_eq!(state.roll_counts().rolls(), 1);
             let expected = if dice.total() == 7 {
                 Phase::Robber(RobberStep::Move)
             } else {
