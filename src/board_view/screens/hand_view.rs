@@ -185,14 +185,17 @@ fn tilted(ui: &mut UiArena, card: &DrawnCard, rect: UiRect) -> UiNodeHandle {
 }
 
 /// `node` sized to `rect` and placed at its top left, relative to its parent, without
-/// taking pointer events: the layout hit-tests the hand itself.
+/// taking pointer events: the layout hit-tests the hand itself. The UI shrinks a node to the
+/// room its margins leave it, so the negative ones keep a card whole that hangs over the
+/// screen's edge, as the outer cards of a large hand do.
 fn placed(ui: &mut UiArena, node: UiNodeHandle, rect: UiRect) -> UiNodeHandle {
     node.margin(
         ui,
         EdgeInsets {
             left: rect.min.x,
             top: rect.min.y,
-            ..EdgeInsets::ZERO
+            right: -rect.max.x,
+            bottom: -rect.max.y,
         },
     )
     .width(ui, UiLength::Px(rect.width()))
