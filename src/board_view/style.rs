@@ -1,7 +1,7 @@
 //! The HUD's colors and text styles, named by role. Every screen and dialog draws with
 //! these and never with a size or color of its own; `docs/UI.md` has the rules.
 
-use calyx_engine::ui::UiColor;
+use calyx_engine::ui::{UiColor, UiFont};
 
 use crate::rules::PlayerColor;
 
@@ -63,13 +63,14 @@ pub(super) const SELECTED_BORDER_WIDTH: f32 = 2.0;
 /// A size and color for a line of HUD text.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct TextStyle {
+    pub(super) font: UiFont,
     pub(super) size: f32,
     pub(super) color: UiColor,
 }
 
 impl TextStyle {
-    const fn new(size: f32, color: UiColor) -> Self {
-        Self { size, color }
+    const fn new(font: UiFont, size: f32, color: UiColor) -> Self {
+        Self { font, size, color }
     }
 
     /// The same size in another color, for text whose color carries a state.
@@ -79,19 +80,19 @@ impl TextStyle {
 }
 
 /// The win screen's headline.
-pub(super) const DISPLAY: TextStyle = TextStyle::new(24.0, FOREGROUND);
+pub(super) const DISPLAY: TextStyle = TextStyle::new(UiFont::Bold, 24.0, FOREGROUND);
 /// A dialog, screen or tooltip title.
-pub(super) const TITLE: TextStyle = TextStyle::new(18.0, FOREGROUND);
+pub(super) const TITLE: TextStyle = TextStyle::new(UiFont::Bold, 18.0, FOREGROUND);
 /// A name, a count or a button's label.
-pub(super) const LABEL: TextStyle = TextStyle::new(16.0, FOREGROUND);
+pub(super) const LABEL: TextStyle = TextStyle::new(UiFont::Medium, 16.0, FOREGROUND);
 /// An explanation, a dialog's status line or a secondary count.
-pub(super) const NOTE: TextStyle = TextStyle::new(16.0, MUTED_FOREGROUND);
+pub(super) const NOTE: TextStyle = TextStyle::new(UiFont::Regular, 16.0, MUTED_FOREGROUND);
 /// Small print: column headers and the captions under cards.
-pub(super) const CAPTION: TextStyle = TextStyle::new(14.0, MUTED_FOREGROUND);
+pub(super) const CAPTION: TextStyle = TextStyle::new(UiFont::Regular, 14.0, MUTED_FOREGROUND);
 /// What a mouse button does, beside its icon.
-pub(super) const HINT: TextStyle = TextStyle::new(12.0, MUTED_FOREGROUND);
+pub(super) const HINT: TextStyle = TextStyle::new(UiFont::Regular, 12.0, MUTED_FOREGROUND);
 /// The count on a badge.
-pub(super) const BADGE: TextStyle = TextStyle::new(14.0, PRIMARY_FOREGROUND);
+pub(super) const BADGE: TextStyle = TextStyle::new(UiFont::Bold, 14.0, PRIMARY_FOREGROUND);
 
 /// The swatch color of a player color.
 pub(super) fn color_swatch(color: PlayerColor) -> UiColor {

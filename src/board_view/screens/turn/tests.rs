@@ -1,5 +1,13 @@
+use calyx_engine::ui::UiArena;
+
 use super::*;
 use crate::board_view::test_games::{after_setup, play_until};
+
+/// How wide `text` is as a label, in HUD units.
+fn label_width(text: &str) -> f32 {
+    let size = UiArena::default().measure_text(LABEL.font, LABEL.size, text);
+    size.width
+}
 
 #[test]
 fn dice_show_only_once_the_active_player_rolled() {
@@ -105,11 +113,11 @@ fn a_click_on_any_hud_part_is_not_a_board_pick() {
 fn the_prompt_box_follows_its_text_and_ends_with_the_phase_button() {
     let viewport = viewport(1920.0, 1080.0);
     let phase = phase_rect(viewport);
-    let short = prompt_rect(viewport, "Rolled 8");
+    let short = prompt_rect(viewport, label_width("Rolled 8"));
     assert_eq!(short.width(), phase.width());
-    let long = prompt_rect(viewport, "Rolled 7 · Players 2, 3, 4 discard");
+    let long = prompt_rect(viewport, label_width("Rolled 7 · Players 2, 3, 4 discard"));
     assert!(long.width() > short.width() && long.width() < PROMPT_MAX_WIDTH);
-    let longest = prompt_rect(viewport, &"a".repeat(200));
+    let longest = prompt_rect(viewport, label_width(&"a".repeat(200)));
     assert_eq!(longest.width(), PROMPT_MAX_WIDTH);
     for rect in [short, long, longest] {
         assert_eq!(rect.max.x, phase.max.x);
@@ -204,8 +212,10 @@ fn an_own_screen_shows_its_players_hand_on_every_turn() {
 
 #[test]
 fn every_prompt_fits_its_box_on_one_line() {
+    let ui = UiArena::default();
     let fits = |prompt: &str| {
-        let width = estimated_width(prompt, LABEL.size) + 2.0 * PROMPT_PADDING;
+        let text = ui.measure_text(LABEL.font, LABEL.size, prompt).width;
+        let width = text + 2.0 * PROMPT_PADDING;
         assert!(width <= PROMPT_MAX_WIDTH, "{prompt:?} is {width} wide");
     };
     play_until(after_setup(7), |state| {

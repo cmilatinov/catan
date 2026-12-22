@@ -5,7 +5,6 @@ use calyx_engine::ui::{UiPoint, UiRect, UiSize};
 
 use super::super::style::{HINT, LABEL, MUTED_FOREGROUND, PRIMARY};
 use super::button::ButtonRole;
-use super::line::estimated_width;
 use super::{corners, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
 
 const ACTION_MIN_WIDTH: f32 = 96.0;
@@ -82,24 +81,25 @@ impl FooterAction {
         }
     }
 
-    fn width(&self) -> f32 {
-        let label = estimated_width(&self.label, LABEL.size);
+    /// How wide the button of a label `label` wide is.
+    fn width(label: f32) -> f32 {
         (label + 2.0 * ACTION_PADDING).max(ACTION_MIN_WIDTH)
     }
 }
 
-/// Where each of `actions` goes in a dialog `width` wide: from `top`, in order, the last
-/// one against the right padding. They narrow alike where they would not fit.
-fn action_rects(width: f32, top: f32, actions: &[FooterAction]) -> Vec<UiRect> {
-    let gaps = ACTION_GAP * actions.len().saturating_sub(1) as f32;
-    let wanted: f32 = actions.iter().map(FooterAction::width).sum();
+/// Where each action goes in a dialog `width` wide, given how wide their `labels` are: from
+/// `top`, in order, the last one against the right padding. They narrow alike where they
+/// would not fit.
+fn action_rects(width: f32, top: f32, labels: &[f32]) -> Vec<UiRect> {
+    let gaps = ACTION_GAP * labels.len().saturating_sub(1) as f32;
+    let widths = labels.iter().map(|&label| FooterAction::width(label));
+    let wanted: f32 = widths.clone().sum();
     let room = width - 2.0 * DIALOG_PADDING - gaps;
     let fit = (room / wanted).min(1.0);
     let mut left = width - DIALOG_PADDING - gaps - wanted * fit;
-    actions
-        .iter()
+    widths
         .map(|action| {
-            let size = UiSize::new(action.width() * fit, BUTTON_HEIGHT);
+            let size = UiSize::new(action * fit, BUTTON_HEIGHT);
             let rect = UiRect::from_min_size(UiPoint::new(left, top), size);
             left = rect.max.x + ACTION_GAP;
             rect
@@ -107,14 +107,13 @@ fn action_rects(width: f32, top: f32, actions: &[FooterAction]) -> Vec<UiRect> {
         .collect()
 }
 
-/// Where each of `hints` goes, icon and text together: from the left padding, level with
-/// the middle of the actions from `top`.
-fn hint_rects(top: f32, hints: &[Hint]) -> Vec<UiRect> {
+/// Where each hint goes, icon and text together, given how wide their `texts` are: from the
+/// left padding, level with the middle of the actions from `top`.
+fn hint_rects(top: f32, texts: &[f32]) -> Vec<UiRect> {
     let mut left = DIALOG_PADDING;
-    hints
+    texts
         .iter()
-        .map(|hint| {
-            let text = estimated_width(hint.action, HINT.size);
+        .map(|text| {
             let size = UiSize::new(HINT_ICON.width + HINT_ICON_GAP + text, BUTTON_HEIGHT);
             let rect = UiRect::from_min_size(UiPoint::new(left, top), size);
             left = rect.max.x + HINT_GAP;
@@ -132,10 +131,19 @@ impl Screen<'_> {
         hints: &[Hint],
         actions: &[FooterAction],
     ) {
-        for (hint, rect) in hints.iter().zip(hint_rects(top, hints)) {
+        let measure = |text: &str, style| self.text_width(text, style);
+        let texts: Vec<f32> = hints
+            .iter()
+            .map(|hint| measure(hint.action, HINT))
+            .collect();
+        let labels: Vec<f32> = actions
+            .iter()
+            .map(|action| measure(&action.label, LABEL))
+            .collect();
+        for (hint, rect) in hints.iter().zip(hint_rects(top, &texts)) {
             self.hint(*hint, rect);
         }
-        for (action, rect) in actions.iter().zip(action_rects(width, top, actions)) {
+        for (action, rect) in actions.iter().zip(action_rects(width, top, &labels)) {
             let id = action.id.as_deref();
             self.button(corners(rect), &action.label, id, action.role);
         }
@@ -154,16 +162,23 @@ impl Screen<'_> {
 
 #[cfg(test)]
 mod tests {
+    use calyx_engine::ui::UiArena;
+
+    use super::super::super::style::TextStyle;
     use super::*;
 
     const WIDTH: f32 = 620.0;
     const TOP: f32 = 172.0;
 
-    fn offer() -> [FooterAction; 2] {
-        [
-            FooterAction::secondary("Cancel", Some("cancel")),
-            FooterAction::primary("Offer", Some("offer")),
-        ]
+    /// How wide each of `texts` is in `style`.
+    fn widths(texts: &[&str], style: TextStyle) -> Vec<f32> {
+        let ui = UiArena::default();
+        let width = |text: &&str| ui.measure_text(style.font, style.size, text).width;
+        texts.iter().map(width).collect()
+    }
+
+    fn offer() -> Vec<f32> {
+        widths(&["Cancel", "Offer"], LABEL)
     }
 
     #[test]
@@ -176,16 +191,7 @@ mod tests {
 
     #[test]
     fn the_hints_start_at_the_bottom_left_and_keep_clear_of_the_actions() {
-        let hints = [
-            Hint {
-                button: MouseButton::Left,
-                action: "Raise count",
-            },
-            Hint {
-                button: MouseButton::Right,
-                action: "Lower count",
-            },
-        ];
+        let hints = widths(&["Raise count", "Lower count"], HINT);
         let rects = hint_rects(TOP, &hints);
         assert_eq!(rects[0].min.x, DIALOG_PADDING);
         assert!(rects[0].max.x < rects[1].min.x);
@@ -194,11 +200,15 @@ mod tests {
 
     #[test]
     fn many_actions_narrow_to_fit_the_dialog() {
-        let mut actions = vec![FooterAction::destructive("Withdraw", Some("withdraw"))];
-        for name in ["Bartholomew", "Wilhelmina", "Maximilian"] {
-            let label = format!("Trade with {name}");
-            actions.push(FooterAction::primary(label, Some(name)));
-        }
+        let actions = widths(
+            &[
+                "Withdraw",
+                "Trade with Bartholomew",
+                "Trade with Wilhelmina",
+                "Trade with Maximilian",
+            ],
+            LABEL,
+        );
         let rects = action_rects(WIDTH, TOP, &actions);
         assert!((rects[0].min.x - DIALOG_PADDING).abs() < 0.01);
         assert!((rects[3].max.x - (WIDTH - DIALOG_PADDING)).abs() < 0.01);
