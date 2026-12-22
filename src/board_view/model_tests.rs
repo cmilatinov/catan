@@ -96,3 +96,31 @@ fn the_tile_and_token_meet_the_heights_they_are_placed_at() {
     let token = Model::load("token");
     assert!(close(token.y.high, 0.088366) && close(token.y.low, -0.088366));
 }
+
+/// In an OBJ file a picture coordinate `v` of 0 is the bottom of the picture.
+#[test]
+fn the_tile_shows_its_picture_the_right_way_up() {
+    let model = include_str!("../../assets/models/tile.obj");
+    let values = |keyword: &str| -> Vec<Vec<f32>> {
+        let lines = model.lines().filter_map(|line| line.strip_prefix(keyword));
+        lines
+            .map(|line| {
+                line.split_whitespace()
+                    .map(|n| n.parse().unwrap())
+                    .collect()
+            })
+            .collect()
+    };
+    let (places, picture) = (values("v "), values("vt "));
+    let corners = model
+        .lines()
+        .filter_map(|line| line.strip_prefix("f "))
+        .flat_map(|face| face.split(' '));
+    for corner in corners {
+        let indices: Vec<usize> = corner.split('/').map(|n| n.parse().unwrap()).collect();
+        let (place, spot) = (&places[indices[0] - 1], &picture[indices[1] - 1]);
+        // The players sit towards -Z, so that side shows the picture's bottom.
+        assert!(place[2].abs() < 0.1 || (place[2] > 0.0) == (spot[1] > 0.5));
+        assert!(place[0].abs() < 0.1 || (place[0] > 0.0) == (spot[0] > 0.5));
+    }
+}
