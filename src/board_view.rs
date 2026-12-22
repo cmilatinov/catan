@@ -57,6 +57,7 @@ mod test_games;
 mod test_table;
 mod trade_hand;
 mod trade_tabs;
+mod upcoming;
 use std::collections::VecDeque;
 
 use animation::Flights;
@@ -75,6 +76,7 @@ use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
 use robber::{pick_tile, RobberDialog, RobberFlow};
 use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, LEAVE_ONLINE, NEW_GAME};
+use upcoming::Upcoming;
 
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
@@ -102,6 +104,10 @@ pub struct BoardController {
     #[serde(skip)]
     #[reflect_skip]
     session: Option<BoardSession>,
+    /// The game that takes the table once it is loaded.
+    #[serde(skip)]
+    #[reflect_skip]
+    upcoming: Option<Upcoming>,
     /// The online game this machine hosts or joined, instead of a hot-seat one.
     #[serde(skip)]
     #[reflect_skip]
@@ -515,6 +521,7 @@ impl ComponentHud for BoardController {
                 return screens::online_note(ui, viewport, note);
             }
             let screen = match &controller.session {
+                None if controller.starting() => Upcoming::hud(ui, viewport),
                 None => match controller.online.lobby() {
                     Some(lobby) => lobby.hud(ui, viewport),
                     None => controller.front.hud(ui, viewport),
@@ -569,11 +576,12 @@ impl BoardController {
         if self.session.is_none() {
             self.ensure_backdrop(ctx);
         }
+        self.start_upcoming(ctx);
         drift_camera(ctx.scene, self.session.is_none());
         match self.session.as_ref().map(|session| session.state.phase()) {
-            None if paused => {}
+            None if paused || self.starting() => {}
             None if self.online.lobby().is_some() => self.update_lobby(resources, input),
-            None => self.update_front(ctx, resources, input),
+            None => self.update_front(resources, input),
             Some(Phase::GameOver { .. }) => {
                 if input.hud_clicked(NEW_GAME) {
                     self.close_game(ctx, &mut resources.network);
@@ -584,14 +592,9 @@ impl BoardController {
     }
 
     /// The menu, the local game's setup and the online forms.
-    fn update_front(
-        &mut self,
-        ctx: &mut ComponentEventContext<'_>,
-        resources: &mut Resources,
-        input: &Input,
-    ) {
+    fn update_front(&mut self, resources: &mut Resources, input: &Input) {
         match self.front.update(input) {
-            Some(FrontCommand::StartLocal) => self.start_local(ctx),
+            Some(FrontCommand::StartLocal) => self.start_local(),
             Some(FrontCommand::OpenOnline { launch }) => {
                 self.open_online(&launch, &mut resources.network);
             }
@@ -622,19 +625,49 @@ impl BoardController {
         }
     }
 
+    /// Whether a game is on its way to the table, from the moment its players started it.
+    fn starting(&self) -> bool {
+        self.session.is_none() && (self.upcoming.is_some() || self.online.match_started())
+    }
+
     /// Starts a local game on the board behind the setup.
-    fn start_local(&mut self, ctx: &mut ComponentEventContext<'_>) {
+    fn start_local(&mut self) {
         let backdrop = self.backdrop.as_ref();
         let seed = backdrop.map_or_else(randomness::game_seed, |backdrop| backdrop.seed);
-        let session = GameState::with_seats(&self.front.setup().players(), seed)
-            .map_err(Into::into)
-            .and_then(|state| Self::spawn_session(ctx, state, LocalSeat::HotSeat));
-        match session {
-            Ok(session) => self.begin(ctx, session),
+        match GameState::with_seats(&self.front.setup().players(), seed) {
+            Ok(state) => self.upcoming = Some(Upcoming::new(state, LocalSeat::HotSeat)),
             Err(error) => {
                 self.front.start_failed();
-                eprintln!("Catan board could not be created: {error}");
+                eprintln!("Catan game could not be created: {error}");
             }
+        }
+    }
+
+    /// Puts the upcoming game on the table once it is ready.
+    fn start_upcoming(&mut self, ctx: &mut ComponentEventContext<'_>) {
+        let assets = ctx.registries.assets();
+        let Some(upcoming) = self.upcoming.take_if(|upcoming| upcoming.ready(assets)) else {
+            return;
+        };
+        let seat = upcoming.seat;
+        match Self::spawn_session(ctx, upcoming.state, seat) {
+            Ok(mut session) => {
+                session.arrived = upcoming.arrived;
+                self.begin(ctx, session);
+            }
+            Err(error) => self.board_failed(seat, error.as_ref()),
+        }
+    }
+
+    /// Says on the screen the game started from that its board could not be made.
+    fn board_failed(&mut self, seat: LocalSeat, error: &dyn std::error::Error) {
+        let problem = format!("The board could not be created: {error}");
+        match seat {
+            LocalSeat::HotSeat => {
+                self.front.start_failed();
+                eprintln!("{problem}");
+            }
+            LocalSeat::Fixed(_) => self.online.fail(problem),
         }
     }
 
@@ -658,6 +691,7 @@ impl BoardController {
             .inspect_err(|error| eprintln!("Catan menu board could not be created: {error}"))
             .ok();
         self.backdrop = Some(Backdrop { seed, root });
+        upcoming::load(ctx.registries.assets());
     }
 
     /// The board of `state` without its pieces.
@@ -715,16 +749,14 @@ impl BoardController {
             match event {
                 OnlineEvent::Began { game, seat } => {
                     self.delete_session(ctx);
-                    match Self::spawn_session(ctx, *game, LocalSeat::Fixed(seat)) {
-                        Ok(session) => self.begin(ctx, session),
-                        Err(error) => self
-                            .online
-                            .fail(format!("The board could not be created: {error}")),
-                    }
+                    self.upcoming = Some(Upcoming::new(*game, LocalSeat::Fixed(seat)));
                 }
                 OnlineEvent::Applied { action, recording } => {
-                    if let Some(session) = &mut self.session {
-                        session.arrived.push_back(Move { action, recording });
+                    let next = Move { action, recording };
+                    if let Some(upcoming) = &mut self.upcoming {
+                        upcoming.arrived.push_back(next);
+                    } else if let Some(session) = &mut self.session {
+                        session.arrived.push_back(next);
                     }
                 }
                 OnlineEvent::Refused { action, refusal } => match refusal {
@@ -757,6 +789,7 @@ impl BoardController {
             self.front.open_menu();
         }
         self.front.clear_failure();
+        self.upcoming = None;
         self.delete_session(ctx);
     }
 
@@ -877,7 +910,7 @@ impl BoardView<'_> {
             );
 
             if let Some(number) = data.token {
-                let material = self.token_material(&format!("tokens/{number:02}"))?;
+                let material = self.art_material(&format!("tokens/{number:02}"))?;
                 self.place(
                     token_model.clone(),
                     format!("Number token {number}"),
@@ -895,7 +928,7 @@ impl BoardView<'_> {
                 edge.z + PORT_OFFSET * (edge.z - coast.z),
             );
             let kind = port_name(port.kind);
-            let material = self.picture_material(&format!("ports/{kind}"))?;
+            let material = self.art_material(&format!("ports/{kind}"))?;
             self.place(
                 port_model.clone(),
                 format!("{}:1 {kind} port", port.kind.ratio()),
@@ -945,8 +978,8 @@ impl BoardView<'_> {
         self.material(picture, maps, [1.0; 4])
     }
 
-    /// The material of a number token, whose picture has a normal and a roughness map.
-    fn token_material(&self, art: &str) -> ViewResult<AssetRef<Material>> {
+    /// The material of one of the pictures `tools/art/board` writes with its maps.
+    fn art_material(&self, art: &str) -> ViewResult<AssetRef<Material>> {
         let maps = Maps {
             base_color: Some(&format!("{art}_color")),
             normal: Some(&format!("{art}_normal")),
