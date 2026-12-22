@@ -1,13 +1,24 @@
-//! The screens before a game: the main menu over the live table, and the local game's
-//! setup. The menu grows with its entries, so an online entry is one more [`MenuEntry`].
+//! The screens before a game: the main menu over the live table, the local game's setup,
+//! the forms to host or join an online game, and its lobby. The menu grows with its
+//! entries.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
 
+use crate::online_session::{Launch, Opening};
+
 use super::screens::Screen;
 
+mod colours;
+mod lobby;
+mod online_form;
 mod setup;
+pub(super) use lobby::{LobbyCommand, LobbyView};
+use online_form::{FormKind, OnlineForm};
 pub(super) use setup::Setup;
+
+/// The longest name the scoreboard and the dialogs have room for.
+const NAME_MAX_CHARS: usize = 12;
 
 const MENU_WIDTH: f32 = 200.0;
 const MENU_PADDING: f32 = 12.0;
@@ -19,6 +30,7 @@ const ENTRY_GAP: f32 = 8.0;
 pub(super) struct FrontScreen {
     page: Page,
     setup: Setup,
+    online: OnlineForm,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -26,13 +38,16 @@ enum Page {
     #[default]
     Menu,
     Setup,
+    Online(FormKind),
 }
 
 /// What a click on the front screens asks of the game.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum FrontCommand {
     /// Start a local game with the players in [`FrontScreen::setup`].
     StartLocal,
+    /// Open a lobby or join one.
+    OpenOnline { launch: Launch },
     /// Close the player.
     Quit,
 }
@@ -41,15 +56,24 @@ pub(super) enum FrontCommand {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MenuEntry {
     LocalGame,
+    HostOnline,
+    JoinOnline,
     Quit,
 }
 
 impl MenuEntry {
-    const ALL: [Self; 2] = [Self::LocalGame, Self::Quit];
+    const ALL: [Self; 4] = [
+        Self::LocalGame,
+        Self::HostOnline,
+        Self::JoinOnline,
+        Self::Quit,
+    ];
 
     fn id(self) -> &'static str {
         match self {
             Self::LocalGame => "menu-local-game",
+            Self::HostOnline => "menu-host-online",
+            Self::JoinOnline => "menu-join-online",
             Self::Quit => "menu-quit",
         }
     }
@@ -57,6 +81,8 @@ impl MenuEntry {
     fn label(self) -> &'static str {
         match self {
             Self::LocalGame => "Local game",
+            Self::HostOnline => "Host online",
+            Self::JoinOnline => "Join online",
             Self::Quit => "Quit",
         }
     }
@@ -84,6 +110,33 @@ impl FrontScreen {
         self.setup.start_failed = false;
     }
 
+    fn open_form(&mut self, kind: FormKind) {
+        self.page = Page::Online(kind);
+        self.online.clear_problem();
+    }
+
+    /// Fills in the form `launch` stands for, and leaves the menu to return to once its
+    /// game is over.
+    pub(super) fn opening_online(&mut self, launch: &Launch) {
+        self.online.fill(launch);
+        self.page = Page::Menu;
+    }
+
+    /// Returns to the form of `opening` with the `problem` that kept it from a lobby.
+    pub(super) fn online_failed(&mut self, opening: Opening, problem: String) {
+        self.open_form(match opening {
+            Opening::Host { .. } => FormKind::Host,
+            Opening::Join { .. } => FormKind::Join,
+        });
+        self.online.show_problem(problem);
+    }
+
+    /// What the online form says went wrong.
+    #[cfg(test)]
+    pub(super) fn online_problem(&self) -> Option<&str> {
+        self.online.problem()
+    }
+
     pub(super) fn update(&mut self, input: &Input) -> Option<FrontCommand> {
         match self.page {
             Page::Menu => {
@@ -98,6 +151,13 @@ impl FrontScreen {
                 let start = input.hud_clicked(setup::START);
                 start.then_some(FrontCommand::StartLocal)
             }
+            Page::Online(kind) => {
+                if input.hud_clicked(online_form::BACK) {
+                    self.page = Page::Menu;
+                }
+                let launch = self.online.update(kind, input)?;
+                Some(FrontCommand::OpenOnline { launch })
+            }
         }
     }
 
@@ -105,6 +165,14 @@ impl FrontScreen {
         match entry {
             MenuEntry::LocalGame => {
                 self.open_setup();
+                None
+            }
+            MenuEntry::HostOnline => {
+                self.open_form(FormKind::Host);
+                None
+            }
+            MenuEntry::JoinOnline => {
+                self.open_form(FormKind::Join);
                 None
             }
             MenuEntry::Quit => Some(FrontCommand::Quit),
@@ -115,6 +183,7 @@ impl FrontScreen {
         match self.page {
             Page::Menu => menu(ui, viewport),
             Page::Setup => self.setup.hud(ui, viewport),
+            Page::Online(kind) => self.online.hud(ui, viewport, kind),
         }
     }
 }

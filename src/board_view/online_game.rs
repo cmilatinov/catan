@@ -1,11 +1,17 @@
-//! The controller's online game: it opens one from the environment, starts the match once
-//! enough players are in, and says what the players wait for or why the game is over.
+//! The controller's online game: it opens or joins a lobby, starts the match once enough
+//! players are in when asked to, and says what the lobby shows, what the players wait for
+//! or why the game is over.
+
+use std::net::SocketAddr;
 
 use calyx_engine::net::Network;
 
-use crate::online_session::{Ending, Launch, OnlineEvent, OnlineSession};
-use crate::rules::GameState;
+use crate::online_session::{
+    shared_address, Ending, Launch, OnlineEvent, OnlineSession, OpenError, Opening,
+};
+use crate::rules::{GameState, PlayerColour};
 
+use super::front::LobbyView;
 use super::moves::Move;
 use super::randomness;
 
@@ -13,6 +19,8 @@ use super::randomness;
 #[derive(Default)]
 pub(super) struct OnlineGame {
     session: Option<OnlineSession>,
+    /// The host's address: the one friends join at on the host, the one joined elsewhere.
+    address: Option<SocketAddr>,
     /// Whether the environment's launch was already taken up, so leaving its game leads to
     /// the menu.
     launched: bool,
@@ -20,6 +28,12 @@ pub(super) struct OnlineGame {
     start_at: Option<u32>,
     /// Why no game could be opened or shown.
     problem: Option<String>,
+}
+
+/// A join that got no lobby.
+pub(super) struct JoinFailure {
+    pub(super) address: SocketAddr,
+    pub(super) problem: String,
 }
 
 /// A note that covers the play screen while an online game cannot go on.
@@ -30,12 +44,30 @@ pub(super) struct OnlineNote {
 }
 
 impl OnlineGame {
-    /// Opens the environment's game on the first call, and returns what the match did
-    /// since the last one. Call it once a frame.
-    pub(super) fn update(&mut self, network: &mut Network) -> Vec<OnlineEvent> {
-        if !std::mem::replace(&mut self.launched, true) {
-            self.launch(network);
+    /// The game the environment asks for, on the first call only.
+    pub(super) fn environment_launch(&mut self) -> Option<Launch> {
+        if std::mem::replace(&mut self.launched, true) {
+            return None;
         }
+        Launch::from_environment().unwrap_or_else(|error| {
+            self.fail(error.to_string());
+            None
+        })
+    }
+
+    /// Opens the lobby `launch` asks for, or starts to join it.
+    pub(super) fn open(&mut self, launch: &Launch, network: &mut Network) -> Result<(), OpenError> {
+        self.session = Some(launch.open(network)?);
+        self.address = match launch.opening {
+            Opening::Host { .. } => network.host_addr().map(shared_address),
+            Opening::Join { address } => Some(address),
+        };
+        self.start_at = launch.start_at;
+        Ok(())
+    }
+
+    /// Returns what the match did since the last call. Call it once a frame.
+    pub(super) fn update(&mut self, network: &mut Network) -> Vec<OnlineEvent> {
         let Some(session) = &mut self.session else {
             return Vec::new();
         };
@@ -48,21 +80,6 @@ impl OnlineGame {
         events
     }
 
-    fn launch(&mut self, network: &mut Network) {
-        let launch = match Launch::from_environment() {
-            Ok(Some(launch)) => launch,
-            Ok(None) => return,
-            Err(error) => return self.fail(error.to_string()),
-        };
-        match launch.open(network) {
-            Ok(session) => {
-                self.session = Some(session);
-                self.start_at = launch.start_at;
-            }
-            Err(error) => self.fail(error.to_string()),
-        }
-    }
-
     /// Shows and logs `problem`, which keeps the online game from going on.
     pub(super) fn fail(&mut self, problem: String) {
         eprintln!("Catan online game failed: {problem}");
@@ -70,7 +87,7 @@ impl OnlineGame {
     }
 
     fn start_when_full(&mut self) {
-        let (Some(session), Some(count)) = (&mut self.session, self.start_at) else {
+        let (Some(session), Some(count)) = (&self.session, self.start_at) else {
             return;
         };
         let players = session.lobby().map_or(0, |players| players.len());
@@ -78,9 +95,54 @@ impl OnlineGame {
             return;
         }
         self.start_at = None;
+        self.start();
+    }
+
+    /// Starts the match with the players in this host's lobby.
+    pub(super) fn start(&mut self) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
         if let Err(refusal) = session.start(randomness::game_seed()) {
             eprintln!("Catan could not start the online game: {refusal:?}");
         }
+    }
+
+    pub(super) fn choose_colour(&mut self, colour: PlayerColour) {
+        if let Some(session) = &mut self.session {
+            session.choose_colour(colour);
+        }
+    }
+
+    /// What the lobby screen shows, until the game starts or the session ends.
+    pub(super) fn lobby(&self) -> Option<LobbyView> {
+        let session = self.session.as_ref()?;
+        if session.ending().is_some() || session.match_state().is_some() {
+            return None;
+        }
+        let address = self.address?;
+        let Some((players, own)) = session.lobby().zip(session.lobby_player()) else {
+            return Some(LobbyView::Joining { address });
+        };
+        Some(LobbyView::Open {
+            players,
+            own,
+            shared: session.is_host().then_some(address),
+        })
+    }
+
+    /// Why the join this machine was waiting for failed, once: it leaves no session.
+    pub(super) fn take_join_failure(&mut self, network: &mut Network) -> Option<JoinFailure> {
+        let ending = self.session.as_ref()?.ending()?;
+        if !matches!(ending, Ending::Unreachable { .. } | Ending::Refused { .. }) {
+            return None;
+        }
+        let address = self.address?;
+        self.leave(network);
+        Some(JoinFailure {
+            address,
+            problem: ending.to_string(),
+        })
     }
 
     /// Asks the host for the local player's `next` move.
@@ -95,6 +157,7 @@ impl OnlineGame {
         if let Some(session) = self.session.take() {
             session.leave(network);
         }
+        self.address = None;
         self.start_at = None;
         self.problem = None;
     }
@@ -110,17 +173,11 @@ impl OnlineGame {
         let session = self.session.as_ref()?;
         if let Some(ending) = session.ending() {
             return Some(OnlineNote {
-                title: match ending {
-                    Ending::Unreachable { .. } | Ending::Refused { .. } => "Could not join",
-                    Ending::HostLeft | Ending::OutOfSync => "Online game over",
-                },
+                title: "Online game over",
                 line: ending.to_string(),
             });
         }
-        match game {
-            Some(game) => dropped_note(session, game),
-            None => Some(lobby_note(session)),
-        }
+        dropped_note(session, game?)
     }
 }
 
@@ -134,18 +191,4 @@ fn dropped_note(session: &OnlineSession, game: &GameState) -> Option<OnlineNote>
         title: "Game paused",
         line: format!("Waiting for {} to rejoin.", names.join(", ")),
     })
-}
-
-fn lobby_note(session: &OnlineSession) -> OnlineNote {
-    let Some(players) = session.lobby() else {
-        return OnlineNote {
-            title: "Joining",
-            line: "Waiting for the host to answer.".to_owned(),
-        };
-    };
-    let names: Vec<&str> = players.iter().map(|player| player.name.as_str()).collect();
-    OnlineNote {
-        title: "Waiting for players",
-        line: format!("In the lobby: {}", names.join(", ")),
-    }
 }

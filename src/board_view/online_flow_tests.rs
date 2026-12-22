@@ -1,0 +1,164 @@
+//! Online games opened, joined and started through the screens, over localhost.
+
+use std::net::{SocketAddr, UdpSocket};
+use std::time::{Duration, Instant};
+
+use super::front::LobbyView;
+use super::test_table::Table;
+use crate::online_session::{Launch, Opening};
+use crate::rules::PlayerColour;
+
+/// How long a test waits for the tables to reach a state before it fails.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+fn localhost() -> SocketAddr {
+    "127.0.0.1:0".parse().unwrap()
+}
+
+/// Opens `table`'s lobby by clicks, on any free port of this machine.
+fn host(table: &mut Table) -> SocketAddr {
+    let launch = Launch {
+        opening: Opening::Host {
+            address: localhost(),
+        },
+        name: String::new(),
+        start_at: None,
+    };
+    table.write(|board| board.front.opening_online(&launch));
+    table.click("menu-host-online");
+    table.click("online-name");
+    table.type_text("Ann");
+    table.click("online-submit");
+    table.network().host_addr().expect("the lobby is open")
+}
+
+fn join(table: &mut Table, name: &str, address: &str) {
+    table.click("menu-join-online");
+    table.click("online-name");
+    table.type_text(name);
+    table.click("online-address");
+    table.type_text(address);
+    table.click("online-submit");
+}
+
+fn lobby(table: &Table) -> Option<LobbyView> {
+    table.read(|board| board.online.lobby())
+}
+
+/// The names in the lobby `table` shows.
+fn lobby_names(table: &Table) -> Vec<String> {
+    match lobby(table) {
+        Some(LobbyView::Open { players, .. }) => players.into_iter().map(|p| p.name).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn own_colour(table: &Table) -> Option<PlayerColour> {
+    match lobby(table) {
+        Some(LobbyView::Open { own, .. }) => Some(own.colour),
+        _ => None,
+    }
+}
+
+/// Steps every table until `reached` holds.
+fn step_until(tables: &mut [Table], reached: impl Fn(&[Table]) -> bool) {
+    let start = Instant::now();
+    while !reached(tables) {
+        assert!(start.elapsed() < PATIENCE, "the tables never got there");
+        for table in tables.iter_mut() {
+            table.step();
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// The problem the online form shows.
+fn problem(table: &Table) -> Option<String> {
+    table.read(|board| board.front.online_problem().map(str::to_owned))
+}
+
+#[test]
+fn three_players_meet_in_a_lobby_and_the_host_starts_the_game() {
+    let mut tables = [
+        Table::with_models(),
+        Table::with_models(),
+        Table::with_models(),
+    ];
+    let address = host(&mut tables[0]).to_string();
+    assert!(tables[0].centre_of("lobby-leave").is_some());
+    join(&mut tables[1], "Bob", &address);
+    step_until(&mut tables, |tables| lobby_names(&tables[1]).len() == 2);
+    join(&mut tables[2], "Cleo", &address);
+    step_until(&mut tables, |tables| {
+        tables
+            .iter()
+            .all(|table| lobby_names(table) == ["Ann", "Bob", "Cleo"])
+    });
+    assert!(tables[1].centre_of("lobby-start").is_none());
+
+    tables[1].click("lobby-colour-Purple");
+    step_until(&mut tables, |tables| {
+        own_colour(&tables[1]) == Some(PlayerColour::Purple)
+    });
+    tables[0].click("lobby-start");
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| table.game().is_some())
+    });
+    let games: Vec<_> = tables.iter().filter_map(Table::game).collect();
+    assert!(games.iter().all(|game| *game == games[0]));
+    assert_eq!(games[0].players()[1].name, "Bob");
+    assert_eq!(games[0].players()[1].colour, PlayerColour::Purple);
+}
+
+#[test]
+fn a_player_leaves_the_lobby_to_the_menu() {
+    let mut tables = [Table::new(), Table::new()];
+    let address = host(&mut tables[0]).to_string();
+    join(&mut tables[1], "Bob", &address);
+    step_until(&mut tables, |tables| lobby_names(&tables[0]).len() == 2);
+    assert!(tables[1].centre_of("lobby-leave").is_some());
+    tables[1].click("lobby-leave");
+    assert!(tables[1].centre_of("menu-join-online").is_some());
+    step_until(&mut tables, |tables| lobby_names(&tables[0]) == ["Ann"]);
+}
+
+#[test]
+fn a_refused_join_returns_to_the_form_with_the_reason() {
+    let mut tables = [Table::new(), Table::new()];
+    let address = host(&mut tables[0]).to_string();
+    join(&mut tables[1], "Ann", &address);
+    step_until(&mut tables, |tables| problem(&tables[1]).is_some());
+    assert_eq!(
+        problem(&tables[1]).unwrap(),
+        "Someone in the lobby already has that name."
+    );
+    assert!(tables[1].centre_of("online-submit").is_some());
+}
+
+#[test]
+fn an_address_that_is_none_is_refused_on_the_form() {
+    let mut table = Table::new();
+    join(&mut table, "Bob", "ann's pc");
+    assert_eq!(
+        problem(&table).unwrap(),
+        "That is not an address like 192.168.1.20:7878."
+    );
+}
+
+#[test]
+fn hosting_on_a_port_in_use_returns_to_the_form_with_the_reason() {
+    let taken = UdpSocket::bind(localhost()).unwrap();
+    let address = taken.local_addr().unwrap();
+    let mut table = Table::new();
+    table.open_online(&Launch {
+        opening: Opening::Host { address },
+        name: "Ann".to_owned(),
+        start_at: None,
+    });
+    let port = address.port();
+    assert_eq!(
+        problem(&table).unwrap(),
+        format!("Port {port} is already in use on this machine.")
+    );
+    assert!(table.centre_of("online-submit").is_some());
+}

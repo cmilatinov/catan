@@ -19,7 +19,7 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 use nalgebra_glm::Vec3;
 
 use crate::online::{ActionRefusal, Recording};
-use crate::online_session::OnlineEvent;
+use crate::online_session::{Launch, OnlineEvent, Opening};
 use crate::orbit_camera::ComponentOrbitCamera;
 use crate::rules::{
     Action, Event, GameState, Phase, PlanePoint, PortKind, Resource, Seed, Terrain, TileId,
@@ -36,6 +36,8 @@ mod front_flow_tests;
 mod hand;
 mod local_seat;
 mod moves;
+#[cfg(test)]
+mod online_flow_tests;
 mod online_game;
 mod pieces;
 mod player_trade;
@@ -45,6 +47,8 @@ mod screens;
 mod style;
 #[cfg(test)]
 mod test_games;
+#[cfg(test)]
+mod test_table;
 mod trade_hand;
 mod trade_tabs;
 use std::collections::VecDeque;
@@ -54,7 +58,7 @@ use bank_trade::BankDialog;
 use card_drag::CardDrag;
 use development::{CardPlay, DevelopmentDialog};
 use dice_view::DiceView;
-use front::{FrontCommand, FrontScreen};
+use front::{FrontCommand, FrontScreen, LobbyCommand};
 use hand::{CardFace, CardId};
 use local_seat::LocalSeat;
 use moves::{report_refusal, Move};
@@ -426,7 +430,10 @@ impl ComponentHud for BoardController {
                 return screens::online_note(ui, viewport, &note);
             }
             match &controller.session {
-                None => controller.front.hud(ui, viewport),
+                None => match controller.online.lobby() {
+                    Some(lobby) => lobby.hud(ui, viewport),
+                    None => controller.front.hud(ui, viewport),
+                },
                 Some(session) => match session.state.phase() {
                     Phase::GameOver { winner } => {
                         screens::win(ui, viewport, &session.state, winner)
@@ -476,6 +483,7 @@ impl BoardController {
         drift_camera(ctx.scene, self.session.is_none());
         match self.session.as_ref().map(|session| session.state.phase()) {
             None if paused => {}
+            None if self.online.lobby().is_some() => self.update_lobby(resources, input),
             None => self.update_front(ctx, resources, input),
             Some(Phase::GameOver { .. }) => {
                 if input.hud_clicked(NEW_GAME) {
@@ -486,7 +494,7 @@ impl BoardController {
         }
     }
 
-    /// The menu and the local game's setup.
+    /// The menu, the local game's setup and the online forms.
     fn update_front(
         &mut self,
         ctx: &mut ComponentEventContext<'_>,
@@ -495,8 +503,31 @@ impl BoardController {
     ) {
         match self.front.update(input) {
             Some(FrontCommand::StartLocal) => self.start_local(ctx),
+            Some(FrontCommand::OpenOnline { launch }) => {
+                self.open_online(&launch, &mut resources.network);
+            }
             Some(FrontCommand::Quit) => resources.host_commands.push(HostCommand::Quit),
             None => {}
+        }
+    }
+
+    /// The online lobby.
+    fn update_lobby(&mut self, resources: &mut Resources, input: &Input) {
+        let clicked = self.online.lobby().and_then(|lobby| lobby.update(input));
+        match clicked {
+            Some(LobbyCommand::ChooseColour { colour }) => self.online.choose_colour(colour),
+            Some(LobbyCommand::Start) => self.online.start(),
+            Some(LobbyCommand::Leave) => self.online.leave(&mut resources.network),
+            None => {}
+        }
+    }
+
+    /// Opens or joins a lobby, or returns to the form with what went wrong.
+    fn open_online(&mut self, launch: &Launch, network: &mut Network) {
+        self.front.opening_online(launch);
+        if let Err(error) = self.online.open(launch, network) {
+            eprintln!("Catan online game failed: {error}");
+            self.front.online_failed(launch.opening, error.to_string());
         }
     }
 
@@ -575,8 +606,12 @@ impl BoardController {
         }
     }
 
-    /// Takes what the online match did since the last frame.
+    /// Opens the game the environment asks for on the first frame, and takes what the
+    /// online match did since the last one.
     fn update_online(&mut self, ctx: &mut ComponentEventContext<'_>, network: &mut Network) {
+        if let Some(launch) = self.online.environment_launch() {
+            self.open_online(&launch, network);
+        }
         for event in self.online.update(network) {
             match event {
                 OnlineEvent::Began { game, seat } => {
@@ -599,6 +634,11 @@ impl BoardController {
                 },
                 OnlineEvent::ColourTaken { .. } => {}
             }
+        }
+        if let Some(failure) = self.online.take_join_failure(network) {
+            let address = failure.address;
+            self.front
+                .online_failed(Opening::Join { address }, failure.problem);
         }
     }
 
