@@ -1,4 +1,4 @@
-"""The port signs: a silly character for each resource on a sunburst, and the sign's model."""
+"""The port signs: the traded goods on soft rays in a cream frame, and the sign's model."""
 
 import math
 from dataclasses import dataclass
@@ -16,16 +16,16 @@ SIGN_HEIGHT = 0.72
 SIGN_THICKNESS = 0.07
 SIGN_CORNER = 0.10
 FRAME = 0.045
-# Where the character stands and the sunburst starts.
-CHARACTER_X = 0.235
+# Where the goods lie and the rays start.
+GOODS_X = 0.235
 # Squeezes the digits, so the colon keeps clear of them at board size.
 NARROW = (0.80, 1.0, 1.0)
+# The goods are shaded from the top left, which keeps their shapes clear at board size.
+LIGHT = np.array([-0.45, 0.70, 0.55])
 
 CREAM = rgb("#f6e9bd")
-STICKER = rgb("#fffaf0")
+LETTER = rgb("#fffaf0")
 DARK = rgb("#1d1613")
-WHITE = rgb("#ffffff")
-RED = rgb("#d3201c")
 
 
 @dataclass
@@ -34,14 +34,14 @@ class Port:
     rate: str
     bright: np.ndarray
     deep: np.ndarray
-    character: Callable
+    goods: Callable
 
 
 def port(sign):
     def fill(stage):
         stage.add(sign_board(sign))
         stage.add(*rate_letters(sign.rate))
-        stage.add(*[part.placed((CHARACTER_X, 0.0, 0.03)) for part in sign.character()])
+        stage.add(*[part.placed((GOODS_X, 0.0, 0.03)) for part in sign.goods()])
 
     return Marker(View(width=1.0, aspect=1.0 / SIGN_HEIGHT, pixels=768), fill)
 
@@ -54,8 +54,8 @@ def sign_board(sign):
     outside = np.hypot(np.maximum(inset_x, 0), np.maximum(inset_y, 0))
     edge = SIGN_CORNER - outside - np.minimum(np.maximum(inset_x, inset_y), 0)
     frame = 1.0 - smoothstep(FRAME - 0.004, FRAME + 0.004, edge)
-    angle = np.arctan2(y, x - CHARACTER_X)
-    ray = smoothstep(-0.12, 0.12, np.sin(angle * 9.0))
+    angle = np.arctan2(y, x - GOODS_X)
+    ray = smoothstep(-0.12, 0.12, np.sin(angle * 7.0))
     paint = mix(sign.deep, sign.bright, ray) * (1.0 + 0.10 * fbm(x, y, 41, 14.0))[:, None]
     colour = mix(paint, CREAM, frame)
     height = 0.022 + 0.018 * frame - 0.014 * (1.0 - smoothstep(0.0, 0.012, edge))
@@ -63,20 +63,19 @@ def sign_board(sign):
 
 
 def rate_letters(rate):
-    """The rate in fat letters that do not stand straight."""
+    """The rate as raised letters on a thin dark edge."""
     many, one = rate.split(":")
-    places = [(many, -0.360, 0.008, 0.07, 0.29), (one, -0.078, -0.006, -0.05, 0.29)]
     parts = []
-    for letter, x, y, turn, height in places:
-        parts.append(text(letter, height + 0.040, DARK, 0.045, 0.002, 0.004).placed((x, y, 0.026), turn, NARROW))
-        parts.append(text(letter, height, STICKER, 0.012, 0.010, 0.008).placed((x, y, 0.040), turn, NARROW))
+    for letter, x in ((many, -0.350), (one, -0.085)):
+        parts.append(text(letter, 0.305, DARK, 0.024, 0.002, 0.004).placed((x, 0.0, 0.026), scale=NARROW))
+        parts.append(text(letter, 0.285, LETTER, 0.0, 0.010, 0.008).placed((x, 0.0, 0.040), scale=NARROW))
     for y in (-0.068, 0.068):
-        parts.append(dome(0.045, 0.010, DARK).placed((-0.218, y, 0.024)))
-        parts.append(dome(0.033, 0.030, STICKER).placed((-0.218, y, 0.040)))
+        parts.append(dome(0.041, 0.010, DARK).placed((-0.215, y, 0.024)))
+        parts.append(dome(0.032, 0.030, LETTER).placed((-0.215, y, 0.040)))
     return parts
 
 
-# Character parts ------------------------------------------------------------------------
+# Shared shapes --------------------------------------------------------------------------
 
 
 def slab(outline, low, high, bevel, colour, roughness=0.7):
@@ -115,18 +114,6 @@ def rounded_rectangle(width, height, radius, steps=6):
     return points
 
 
-def googly_eye(at, radius, look):
-    """A craft eye: a dark rim, a white cap and a pupil gone astray towards `look`."""
-    x, y, z = at
-    drift = radius * 0.42
-    pupil = (x + math.cos(look) * drift, y + math.sin(look) * drift, z + radius * 0.62)
-    return [
-        dome(radius * 1.16, radius * 0.45, DARK).placed(at),
-        dome(radius, radius * 0.85, WHITE, 0.25).placed(at),
-        dome(radius * 0.50, radius * 0.42, DARK, 0.2).placed(pupil),
-    ]
-
-
 def limb(path, radius, colour):
     """A round limb through the points of `path`."""
     points, faces = ball(2)
@@ -139,220 +126,164 @@ def limb(path, radius, colour):
     return joined(beads)
 
 
-def cutout(outline, low, high, bevel, colour, border=0.016):
-    """A flat shape on a pale paper border, as if cut out with scissors."""
-    outline = np.asarray(outline, float)
-    return [slab(grown(outline, border), -0.01, 0.006, 0.002, STICKER), slab(outline, low, high, bevel, colour)]
+def lit(part, contrast=0.42):
+    """The part with its colour shaded by how far each vertex faces the light."""
+    corners = part.points[part.faces]
+    across = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    normal = np.zeros_like(part.points)
+    for corner in range(3):
+        np.add.at(normal, part.faces[:, corner], across)
+    normal /= np.linalg.norm(normal, axis=1, keepdims=True).clip(1e-12)
+    shade = 0.80 + contrast * (normal @ (LIGHT / np.linalg.norm(LIGHT)))
+    return part.placed((0, 0, 0), tint=shade[:, None])
 
 
-def grown(outline, border):
-    """The outline moved outwards by `border`, with its corners cut short."""
-    ahead = np.roll(outline, -1, axis=0) - outline
-    ahead /= np.linalg.norm(ahead, axis=1, keepdims=True).clip(1e-9)
-    out = np.column_stack([ahead[:, 1], -ahead[:, 0]])
-    corner = out + np.roll(out, 1, axis=0)
-    corner /= (corner * out).sum(axis=1, keepdims=True).clip(0.45)
-    return outline + corner * border
+def faceted(part):
+    """The part with corners of its own for each face, so `lit` gives every face one tone."""
+    points = part.points[part.faces].reshape(-1, 3)
+    faces = np.arange(len(points)).reshape(-1, 3)
+    colour = part.colour[part.faces].reshape(-1, 3)
+    return Part(points, faces, colour, part.roughness[part.faces].reshape(-1), smooth=False)
 
 
-def smile(centre, width, drop, thickness, colour, rise):
-    x, y = centre
-    shares = np.linspace(-1.0, 1.0, 13)
-    return limb([(x + s * width / 2, y - drop * (1.0 - s * s), rise) for s in shares], thickness, colour)
+def circle(radius, at=(0.0, 0.0), sides=40):
+    turns = np.arange(sides) * math.tau / sides
+    return np.column_stack([np.cos(turns), np.sin(turns)]) * radius + np.asarray(at)
 
 
-# Characters -----------------------------------------------------------------------------
+# Goods ----------------------------------------------------------------------------------
 
 
-def pine():
-    """A startled fir with a moustache."""
-    bark = rgb("#8a5530")
-    trunk = [(-0.034, -0.265), (0.034, -0.265), (0.034, -0.16), (-0.034, -0.16)]
-    parts = cutout(trunk, -0.01, 0.014, 0.006, bark)
-    tiers = [
-        (0.190, -0.185, 0.030, "#2f9e44"),
-        (0.158, -0.070, 0.140, "#40b556"),
-        (0.118, 0.055, 0.268, "#58cb68"),
-    ]
-    for index, (half, low, high, code) in enumerate(tiers):
-        sag = 0.030
-        outline = [
-            (-half, low), (-half * 0.62, low - sag), (-half * 0.30, low - sag * 0.2), (0.0, low - sag),
-            (half * 0.30, low - sag * 0.2), (half * 0.62, low - sag), (half, low), (0.012, high), (-0.012, high),
-        ]
-        border, shape = cutout(outline, -0.01, 0.016 + 0.012 * index, 0.007, rgb(code))
-        parts += [border, shape]
-    parts += googly_eye((-0.058, 0.045, 0.040), 0.054, 2.3)
-    parts += googly_eye((0.060, 0.060, 0.040), 0.042, -0.6)
-    for side in (-1, 1):
-        path = [
-            (side * 0.006, -0.040, 0.050),
-            (side * 0.050, -0.064, 0.050),
-            (side * 0.092, -0.040, 0.046),
-            (side * 0.106, -0.012, 0.044),
-        ]
-        parts.append(limb(path, 0.017, bark * 0.8))
-    return parts
-
-
-def wheat():
-    """A sheaf that lifts, with two proud arms."""
-    skin, straw = rgb("#f2b48a"), rgb("#ffd84a")
+def logs():
+    """Three logs in a pile, seen from their sawn ends."""
     parts = []
-    for side in (-1, 1):
-        arm = [(side * 0.055, -0.075, 0.014), (side * 0.165, -0.085, 0.022), (side * 0.185, 0.045, 0.026)]
-        parts.append(limb([(x, y, 0.0) for x, y, _ in arm], 0.050, STICKER).placed((0, 0, 0), scale=(1, 1, 0.25)))
-        parts.append(limb(arm, 0.032, skin))
-        parts.append(dome(0.050, 0.050, skin).placed((side * 0.118, -0.062, 0.016)))
-        parts.append(dome(0.044, 0.046, skin).placed((side * 0.183, 0.062, 0.026)))
-    bundle = [(-0.062, -0.255), (0.062, -0.255), (0.040, -0.150), (0.088, 0.045), (-0.088, 0.045), (-0.040, -0.150)]
-    parts += cutout(bundle, -0.01, 0.026, 0.010, straw * 0.86)
-    for index, lean in enumerate((-0.62, 0.62, -0.31, 0.31, 0.0)):
-        root = np.array([0.045 * lean, 0.02, 0.0])
-        parts += [part.placed(root, -lean) for part in ear(straw, 0.012 + 0.004 * index)]
-    parts.append(limb([(-0.052, -0.150, 0.026), (0.0, -0.160, 0.034), (0.052, -0.150, 0.026)], 0.017, RED))
-    parts += googly_eye((-0.046, -0.030, 0.045), 0.047, 0.4)
-    parts += googly_eye((0.048, -0.038, 0.045), 0.040, 2.9)
-    parts.append(smile((0.0, -0.092), 0.070, 0.018, 0.009, DARK, 0.032))
+    radius, reach = 0.080, np.array([0.092, 0.075, -0.030])
+    for x, y, z in ((-0.125, -0.110, 0.0), (0.043, -0.110, 0.045), (-0.041, 0.030, 0.090)):
+        end = np.array([x, y, z])
+        parts.append(lit(limb([end + reach, end], radius, rgb("#7a4a2a"))))
+        rings = [(1.0, "#5d3820"), (0.86, "#eec27c"), (0.56, "#b97f42"), (0.46, "#eec27c"), (0.20, "#b97f42")]
+        for step, (share, code) in enumerate(rings):
+            top = z + radius + 0.004 * (step + 1)
+            parts.append(slab(circle(radius * share, (x, y)), z, top, 0.002, rgb(code), 0.8))
     return parts
 
 
-def ear(colour, rise):
-    """A plump ear pointing up, with whiskers."""
+def sheaf():
+    """A sheaf of wheat with a red tie."""
+    parts = []
+    straw = rgb("#d99a26")
+    for index in range(11):
+        lean = (index - 5) / 5
+        rise = 0.020 + 0.014 * ((index * 2) % 5)
+        foot = (lean * 0.085, -0.265, rise)
+        waist = (lean * 0.034, -0.110, rise)
+        neck = (lean * 0.112, 0.065 - 0.030 * abs(lean), rise)
+        parts.append(lit(limb([foot, waist, neck], 0.011, straw * (0.80 + 0.06 * (index % 4)))))
+        parts += [part.placed(neck, lean * -0.36) for part in ear()]
+    tie = [(-0.052, -0.106, 0.070), (0.0, -0.116, 0.088), (0.052, -0.106, 0.070)]
+    parts.append(lit(limb(tie, 0.018, rgb("#c23a2b"))))
+    return parts
+
+
+def ear():
     points, faces = ball(3)
-    border = Part.new(points, faces, STICKER, 0.7)
-    grain = Part.new(points, faces, colour, 0.6)
-    parts = [border.placed((0, 0.135, -0.004), scale=(0.056, 0.128, 0.006))]
+    grain = Part.new(points, faces, rgb("#f6bb3a"), 0.6)
+    parts = []
     for step in range(5):
         for side in (-1, 1):
-            tint = 0.88 + 0.05 * step
-            at = (side * 0.021, 0.055 + step * 0.036, rise)
-            parts.append(grain.placed(at, side * -0.45, (0.017, 0.031, 0.016), tint=tint))
-    parts.append(grain.placed((0, 0.242, rise), scale=(0.015, 0.030, 0.015)))
+            at = (side * 0.018, step * 0.033, 0.0)
+            parts.append(lit(grain.placed(at, side * -0.45, (0.017, 0.030, 0.018), tint=0.90 + 0.04 * step)))
+    parts.append(lit(grain.placed((0, 0.172, 0.0), scale=(0.015, 0.030, 0.016))))
     return parts
 
 
 def sheep():
-    """A sheep with nothing on its mind and its tongue out."""
+    """A woolly sheep from the side."""
     rng = np.random.default_rng(5)
+    dark, wool = rgb("#40332f"), rgb("#fbf6ea")
     parts = []
-    points, faces = ball(3)
-    for index in range(17):
-        angle = index * math.tau / 17
-        at = (math.cos(angle) * 0.172, math.sin(angle) * 0.168 + 0.010, 0.0)
-        parts.append(Part.new(points, faces, rgb("#2c5b16"), 0.8).placed(at, scale=(0.072, 0.072, 0.008)))
-    for index in range(64):
-        out, angle = math.sqrt((index + 0.5) / 64), index * 2.39996
-        lump, triangles = lumpy_ball(rng, 3, 0.22, 2.0)
-        at = (math.cos(angle) * out * 0.178, math.sin(angle) * out * 0.172 + 0.010, 0.012 + 0.030 * (1 - out))
-        parts.append(Part.new(lump, triangles, STICKER * rng.uniform(0.90, 1.0), 0.9).placed(at, scale=0.052))
-    face, blush = rgb("#4a3b36"), rgb("#f58aa0")
-    for side in (-1, 1):
-        parts.append(dome(1.0, 1.0, face).placed((side * 0.142, 0.030, 0.060), side * -0.45, (0.064, 0.028, 0.016)))
-        parts.append(dome(1.0, 1.0, blush).placed((side * 0.142, 0.028, 0.070), side * -0.45, (0.040, 0.014, 0.012)))
-    parts.append(dome(1.0, 1.0, face).placed((0.0, -0.045, 0.060), scale=(0.108, 0.138, 0.030)))
-    parts.append(dome(1.0, 1.0, blush).placed((0.034, -0.176, 0.078), 0.25, (0.030, 0.052, 0.014)))
-    parts.append(smile((0.0, -0.120), 0.110, 0.020, 0.008, DARK, 0.088))
-    parts += googly_eye((-0.050, 0.005, 0.080), 0.056, 0.1)
-    parts += googly_eye((0.054, 0.012, 0.080), 0.050, 3.0)
-    for index in range(6):
-        lump, triangles = lumpy_ball(rng, 3, 0.25, 2.0)
-        at = (-0.055 + index * 0.022, 0.098 + 0.018 * math.sin(index * 1.7), 0.090)
-        parts.append(Part.new(lump, triangles, STICKER, 0.9).placed(at, scale=0.032))
+    for x in (-0.115, -0.050, 0.030, 0.085):
+        parts.append(lit(limb([(x, -0.100, 0.0), (x, -0.215, 0.0)], 0.020, dark)))
+    for index in range(46):
+        out, angle = math.sqrt((index + 0.5) / 46), index * 2.39996
+        at = (
+            math.cos(angle) * out * 0.150 - 0.020,
+            math.sin(angle) * out * 0.115,
+            0.020 + 0.060 * math.sqrt(1 - out * out),
+        )
+        points, faces = lumpy_ball(rng, 3, 0.12, 1.6)
+        parts.append(lit(Part.new(points, faces, wool, 0.9).placed(at, scale=0.046)))
+    head = (0.150, 0.050, 0.100)
+    parts.append(lit(dome(1.0, 1.0, dark).placed(head, 0.35, (0.046, 0.066, 0.040))))
+    parts.append(lit(dome(1.0, 1.0, dark).placed((0.098, 0.082, 0.120), 0.45, (0.038, 0.016, 0.014))))
+    for x, y in ((0.108, 0.098), (0.138, 0.110), (0.120, 0.120)):
+        points, faces = lumpy_ball(rng, 3, 0.12, 1.6)
+        parts.append(lit(Part.new(points, faces, wool, 0.9).placed((x, y, 0.110), scale=0.028)))
+    parts.append(dome(0.011, 0.008, LETTER).placed((0.156, 0.064, 0.139)))
+    parts.append(dome(0.006, 0.005, DARK).placed((0.158, 0.063, 0.146)))
     return parts
 
 
-def brick():
-    """Bricks in a very bad mood."""
-    parts = [slab(rounded_rectangle(0.430, 0.400, 0.03), -0.01, 0.006, 0.002, STICKER)]
-    codes = ("#e0603a", "#d4512e", "#ec7148", "#d85a36", "#e56a40")
-    courses = [(-0.138, 0.0), (-0.046, 0.5), (0.046, 0.0), (0.138, 0.5)]
-    count = 0
-    for y, shift in courses:
-        edges = [-0.2, 0.0, 0.2] if shift == 0.0 else [-0.2, -0.1, 0.1, 0.2]
-        for left, right in zip(edges[:-1], edges[1:]):
-            outline = rounded_rectangle(right - left - 0.012, 0.080, 0.010, 3) + np.array([(left + right) / 2, y])
-            parts.append(slab(outline, -0.01, 0.022, 0.007, rgb(codes[count % 5]), 0.85))
-            count += 1
-    parts += googly_eye((-0.078, 0.040, 0.026), 0.062, -0.7)
-    parts += googly_eye((0.080, 0.040, 0.026), 0.062, -2.4)
-    brow = [(-0.160, 0.142, 0.058), (-0.030, 0.082, 0.066), (0.030, 0.082, 0.066), (0.160, 0.142, 0.058)]
-    parts.append(limb(brow, 0.021, DARK))
-    mouth = rounded_rectangle(0.210, 0.082, 0.022) + np.array([0.0, -0.112])
-    parts.append(slab(mouth, -0.01, 0.030, 0.004, DARK))
-    for index in range(4):
-        x = -0.069 + index * 0.046
-        tone = rgb("#f2b41c") if index == 2 else WHITE
-        for y in (-0.095, -0.129):
-            tooth = rounded_rectangle(0.040, 0.029, 0.006, 3) + np.array([x, y])
-            parts.append(slab(tooth, 0.0, 0.040, 0.004, tone, 0.3))
+def bricks():
+    """Six bricks in a stack."""
+    parts = []
+    order = 0
+    for row in range(3):
+        for column in range(3 - row):
+            x = (column - (2 - row) / 2) * 0.138 - 0.014
+            tone = (1.0, 0.90, 1.07, 0.95)[(row * 2 + column) % 4]
+            parts += brick(x, -0.105 + row * 0.090, 0.008 * order, rgb("#d2492f") * tone)
+            order += 1
     return parts
 
 
-def stone():
-    """A sleepy boulder in a cap that is too small for it."""
-    rng = np.random.default_rng(11)
-    corners = np.sort(rng.uniform(0, math.tau, 5) * 0.12 + np.arange(5) * math.tau / 5)
-    angles = np.sort(np.concatenate([corners, corners + 0.62]))
-    outline = np.column_stack([np.cos(angles) * 0.205, np.sin(angles) * 0.178 - 0.045])
-    parts = [slab(grown(outline, 0.018), -0.01, 0.006, 0.002, STICKER)]
-    rings = [(1.0, 0.0), (0.86, 0.030), (0.62, 0.044)]
-    levels = [
-        np.column_stack([(outline - (0, -0.045)) * scale + (0, -0.045), np.full(len(outline), z)])
-        for scale, z in rings
+def brick(x, y, z, colour):
+    """A brick with its front to the viewer, and its top and right side in slanted view."""
+    width, height, slant = 0.128, 0.080, 0.028
+    left, right, low, high = x - width / 2, x + width / 2, y - height / 2, y + height / 2
+    top = [(left, high), (right, high), (right + slant, high + slant), (left + slant, high + slant)]
+    side = [(right, low), (right + slant, low + slant), (right + slant, high + slant), (right, high)]
+    front = np.array(rounded_rectangle(width, height, 0.008, 3)) + (x, y)
+    return [
+        slab(top, -0.01, 0.020 + z, 0.003, np.clip(colour * 1.45, 0, 1), 0.85),
+        slab(side, -0.01, 0.020 + z, 0.003, colour * 0.45, 0.85),
+        slab(front, -0.01, 0.034 + z, 0.007, colour, 0.85),
     ]
-    centre = np.array([0.0, -0.045, 0.048])
-    corners, tones = [], []
-    count = len(outline)
-    for index in range(count):
-        after = (index + 1) % count
-        for low, high in zip(levels[:-1], levels[1:]):
-            tone = rgb("#9aa3ad") * rng.uniform(0.72, 1.12)
-            corners += [low[index], low[after], high[after], low[index], high[after], high[index]]
-            tones += [tone] * 6
-        corners += [levels[-1][index], levels[-1][after], centre]
-        tones += [rgb("#a9b1ba") * rng.uniform(0.92, 1.06)] * 3
-    faces = np.arange(len(corners)).reshape(-1, 3)
-    parts.append(Part.new(np.array(corners), faces, np.array(tones), 0.85, smooth=False))
-    for x, radius, look in ((-0.070, 0.055, -1.2), (0.072, 0.062, -1.9)):
-        parts += googly_eye((x, -0.030, 0.050), radius, look)
-        reach = radius * 1.15
-        angles = np.linspace(0.0, math.pi, 14)
-        lid = [(math.cos(a) * reach + x, math.sin(a) * reach - 0.022) for a in angles]
-        parts.append(slab(lid, 0.04, 0.110, 0.006, rgb("#77808b")))
-    parts.append(limb([(-0.045, -0.140, 0.052), (0.020, -0.146, 0.054), (0.070, -0.126, 0.052)], 0.011, DARK))
-    cap = [(math.cos(a) * 0.118 - 0.01, math.sin(a) * 0.115 + 0.118) for a in np.linspace(0.0, math.pi, 22)]
-    gold = rgb("#ffc62e")
-    parts += [part.placed((0, 0, 0.055)) for part in cutout(cap, -0.01, 0.030, 0.012, gold, 0.012)]
-    brim = rounded_rectangle(0.215, 0.040, 0.019) + np.array([0.075, 0.116])
-    parts.append(slab(brim, 0.05, 0.100, 0.008, RED))
-    parts.append(dome(0.016, 0.014, RED).placed((-0.01, 0.228, 0.080)))
+
+
+def rocks():
+    """A heap of grey boulders."""
+    rng = np.random.default_rng(23)
+    parts = []
+    heap = (
+        (-0.095, -0.085, 0.020, 0.108),
+        (0.100, -0.070, 0.010, 0.100),
+        (0.000, 0.060, 0.010, 0.118),
+        (0.020, -0.130, 0.080, 0.092),
+    )
+    for x, y, z, size in heap:
+        points, faces = lumpy_ball(rng, 2, 0.45, 1.1)
+        stone = Part.new(points, faces, rgb("#aab4bf"), 0.85)
+        placed = stone.placed((x, y, z), rng.uniform(0, 6), (size * 1.1, size, size * 0.8))
+        parts.append(lit(faceted(placed), 0.75))
     return parts
 
 
 def anything():
-    """A question mark with big shoes, as puzzled as everyone else."""
-    yellow = rgb("#ffd23c")
-    border = text("?", 0.440, STICKER, 0.085, 0.002, 0.003).placed((0, 0.030, 0.0))
-    mark = text("?", 0.400, yellow, 0.050, 0.022, 0.012).placed((0, 0.030, 0.012))
-    parts = [border, mark]
-    for side in (-1, 1):
-        parts.append(limb([(side * 0.014, -0.170, 0.012), (side * 0.040, -0.232, 0.014)], 0.012, DARK))
-        shoe = dome(1.0, 1.0, RED).placed((side * 0.080, -0.246, 0.016), scale=(0.060, 0.030, 0.030))
-        sole = dome(1.0, 1.0, STICKER).placed((side * 0.080, -0.250, 0.006), scale=(0.074, 0.042, 0.010))
-        parts += [sole, shoe]
-    parts += googly_eye((-0.068, 0.128, 0.044), 0.062, 1.2)
-    parts += googly_eye((0.066, 0.140, 0.044), 0.048, -2.6)
-    return parts
+    """A question mark, for any goods."""
+    return [
+        text("?", 0.430, DARK, 0.035, 0.002, 0.004),
+        text("?", 0.400, rgb("#ffcf4a"), 0.010, 0.014, 0.010).placed((0, 0, 0.014)),
+    ]
 
 
 PORTS = (
-    Port("any", "3:1", rgb("#8d5bd0"), rgb("#6b3bb0"), anything),
-    Port("wood", "2:1", rgb("#2b7a4b"), rgb("#1c5c37"), pine),
-    Port("wheat", "2:1", rgb("#f08a1d"), rgb("#d46c0c"), wheat),
-    Port("sheep", "2:1", rgb("#a4d63a"), rgb("#7fb81f"), sheep),
-    Port("brick", "2:1", rgb("#a8321f"), rgb("#7e2015"), brick),
-    Port("stone", "2:1", rgb("#6fb0dc"), rgb("#4a8dc0"), stone),
+    Port("any", "3:1", rgb("#2f918e"), rgb("#27807d"), anything),
+    Port("wood", "2:1", rgb("#3a7a50"), rgb("#306a44"), logs),
+    Port("wheat", "2:1", rgb("#9a5f1a"), rgb("#875114"), sheaf),
+    Port("sheep", "2:1", rgb("#76ab35"), rgb("#68992b"), sheep),
+    Port("brick", "2:1", rgb("#5a4a45"), rgb("#4d3f3b"), bricks),
+    Port("stone", "2:1", rgb("#4d6980"), rgb("#425b71"), rocks),
 )
 
 
