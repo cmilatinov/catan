@@ -102,7 +102,7 @@ fn dimmed(color: UiColor) -> UiColor {
 
 /// `color` made see-through. The HUD scales a see-through color in linear light but blends
 /// it as stored, which brightens it, so it is darkened here by as much.
-fn faded(color: UiColor, opacity: f32) -> UiColor {
+pub(super) fn faded(color: UiColor, opacity: f32) -> UiColor {
     let shade = opacity.powf(1.0 - 1.0 / GAMMA);
     let channel = |value: u8| (f32::from(value) * shade).round() as u8;
     UiColor::rgba(

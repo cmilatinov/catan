@@ -8,10 +8,15 @@ use super::moves::Move;
 use super::screens::CLOSE_GAME;
 use super::test_games::won_game;
 use super::test_table::Table;
+use super::BoardController;
 use crate::dice::DiceRecording;
 use crate::online::Recording;
 use crate::online_session::{Launch, Opening};
-use crate::rules::{Action, Dice, GameState, Phase, PlayerColor};
+use crate::rules::game::DEVELOPMENT_COST;
+use crate::rules::{
+    Action, DevelopmentCard, Dice, GameState, Phase, PlayerColor, PlayerId, Resource,
+    ResourceCounts, HIGHEST_FACE, LOWEST_FACE,
+};
 
 /// How long a test waits for the tables to reach a state before it fails.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -216,6 +221,120 @@ fn a_client_sees_its_own_throw_before_the_host_answers() {
     });
     step_until(&mut tables, |tables| game(&tables[0]) == game(&tables[1]));
     assert!(!waits_for_its_throw(&tables[1]));
+}
+
+/// The roll without a 7 that pays the active player the most cards.
+fn best_roll(game: &GameState) -> Action {
+    let player = game.active_player();
+    let faces = LOWEST_FACE..=HIGHEST_FACE;
+    let rolls = faces
+        .clone()
+        .flat_map(|first| faces.clone().map(move |second| Dice { first, second }));
+    let paid = |action: &Action| {
+        let mut after = game.clone();
+        after.apply(action).expect("a legal roll");
+        after.player(player).hand.total()
+    };
+    rolls
+        .filter(|dice| dice.total() != 7)
+        .map(|dice| Action::roll(player, dice))
+        .max_by_key(paid)
+        .expect("a roll that is no 7")
+}
+
+/// A play of a development card the active player holds, if they may play one now.
+fn card_play(game: &GameState) -> Option<Action> {
+    let player = game.active_player();
+    let card = *game.playable_development_cards().first()?;
+    match card {
+        DevelopmentCard::Knight => Some(Action::play_knight(player)),
+        DevelopmentCard::RoadBuilding => Some(Action::play_road_building(player)),
+        DevelopmentCard::YearOfPlenty => {
+            let resource = Resource::ALL
+                .into_iter()
+                .find(|&resource| game.bank().get(resource) >= 2)?;
+            let mut cards = ResourceCounts::default();
+            cards.add(resource, 2);
+            Some(Action::play_year_of_plenty(player, cards))
+        }
+        DevelopmentCard::Monopoly => Some(Action::play_monopoly(player, Resource::Wood)),
+        DevelopmentCard::VictoryPoint => None,
+    }
+}
+
+/// What brings the active player closer to a development card after their roll: buying one,
+/// trading for what it takes, or the end of the turn.
+fn toward_a_card(game: &GameState) -> Action {
+    let player = game.active_player();
+    let buy = Action::buy_development_card(player);
+    if game.check(&buy).is_ok() {
+        return buy;
+    }
+    let hand = game.player(player).hand;
+    let ratios = game.trade_ratios(player);
+    let missing = |&resource: &Resource| hand.get(resource) < DEVELOPMENT_COST.get(resource);
+    let wanted = Resource::ALL.into_iter().filter(missing);
+    let trades = wanted.flat_map(|want| {
+        let gives = Resource::ALL.into_iter();
+        gives.map(move |give| Action::trade_with_bank(player, give, ratios.get(give), want))
+    });
+    let useful = |action: &Action| {
+        let mut after = game.clone();
+        let done = after.apply(action).is_ok();
+        let left = after.player(player).hand;
+        let had = |resource| hand.get(resource).min(DEVELOPMENT_COST.get(resource));
+        done && Resource::ALL
+            .into_iter()
+            .all(|resource| left.get(resource) >= had(resource))
+    };
+    trades
+        .into_iter()
+        .find(useful)
+        .unwrap_or(Action::end_turn(player))
+}
+
+/// Has `action` made by the player whose turn it is, and waits until both machines show it.
+fn act(tables: &mut [Table; 2], action: Action) {
+    let before = game(&tables[0]);
+    ask(&mut tables[action.player.index()], action);
+    step_until(tables, |tables| {
+        tables.iter().all(|table| game(table) != before)
+    });
+}
+
+#[test]
+fn a_played_card_shows_on_every_machine() {
+    let mut tables = play_to_the_clients_roll();
+    let start = Instant::now();
+    let play = loop {
+        assert!(start.elapsed() < 3 * PATIENCE, "nobody got a card to play");
+        let game = game(&tables[0]);
+        if let Some(play) = card_play(&game) {
+            break play;
+        }
+        let next = match game.phase() {
+            Phase::Roll => best_roll(&game),
+            _ => toward_a_card(&game),
+        };
+        act(&mut tables, next);
+        for table in &tables {
+            let quiet = |board: &BoardController| {
+                let session = board.session.as_ref().expect("a game on the table");
+                session.played.is_empty()
+            };
+            assert!(table.read(quiet), "{next:?} shows a card");
+        }
+    };
+    act(&mut tables, play);
+    let name = game(&tables[0]).player(play.player).name.clone();
+    for (seat, table) in tables.iter().enumerate() {
+        let own = PlayerId::from_index(seat) == play.player;
+        let who = if own { "You" } else { name.as_str() };
+        let caption = format!("{who} played ");
+        let texts = table.texts();
+        let says = texts.iter().any(|text| text.starts_with(&caption));
+        assert!(says, "{caption:?} in {texts:?}");
+    }
 }
 
 #[test]

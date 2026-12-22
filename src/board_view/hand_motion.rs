@@ -10,7 +10,9 @@ use calyx_engine::ui::{UiPoint, UiRect, UiSize};
 
 use crate::rules::PlayerId;
 
-use super::hand::{self, CardId, CardPlacement, CardPose, DrawnCard, HandLayout, REFERENCE_HEIGHT};
+use super::hand::{
+    self, CardFace, CardId, CardPlacement, CardPose, DrawnCard, HandLayout, REFERENCE_HEIGHT,
+};
 use super::spring::{Spring, SpringKind, SpringTarget};
 
 /// How a card moves within the hand.
@@ -76,6 +78,19 @@ impl HandMotion {
         let shown = self.shown.as_ref().filter(|shown| shown.player == player)?;
         let placed = shown.layout.cards.iter().find(|placed| placed.id == card);
         placed.map(CardPlacement::pose)
+    }
+
+    /// Takes the card with `face` that `player` played off the hand, and returns where it was,
+    /// if their hand is on the screen: the one they held, or else the last copy.
+    pub(super) fn take(&mut self, player: PlayerId, face: CardFace) -> Option<CardPose> {
+        if self.player() != Some(player) {
+            return None;
+        }
+        let cards = self.cards.iter().enumerate();
+        let (index, _) = cards
+            .filter(|(_, card)| card.target.id.face == face)
+            .max_by_key(|(_, card)| card.target.held)?;
+        Some(self.cards.remove(index).drawn(1.0).pose)
     }
 
     /// Sends the cards that are no longer in `hand`, the cards the player on the screen has
