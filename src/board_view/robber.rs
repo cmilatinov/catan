@@ -12,11 +12,11 @@
 use calyx_engine::assets::material::Material;
 use calyx_engine::assets::mesh::Mesh;
 use calyx_engine::assets::AssetRef;
-use calyx_engine::component::{ComponentID, ComponentTransform};
+use calyx_engine::component::ComponentTransform;
 use calyx_engine::input::Input;
 use calyx_engine::math::Transform;
 use calyx_engine::scene::GameObject;
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
+use calyx_engine::ui::{UiArena, UiColor, UiNodeHandle, UiRect};
 
 use crate::rules::{
     Action, Event, GameState, HexGrid, Phase, PlanePoint, PlayerId, Resource, RobberStep, TileId,
@@ -24,6 +24,7 @@ use crate::rules::{
 
 use super::hand::CardId;
 use super::hand_motion::DialogHand;
+use super::highlights::{Choice, Choices, Mark, MarkShape};
 use super::local_seat::LocalSeat;
 use super::pieces::{pick_pointer, PIECE_MAPS, PLACE_ACTION};
 use super::screens::{
@@ -31,9 +32,7 @@ use super::screens::{
     DIALOG_PADDING,
 };
 use super::style::LABEL;
-use super::{
-    model_transform, BoardView, Finish, Maps, ViewResult, PIECE_SCALE, TILE_RADIUS, TILE_TOP,
-};
+use super::{model_transform, BoardView, ViewResult, PIECE_SCALE, TILE_RADIUS, TILE_TOP};
 
 mod discard;
 use discard::{DiscardHand, PICKED_ROW};
@@ -47,10 +46,6 @@ const OUTCOME_HEIGHT: f32 = 140.0;
 const TILE_PICK_RADIUS: f32 = TILE_RADIUS * 0.85;
 /// The robber stands beside a number token rather than on it.
 const ROBBER_TOKEN_OFFSET: f32 = TILE_RADIUS * 0.45;
-/// The highlight disc around the number token of a tile the robber may move to.
-const HINT_RADIUS: f32 = TILE_RADIUS * 0.52;
-const HINT_HALF_HEIGHT: f32 = TILE_RADIUS * 0.01;
-const HINT_TINT: [f32; 4] = [1.0, 0.62, 0.06, 1.0];
 const ROBBER_TINT: [f32; 4] = [0.038, 0.052, 0.076, 1.0];
 
 /// Who the robber dialogs are shown to. The robber step itself lives in the rules'
@@ -324,7 +319,7 @@ impl RobberDialog {
 }
 
 /// The tile under `point`, if `point` is well inside one.
-fn pick_tile(grid: &HexGrid, point: PlanePoint) -> Option<TileId> {
+pub(super) fn pick_tile(grid: &HexGrid, point: PlanePoint) -> Option<TileId> {
     let tile = grid.nearest_tile(point, TILE_RADIUS);
     let centre = grid.tile_position(tile, TILE_RADIUS);
     (centre.distance_squared(point) <= TILE_PICK_RADIUS.powi(2)).then_some(tile)
@@ -393,88 +388,60 @@ fn outcome_view(
     screen.root
 }
 
-/// The robber model and, during the move, the highlights on the tiles it may move to.
+/// The robber on the board.
 pub(super) struct RobberBoard {
-    model: GameObject,
+    object: GameObject,
     tile: TileId,
-    hint_mesh: AssetRef<Mesh>,
-    hint_material: AssetRef<Material>,
-    hints: Option<GameObject>,
+    mesh: AssetRef<Mesh>,
+    material: AssetRef<Material>,
 }
 
 impl RobberBoard {
     fn new(view: &mut BoardView<'_>, state: &GameState) -> ViewResult<Self> {
         let assets = view.registries.assets();
         let mesh: AssetRef<Mesh> = Some(assets.load("models/robber")?).into();
-        let hint_mesh = Some(assets.cylinder()?).into();
-        let material = view.material("robber", PIECE_MAPS, ROBBER_TINT, Finish::Mapped)?;
+        let material = view.material("robber", PIECE_MAPS, ROBBER_TINT)?;
         let tile = state.board().robber;
-        let model = view.place(
-            mesh,
+        let object = view.place(
+            mesh.clone(),
             "Robber".into(),
             robber_transform(state, tile),
-            material,
+            material.clone(),
         );
         Ok(Self {
-            model,
+            object,
             tile,
-            hint_mesh,
-            hint_material: view.material(
-                "robber_hint",
-                Maps::default(),
-                HINT_TINT,
-                Finish::Matte,
-            )?,
-            hints: None,
+            mesh,
+            material,
         })
     }
 
-    /// Moves the model to the robber's tile, and shows the highlights while the player at
-    /// `seat` moves it.
-    fn sync(&mut self, view: &mut BoardView<'_>, state: &GameState, seat: LocalSeat) {
+    /// Moves the model to the robber's tile.
+    fn sync(&mut self, view: &mut BoardView<'_>, state: &GameState) {
         let tile = state.board().robber;
         if tile != self.tile {
             let transform = robber_transform(state, tile);
             view.scene
-                .write_component::<ComponentTransform, _>(self.model, |component| {
+                .write_component::<ComponentTransform, _>(self.object, |component| {
                     component.transform = transform;
                 });
             self.tile = tile;
         }
-        let moving = seat.acts(state) && state.phase() == Phase::Robber(RobberStep::Move);
-        if moving != self.hints.is_some() {
-            self.refresh_hints(view, state, moving);
-        }
     }
 
-    fn refresh_hints(&mut self, view: &mut BoardView<'_>, state: &GameState, show: bool) {
-        if let Some(previous) = self.hints.take() {
-            view.scene.delete(previous);
-        }
-        if !show {
-            return;
-        }
-        let root = view.scene.create(
-            Some(ComponentID {
-                name: "Robber choices".into(),
-                ..Default::default()
-            }),
-            Some(view.root),
-        );
-        let mut hints = BoardView {
-            scene: view.scene,
-            registries: view.registries,
-            root,
+    fn choices(&self, state: &GameState) -> Choices {
+        let mark = |tile| Mark {
+            choice: Choice::Tile(tile),
+            place: model_transform(state.grid().tile_position(tile, TILE_RADIUS), TILE_TOP, 1.0),
+            piece: robber_transform(state, tile),
         };
-        for tile in state.legal_robber_tiles() {
-            hints.place(
-                self.hint_mesh.clone(),
-                format!("Legal robber tile {}", tile.index() + 1),
-                hint_transform(state.grid(), tile),
-                self.hint_material.clone(),
-            );
+        Choices {
+            shape: MarkShape::Tile,
+            colour: UiColor::WHITE,
+            mesh: self.mesh.clone(),
+            material: self.material.clone(),
+            marks: state.legal_robber_tiles().into_iter().map(mark).collect(),
         }
-        self.hints = Some(root);
     }
 }
 
@@ -486,16 +453,6 @@ fn robber_transform(state: &GameState, tile: TileId) -> Transform {
         at.x += ROBBER_TOKEN_OFFSET;
     }
     model_transform(at, TILE_TOP, PIECE_SCALE)
-}
-
-/// A thin disc under the number token, wider than the token so it shows as a ring.
-fn hint_transform(grid: &HexGrid, tile: TileId) -> Transform {
-    let mut transform = model_transform(grid.tile_position(tile, TILE_RADIUS), TILE_TOP, 1.0);
-    transform.scale.x = HINT_RADIUS;
-    transform.scale.y = HINT_HALF_HEIGHT;
-    transform.scale.z = HINT_RADIUS;
-    transform.position.y += HINT_HALF_HEIGHT;
-    transform
 }
 
 /// The robber flow of one game: its dialogs and its pieces on the board.
@@ -543,14 +500,15 @@ impl RobberFlow {
         self.dialog.applied(state, seat, events);
     }
 
-    /// Keeps the robber and the highlights of its move in step with the game.
-    pub(super) fn sync_board(
-        &mut self,
-        view: &mut BoardView<'_>,
-        state: &GameState,
-        seat: LocalSeat,
-    ) {
-        self.board.sync(view, state, seat);
+    /// Keeps the robber on its tile.
+    pub(super) fn sync_board(&mut self, view: &mut BoardView<'_>, state: &GameState) {
+        self.board.sync(view, state);
+    }
+
+    /// The tiles the player at `seat` may move the robber to, while they move it.
+    pub(super) fn choices(&self, state: &GameState, seat: LocalSeat) -> Option<Choices> {
+        let moving = seat.acts(state) && state.phase() == Phase::Robber(RobberStep::Move);
+        moving.then(|| self.board.choices(state))
     }
 
     fn click(

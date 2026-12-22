@@ -15,11 +15,13 @@ use calyx_engine::test_support::{
 };
 use calyx_engine::ui::{Theme, UiArena, UiInput, UiPoint, UiRect, UiRuntime, UiSize};
 use egui::{Event, PointerButton, Pos2};
+use nalgebra_glm::Vec3;
 
-use super::BoardController;
+use super::animation::screen_point;
+use super::{BoardController, TILE_TOP};
 use crate::online_session::Launch;
 use crate::orbit_camera::ComponentOrbitCamera;
-use crate::rules::GameState;
+use crate::rules::{GameState, PlanePoint};
 
 /// A table with a board controller and a camera, played by clicking its HUD.
 pub(super) struct Table {
@@ -114,11 +116,37 @@ impl Table {
         ))
     }
 
+    /// Where the runner's screen shows `point` of the board's top.
+    pub(super) fn on_screen(&self, point: PlanePoint) -> Pos2 {
+        let scene = self.runner.scene();
+        let (object, camera) = scene.main_camera().expect("the table's camera");
+        let size = UiSize::new(1280.0, 720.0);
+        let at = screen_point(
+            &camera.camera(size.width / size.height),
+            &scene.world_transform(object),
+            Vec3::new(point.x, TILE_TOP, point.z),
+            size,
+        )
+        .expect("a point before the camera");
+        Pos2::new(at.x, at.y)
+    }
+
     /// Clicks the element `id` and returns what the game asked of its host.
     pub(super) fn click(&mut self, id: &str) -> Vec<HostCommand> {
         let at = self
             .centre_of(id)
             .unwrap_or_else(|| panic!("{id} is on screen"));
+        self.press_at(at)
+    }
+
+    /// Moves the pointer to `at` for a frame.
+    pub(super) fn point_at(&mut self, at: Pos2) {
+        self.runner.move_pointer(at);
+        self.step();
+    }
+
+    /// Clicks at `at` and returns what the game asked of its host.
+    pub(super) fn press_at(&mut self, at: Pos2) -> Vec<HostCommand> {
         self.runner.move_pointer(at);
         self.runner.press_pointer_button(at, PointerButton::Primary);
         self.step();

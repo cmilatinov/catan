@@ -37,6 +37,7 @@ mod front;
 mod front_flow_tests;
 mod hand;
 mod hand_motion;
+mod highlights;
 mod local_seat;
 #[cfg(test)]
 mod model_tests;
@@ -69,12 +70,13 @@ use dice_view::DiceView;
 use front::{FrontCommand, FrontScreen, LobbyCommand};
 use hand::{CardFace, CardId};
 use hand_motion::{DialogHand, HandMotion, ShownHand};
+use highlights::{Choice, Highlights};
 use local_seat::LocalSeat;
 use moves::{report_refusal, Move};
 use online_game::{OnlineGame, Stop};
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
-use robber::RobberFlow;
+use robber::{pick_tile, RobberDialog, RobberFlow};
 use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, LEAVE_ONLINE, NEW_GAME};
 
 const TILE_RADIUS: f32 = 1.25;
@@ -130,6 +132,8 @@ struct BoardSession {
     bank: BankDialog,
     development: DevelopmentDialog,
     robber: RobberFlow,
+    /// The marks on what the player at the screen may choose on the board.
+    highlights: Highlights,
     dice: DiceView,
     root: GameObject,
     /// The piece the active player picked to build, while they place it.
@@ -474,9 +478,30 @@ impl BoardSession {
 
     /// Highlights what the player at the screen may choose on the board.
     fn refresh_hints(&mut self, view: &mut BoardView<'_>) {
-        self.pieces
-            .refresh_hints(view, &self.state, self.placement());
-        self.robber.sync_board(view, &self.state, self.seat);
+        let choices = match self.placement() {
+            Some(placement) => Some(self.pieces.choices(&self.state, placement)),
+            None => self.robber.choices(&self.state, self.seat),
+        };
+        self.highlights.show(view, choices);
+        self.robber.sync_board(view, &self.state);
+    }
+
+    /// The choice on the board a click would take now: none while the pointer is over the
+    /// HUD or holds a card, a robber dialog is open, or the dice tumble.
+    fn pointed_choice(&self, scene: &Scene, board: GameObject, input: &Input) -> Option<Choice> {
+        let blocked = self.dice.tumbling()
+            || self.drag.holding()
+            || *self.robber.dialog() != RobberDialog::Closed
+            || screens::pointer_on_hud(input, &self.state, self.seat);
+        if blocked {
+            return None;
+        }
+        let point = pick_pointer(scene, board, input)?;
+        let grid = self.state.grid();
+        match self.placement() {
+            Some(placement) => placement.pick(grid, point).map(Choice::Spot),
+            None => pick_tile(grid, point).map(Choice::Tile),
+        }
     }
 }
 
@@ -673,6 +698,9 @@ impl BoardController {
                 session.move_hand(viewport, seconds);
             }
         }
+        let choice =
+            input.and_then(|input| session.pointed_choice(view.scene, ctx.game_object, input));
+        session.highlights.point_at(view.scene, choice, seconds);
         for next in session.requests.drain(..) {
             self.online.request(next);
         }
@@ -757,12 +785,14 @@ impl BoardController {
             Ok(SpawnedPieces {
                 pieces: BoardPieces::new(&mut view, &state)?,
                 robber: RobberFlow::new(&mut view, &state)?,
+                highlights: Highlights::new(&view)?,
                 dice: DiceView::new(&mut view)?,
             })
         });
         let SpawnedPieces {
             pieces,
             robber,
+            highlights,
             dice,
         } = match spawned {
             Ok(spawned) => spawned,
@@ -781,6 +811,7 @@ impl BoardController {
             bank: BankDialog::default(),
             development: DevelopmentDialog::default(),
             robber,
+            highlights,
             dice,
             root,
             build: None,
@@ -799,6 +830,7 @@ impl BoardController {
 struct SpawnedPieces {
     pieces: BoardPieces,
     robber: RobberFlow,
+    highlights: Highlights,
     dice: DiceView,
 }
 
@@ -914,7 +946,7 @@ impl BoardView<'_> {
             normal: Some(&format!("{art}_normal")),
             roughness: Some(&format!("{art}_roughness")),
         };
-        self.material(art, maps, [1.0; 4], Finish::Mapped)
+        self.material(art, maps, [1.0; 4])
     }
 
     fn material(
@@ -922,7 +954,6 @@ impl BoardView<'_> {
         name: &str,
         maps: Maps<'_>,
         tint: [f32; 4],
-        finish: Finish,
     ) -> ViewResult<AssetRef<Material>> {
         let assets = self.registries.assets();
         let key = format!("catan/board_materials/{name}");
@@ -932,7 +963,8 @@ impl BoardView<'_> {
         let shader = assets.load("shaders/mesh/pbr")?;
         let mut material = Material::from_shader(self.registries, shader);
         material.set_variable("base_color_factor", ShaderVariableValue::Color(tint));
-        material.set_variable("roughness", ShaderVariableValue::Float(finish.roughness()));
+        // The roughness map scales this, so the map alone decides how a surface shines.
+        material.set_variable("roughness", ShaderVariableValue::Float(1.0));
         material.set_variable("metallic", ShaderVariableValue::Float(0.0));
         for (slot, texture) in maps.slots() {
             let texture: AssetHandle<Texture> = assets.load(texture)?;
@@ -964,22 +996,6 @@ impl<'a> Maps<'a> {
         ]
         .into_iter()
         .filter_map(|(slot, map)| Some((slot, map?)))
-    }
-}
-
-/// How a board material reflects the lamp: evenly matte, or as its roughness map says.
-#[derive(Clone, Copy, Debug)]
-enum Finish {
-    Matte,
-    Mapped,
-}
-
-impl Finish {
-    fn roughness(self) -> f32 {
-        match self {
-            Finish::Matte => 0.82,
-            Finish::Mapped => 1.0,
-        }
     }
 }
 

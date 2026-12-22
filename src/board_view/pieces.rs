@@ -1,12 +1,12 @@
-//! Pick points on the tabletop, highlight where the rules allow a piece, and show the
-//! pieces the rules placed.
+//! Pick points on the tabletop, find where the rules allow a piece, and show the pieces the
+//! rules placed.
 
 use std::collections::BTreeMap;
 
 use calyx_engine::assets::material::Material;
 use calyx_engine::assets::mesh::Mesh;
 use calyx_engine::assets::AssetRef;
-use calyx_engine::component::{ComponentID, ComponentTransform};
+use calyx_engine::component::ComponentTransform;
 use calyx_engine::input::Input;
 use calyx_engine::math::Transform;
 use calyx_engine::render::Ray;
@@ -20,9 +20,9 @@ use crate::rules::{
 };
 
 use super::animation::PieceDrop;
-use super::{
-    model_transform, BoardView, Finish, Maps, ViewResult, PIECE_SCALE, TILE_RADIUS, TILE_TOP,
-};
+use super::highlights::{Choice, Choices, Mark, MarkShape};
+use super::style::colour_swatch;
+use super::{model_transform, BoardView, Maps, ViewResult, PIECE_SCALE, TILE_RADIUS, TILE_TOP};
 
 pub(super) const PLACE_ACTION: &str = "place_piece";
 const PICK_RADIUS: f32 = TILE_RADIUS * 0.25;
@@ -84,7 +84,7 @@ impl Placement {
     }
 
     /// The spot under `point`, if `point` is close enough to one.
-    fn pick(self, grid: &HexGrid, point: PlanePoint) -> Option<Spot> {
+    pub(super) fn pick(self, grid: &HexGrid, point: PlanePoint) -> Option<Spot> {
         let spot = match self {
             Placement::Road => Spot::Edge(grid.nearest_edge(point, TILE_RADIUS)),
             Placement::Settlement | Placement::City => {
@@ -94,26 +94,12 @@ impl Placement {
         (spot.position(grid).distance_squared(point) <= PICK_RADIUS.powi(2)).then_some(spot)
     }
 
-    /// The highlight on `spot`: a peg on a free corner, a disc around a settlement that can
-    /// become a city, a bar along an edge.
-    fn hint_transform(self, spot: Spot, grid: &HexGrid) -> Transform {
-        let mut transform = model_transform(spot.position(grid), TILE_TOP, TILE_RADIUS * 0.18);
-        match (self, spot) {
-            (_, Spot::Edge(edge)) => {
-                transform.rotation = edge_rotation(grid, edge);
-                transform.scale.x = TILE_RADIUS * 0.50;
-                transform.scale.y = TILE_RADIUS * 0.045;
-                transform.scale.z = TILE_RADIUS * 0.15;
-            }
-            (Placement::City, Spot::Corner(_)) => {
-                transform.scale.x = TILE_RADIUS * 0.42;
-                transform.scale.y = TILE_RADIUS * 0.03;
-                transform.scale.z = TILE_RADIUS * 0.42;
-            }
-            (Placement::Road | Placement::Settlement, Spot::Corner(_)) => {}
+    fn mark_shape(self) -> MarkShape {
+        match self {
+            Placement::Road => MarkShape::Edge,
+            Placement::Settlement => MarkShape::Corner,
+            Placement::City => MarkShape::Upgrade,
         }
-        transform.position.y += transform.scale.y * 0.50 + 0.014;
-        transform
     }
 
     /// The action placing this piece on the spot under `point`, when the rules allow it.
@@ -150,13 +136,6 @@ pub(super) enum Spot {
 }
 
 impl Spot {
-    fn index(self) -> usize {
-        match self {
-            Self::Corner(corner) => corner.index(),
-            Self::Edge(edge) => edge.index(),
-        }
-    }
-
     fn position(self, grid: &HexGrid) -> PlanePoint {
         match self {
             Self::Corner(corner) => grid.corner_position(corner, TILE_RADIUS),
@@ -165,7 +144,13 @@ impl Spot {
     }
 
     fn piece_transform(self, grid: &HexGrid) -> Transform {
-        let mut transform = model_transform(self.position(grid), TILE_TOP, PIECE_SCALE);
+        self.transform(grid, PIECE_SCALE)
+    }
+
+    /// A model `scale` times its size on this spot; along an edge, the model's X axis
+    /// follows it.
+    fn transform(self, grid: &HexGrid, scale: f32) -> Transform {
+        let mut transform = model_transform(self.position(grid), TILE_TOP, scale);
         if let Self::Edge(edge) = self {
             transform.rotation = edge_rotation(grid, edge);
         }
@@ -209,42 +194,15 @@ fn plane_hit(ray: Ray, board: Transform) -> Option<PlanePoint> {
     Some(PlanePoint::new(point.x, point.z))
 }
 
-struct PlayerMaterials {
-    piece: AssetRef<Material>,
-    hint: AssetRef<Material>,
-}
-
-impl PlayerMaterials {
-    fn new(view: &BoardView<'_>, colour: PlayerColour) -> ViewResult<Self> {
-        let tints = PlayerTints::of(colour);
-        Ok(Self {
-            piece: view.material(
-                &format!("piece_{colour:?}"),
-                PIECE_MAPS,
-                tints.piece,
-                Finish::Mapped,
-            )?,
-            hint: view.material(
-                &format!("setup_hint_{colour:?}"),
-                Maps::default(),
-                tints.hint,
-                Finish::Matte,
-            )?,
-        })
-    }
-}
-
-/// The pieces on the board and the highlights of where the next one may go.
+/// The pieces on the board.
 pub(super) struct BoardPieces {
     settlement: AssetRef<Mesh>,
     city: AssetRef<Mesh>,
     road: AssetRef<Mesh>,
-    corner_hint: AssetRef<Mesh>,
-    edge_hint: AssetRef<Mesh>,
-    materials: Vec<PlayerMaterials>,
+    /// The material of each player's pieces.
+    materials: Vec<AssetRef<Material>>,
     /// The settlement or city object on each corner that has one.
     buildings: BTreeMap<CornerId, GameObject>,
-    hints: Option<GameObject>,
     /// The pieces still dropping into place.
     drops: Vec<Dropping>,
 }
@@ -271,15 +229,12 @@ impl BoardPieces {
             settlement: Some(assets.load("models/settlement")?).into(),
             city: Some(assets.load("models/city")?).into(),
             road: Some(assets.load("models/road")?).into(),
-            corner_hint: Some(assets.cylinder()?).into(),
-            edge_hint: Some(assets.cube()?).into(),
             materials: state
                 .players()
                 .iter()
-                .map(|player| PlayerMaterials::new(view, player.colour))
+                .map(|player| piece_material(view, player.colour))
                 .collect::<ViewResult<_>>()?,
             buildings: BTreeMap::new(),
-            hints: None,
             drops: Vec::new(),
         };
         pieces.show_placed(view, state);
@@ -336,10 +291,10 @@ impl BoardPieces {
         edge: EdgeId,
     ) {
         let piece = Piece {
-            mesh: self.road.clone(),
+            mesh: self.mesh(Placement::Road).clone(),
             name: format!("Road {}", edge.index() + 1),
             rest: Spot::Edge(edge).piece_transform(grid),
-            material: self.materials[player.index()].piece.clone(),
+            material: self.materials[player.index()].clone(),
         };
         self.drop_in(view, piece);
     }
@@ -355,15 +310,15 @@ impl BoardPieces {
             self.drops.retain(|dropping| dropping.object != previous);
             view.scene.delete(previous);
         }
-        let (mesh, kind) = match building.kind {
-            BuildingKind::City => (&self.city, "City"),
-            BuildingKind::Settlement => (&self.settlement, "Settlement"),
+        let kind = match building.kind {
+            BuildingKind::City => Placement::City,
+            BuildingKind::Settlement => Placement::Settlement,
         };
         let piece = Piece {
-            mesh: mesh.clone(),
-            name: format!("{kind} {}", corner.index() + 1),
+            mesh: self.mesh(kind).clone(),
+            name: format!("{kind:?} {}", corner.index() + 1),
             rest: Spot::Corner(corner).piece_transform(grid),
-            material: self.materials[building.owner.index()].piece.clone(),
+            material: self.materials[building.owner.index()].clone(),
         };
         let object = self.drop_in(view, piece);
         self.buildings.insert(corner, object);
@@ -390,78 +345,46 @@ impl BoardPieces {
             .retain(|dropping| !dropping.drop.tween.finished());
     }
 
-    /// Highlights the legal spots for `placement`, or nothing without one.
-    pub(super) fn refresh_hints(
-        &mut self,
-        view: &mut BoardView<'_>,
-        state: &GameState,
-        placement: Option<Placement>,
-    ) {
-        if let Some(previous) = self.hints.take() {
-            view.scene.delete(previous);
+    fn mesh(&self, placement: Placement) -> &AssetRef<Mesh> {
+        match placement {
+            Placement::Road => &self.road,
+            Placement::Settlement => &self.settlement,
+            Placement::City => &self.city,
         }
-        let Some(placement) = placement else {
-            return;
+    }
+
+    /// The legal spots for `placement`, marked in the active player's colour.
+    pub(super) fn choices(&self, state: &GameState, placement: Placement) -> Choices {
+        let grid = state.grid();
+        let player = state.active_player();
+        let mark = |spot: Spot| Mark {
+            choice: Choice::Spot(spot),
+            place: spot.transform(grid, 1.0),
+            piece: spot.piece_transform(grid),
         };
-        let (mesh, name) = match placement {
-            Placement::Road => (&self.edge_hint, "Legal edge"),
-            Placement::Settlement | Placement::City => (&self.corner_hint, "Legal corner"),
-        };
-        let root = view.scene.create(
-            Some(ComponentID {
-                name: "Placement choices".into(),
-                ..Default::default()
-            }),
-            Some(view.root),
-        );
-        let mut hints = BoardView {
-            scene: view.scene,
-            registries: view.registries,
-            root,
-        };
-        let material = &self.materials[state.active_player().index()].hint;
-        for spot in placement.legal_spots(state) {
-            hints.place(
-                mesh.clone(),
-                format!("{name} {}", spot.index() + 1),
-                placement.hint_transform(spot, state.grid()),
-                material.clone(),
-            );
+        Choices {
+            shape: placement.mark_shape(),
+            colour: colour_swatch(state.player(player).colour),
+            mesh: self.mesh(placement).clone(),
+            material: self.materials[player.index()].clone(),
+            marks: placement.legal_spots(state).into_iter().map(mark).collect(),
         }
-        self.hints = Some(root);
     }
 }
 
-/// A player's colour, linear, as their pieces and the highlights of their choices show it.
-struct PlayerTints {
-    piece: [f32; 4],
-    hint: [f32; 4],
+fn piece_material(view: &BoardView<'_>, colour: PlayerColour) -> ViewResult<AssetRef<Material>> {
+    let name = format!("piece_{colour:?}");
+    view.material(&name, PIECE_MAPS, piece_tint(colour))
 }
 
-impl PlayerTints {
-    fn of(colour: PlayerColour) -> Self {
-        match colour {
-            PlayerColour::Red => Self {
-                piece: [0.95, 0.018, 0.022, 1.0],
-                hint: [1.0, 0.11, 0.12, 1.0],
-            },
-            PlayerColour::Blue => Self {
-                piece: [0.014, 0.21, 0.95, 1.0],
-                hint: [0.16, 0.46, 1.0, 1.0],
-            },
-            PlayerColour::Green => Self {
-                piece: [0.03, 0.50, 0.05, 1.0],
-                hint: [0.26, 0.93, 0.13, 1.0],
-            },
-            PlayerColour::Orange => Self {
-                piece: [1.0, 0.32, 0.014, 1.0],
-                hint: [1.0, 0.43, 0.04, 1.0],
-            },
-            PlayerColour::Purple => Self {
-                piece: [0.34, 0.045, 0.82, 1.0],
-                hint: [0.72, 0.25, 1.0, 1.0],
-            },
-        }
+/// A player's colour, linear, as their pieces show it.
+fn piece_tint(colour: PlayerColour) -> [f32; 4] {
+    match colour {
+        PlayerColour::Red => [0.95, 0.018, 0.022, 1.0],
+        PlayerColour::Blue => [0.014, 0.21, 0.95, 1.0],
+        PlayerColour::Green => [0.03, 0.50, 0.05, 1.0],
+        PlayerColour::Orange => [1.0, 0.32, 0.014, 1.0],
+        PlayerColour::Purple => [0.34, 0.045, 0.82, 1.0],
     }
 }
 
