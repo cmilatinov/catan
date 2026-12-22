@@ -85,7 +85,7 @@ pub(super) fn play(
         .width(ui, UiLength::Px(viewport.width()))
         .height(ui, UiLength::Px(viewport.height()))
         .pointer_events(ui, PointerEvents::None);
-    let scores = scoreboard::scoreboard(ui, viewport, state, flights.flights);
+    let scores = scoreboard::scoreboard(ui, viewport, state, turn, flights.flights);
     let column = action_column::column(ui, viewport, state, turn.build, enabled);
     let controls = turn::controls(ui, viewport, state, turn, enabled);
     let flying = flights_view::layer(ui, viewport, state, turn.hand, flights);
@@ -277,6 +277,18 @@ pub(super) fn paused(
 
 /// The width of the paused banner's button.
 const LEAVE_WIDTH: f32 = 84.0;
+
+/// Says that the game's board is on its way, where the setup or the lobby was.
+pub(super) fn starting(ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
+    let (width, height) = (420.0, 92.0);
+    let mut screen = Screen::beside_board(ui, viewport, width, height);
+    screen.frame(width, height);
+    let inner = width - 2.0 * DIALOG_PADDING;
+    screen.text([DIALOG_PADDING, 16.0, inner, 24.0], "Starting game", TITLE);
+    let line = "Setting up the board.";
+    screen.text([DIALOG_PADDING, 48.0, inner, 24.0], line, NOTE);
+    screen.root
+}
 
 /// A note in place of the game, before it began or once it is over, with a button back to
 /// the main menu.

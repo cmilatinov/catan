@@ -100,7 +100,7 @@ fn new_game() -> Table {
     let mut table = Table::with_models();
     table.click("menu-local-game");
     table.click("setup-start");
-    assert!(table.game().is_some(), "the game started");
+    table.step_until_the_game();
     table
 }
 
