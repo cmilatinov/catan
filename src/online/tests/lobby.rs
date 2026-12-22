@@ -140,18 +140,20 @@ fn a_player_who_leaves_or_times_out_leaves_the_lobby() {
 }
 
 #[test]
-fn the_host_cannot_start_with_fewer_than_three_players() {
+fn the_host_cannot_start_alone_but_can_with_one_other_player() {
     let network = MemoryNetwork::new();
     let mut host = Host::open(network.host(), "Hana".to_string());
+    assert_eq!(
+        host.start(SEED),
+        Err(StartRefusal::PlayerCount { count: 1 })
+    );
+    assert!(host.match_state().is_none());
+
     let mut alice = connect(&network, "Alice");
     host.update();
     alice.client.update();
-
-    assert_eq!(
-        host.start(SEED),
-        Err(StartRefusal::PlayerCount { count: 2 })
-    );
-    assert!(host.match_state().is_none());
+    host.start(SEED).expect("two players can start");
+    assert!(host.match_state().is_some());
 }
 
 #[test]

@@ -483,3 +483,20 @@ fn only_the_active_players_own_screen_builds_an_offer() {
     dialog.clicked(&state, LocalSeat::Fixed(PROPOSER), TradeClick::Open);
     assert!(matches!(dialog, TradeDialog::Building(_)));
 }
+
+#[test]
+fn a_player_who_accepted_is_picked_with_the_last_button() {
+    let (mut state, give, want) = tradeable_game();
+    offer(&mut state, give, want);
+    state.apply(&Action::accept_trade(FIRST)).unwrap();
+    state.apply(&Action::decline_trade(SECOND)).unwrap();
+    let offer = state.pending_trade().expect("the offer is still open");
+    let pick = TradeClick::Partner(FIRST).id();
+    assert_eq!(
+        partner_actions(&state, &offer),
+        [
+            FooterAction::primary("Player 3 declined", None::<String>),
+            FooterAction::primary("Trade with Player 2", Some(pick)),
+        ]
+    );
+}

@@ -23,13 +23,13 @@ use super::hand::CardId;
 use super::hand_motion::DialogHand;
 use super::local_seat::LocalSeat;
 use super::screens::{
-    dialog_title, handover, player_label, ResourceRow, RowCards, Screen, BUTTON_HEIGHT,
-    DIALOG_PADDING,
+    dialog_title, handover, player_label, FooterAction, ResourceRow, RowCards, Screen,
+    BUTTON_HEIGHT, DIALOG_PADDING,
 };
 use super::style::{CAPTION, LABEL, NOTE};
 use super::trade_hand::TradeHand;
 use super::trade_tabs::{
-    lowering_at, row_card_at, trade_screen, trade_tabs, TradeTab, BUTTON_WIDTH, CARD_WIDTH,
+    lowering_at, row_card_at, trade_screen, trade_tabs, TradeTab, CARD_WIDTH, COUNT_HINTS,
     RIGHT_COLUMN, WIDTH,
 };
 
@@ -41,8 +41,6 @@ const ROW_TOP: f32 = 78.0;
 const STATUS_TOP: f32 = 140.0;
 const BUTTON_TOP: f32 = 172.0;
 const HEIGHT: f32 = BUTTON_TOP + BUTTON_HEIGHT + DIALOG_PADDING;
-const PARTNER_WIDTH: f32 = 146.0;
-const PARTNER_GAP: f32 = 8.0;
 
 /// The row that counts the cards picked from the hand to give. A left click on one of its
 /// cards picks one more card of that resource from the hand, and a right click takes one
@@ -406,11 +404,7 @@ fn offer_view(
     let title = format!("{} offers a trade", player_label(state, proposer));
     dialog_title(&mut screen, state, proposer, &title);
     trade_tabs(&mut screen, TradeTab::Players);
-    headers(
-        &mut screen,
-        "You give",
-        "You ask for · right click lowers a count",
-    );
+    headers(&mut screen, "You give", "You ask for");
     offer_rows(&mut screen, state, draft);
     offer_footer(&mut screen, state, draft);
     screen.root
@@ -440,10 +434,12 @@ fn offer_footer(screen: &mut Screen<'_>, state: &GameState, draft: &OfferDraft) 
     };
     let style = if status.is_ok() { LABEL } else { NOTE };
     screen.text(status_line(), message, style);
-    let cancel = TradeClick::Cancel.id();
-    screen.button(left_button(), "Cancel", Some(&cancel), false);
     let send = status.is_ok().then(|| TradeClick::Send.id());
-    screen.button(right_button(), "Offer", send.as_deref(), status.is_ok());
+    let actions = [
+        FooterAction::secondary("Cancel", Some(TradeClick::Cancel.id())),
+        FooterAction::primary("Offer", send),
+    ];
+    screen.footer(WIDTH, BUTTON_TOP, &COUNT_HINTS, &actions);
 }
 
 fn response_view(
@@ -473,18 +469,19 @@ fn response_footer(
     offer: &TradeOffer,
     recipient: PlayerId,
 ) {
-    let decline = TradeClick::Decline.id();
-    screen.button(left_button(), "Decline", Some(&decline), false);
+    let decline = FooterAction::destructive("Decline", Some(TradeClick::Decline.id()));
+    let mut actions = vec![decline];
     match state.check_accept(recipient) {
         Ok(()) => {
             let accept = TradeClick::Accept.id();
-            screen.button(right_button(), "Accept", Some(&accept), true);
+            actions.push(FooterAction::primary("Accept", Some(accept)));
         }
         Err(rejection) => {
             let message = rejection_message(state, rejection, offer.proposer);
             screen.text(status_line(), message, NOTE);
         }
     }
+    screen.footer(WIDTH, BUTTON_TOP, &[], &actions);
 }
 
 /// The proposer's pick: the offer as cards, every answer, and a button to trade with each
@@ -505,31 +502,35 @@ fn choose_view(
     screen.offer_cards(GIVE_AT, CARD_WIDTH, offer.give);
     screen.offer_cards(WANT_AT, CARD_WIDTH, offer.want);
     screen.text(status_line(), accepted_note(state), NOTE);
-    let withdraw = TradeClick::Withdraw.id();
-    screen.button(left_button(), "Withdraw", Some(&withdraw), false);
-    partner_buttons(&mut screen, state, offer);
+    let withdraw = FooterAction::destructive("Withdraw", Some(TradeClick::Withdraw.id()));
+    let mut actions = vec![withdraw];
+    actions.extend(partner_actions(state, offer));
+    screen.footer(WIDTH, BUTTON_TOP, &[], &actions);
     screen.root
 }
 
-/// One button per other player: a pick for each who accepted, their answer otherwise.
-fn partner_buttons(screen: &mut Screen<'_>, state: &GameState, offer: &TradeOffer) {
-    let others = (0..state.players().len())
+/// One button per other player: their answer, then at the end a pick for each who accepted.
+fn partner_actions(state: &GameState, offer: &TradeOffer) -> Vec<FooterAction> {
+    let mut others: Vec<PlayerId> = (0..state.players().len())
         .map(PlayerId::from_index)
-        .filter(|&player| player != offer.proposer);
-    for (slot, player) in others.enumerate() {
-        let first = DIALOG_PADDING + BUTTON_WIDTH + PARTNER_GAP;
-        let x = first + (PARTNER_WIDTH + PARTNER_GAP) * slot as f32;
-        let rect = [x, BUTTON_TOP, PARTNER_WIDTH, BUTTON_HEIGHT];
-        let name = player_label(state, player);
-        let pickable = state.check_confirm(player).is_ok();
-        let label = match state.trade_answers().get(&player) {
-            Some(TradeAnswer::Accept) => format!("Trade with {name}"),
-            Some(TradeAnswer::Decline) => format!("{name} declined"),
-            None => format!("{name} · waiting"),
-        };
-        let id = pickable.then(|| TradeClick::Partner(player).id());
-        screen.button(rect, &label, id.as_deref(), pickable);
-    }
+        .filter(|&player| player != offer.proposer)
+        .collect();
+    others.sort_by_key(|&player| state.check_confirm(player).is_ok());
+    others
+        .into_iter()
+        .map(|player| partner_action(state, player))
+        .collect()
+}
+
+fn partner_action(state: &GameState, player: PlayerId) -> FooterAction {
+    let name = player_label(state, player);
+    let label = match state.trade_answers().get(&player) {
+        Some(TradeAnswer::Accept) => format!("Trade with {name}"),
+        Some(TradeAnswer::Decline) => format!("{name} declined"),
+        None => format!("{name} · waiting"),
+    };
+    let pickable = state.check_confirm(player).is_ok();
+    FooterAction::primary(label, pickable.then(|| TradeClick::Partner(player).id()))
 }
 
 fn headers(screen: &mut Screen<'_>, left: &str, right: &str) {
@@ -542,15 +543,6 @@ fn headers(screen: &mut Screen<'_>, left: &str, right: &str) {
 fn status_line() -> [f32; 4] {
     let width = WIDTH - 2.0 * DIALOG_PADDING;
     [DIALOG_PADDING, STATUS_TOP, width, 24.0]
-}
-
-fn left_button() -> [f32; 4] {
-    [DIALOG_PADDING, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT]
-}
-
-fn right_button() -> [f32; 4] {
-    let left = WIDTH - DIALOG_PADDING - BUTTON_WIDTH;
-    [left, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT]
 }
 
 fn rejection_message(state: &GameState, rejection: Rejection, proposer: PlayerId) -> String {

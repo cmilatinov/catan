@@ -28,8 +28,8 @@ use super::highlights::{Choice, Choices, Mark, MarkShape};
 use super::local_seat::LocalSeat;
 use super::pieces::{pick_pointer, PLACE_ACTION};
 use super::screens::{
-    self, dialog_title, handover, player_label, resource_name, HudPointer, Screen, BUTTON_HEIGHT,
-    DIALOG_PADDING,
+    self, dialog_title, handover, player_label, resource_name, ButtonRole, FooterAction,
+    HudPointer, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
 };
 use super::style::LABEL;
 use super::{model_transform, BoardView, Maps, ViewResult, PIECE_SCALE, TILE_RADIUS, TILE_TOP};
@@ -352,7 +352,12 @@ fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
         screen.panel(swatch, screens::colour_swatch(player.colour));
         let left = DIALOG_PADDING + VICTIM_SWATCH + 10.0;
         let rect = [left, y, STEAL_WIDTH - DIALOG_PADDING - left, BUTTON_HEIGHT];
-        screen.button(rect, &label, Some(&id), false);
+        screen.button(
+            rect,
+            &label,
+            Some(&id),
+            ButtonRole::Choice { chosen: false },
+        );
     }
     screen.root
 }
@@ -388,8 +393,12 @@ fn outcome_view(
     let width = STEAL_WIDTH - 2.0 * DIALOG_PADDING;
     screen.text([DIALOG_PADDING, 48.0, width, 24.0], note, LABEL);
     let id = RobberClick::Continue.id();
-    let rect = [DIALOG_PADDING, 84.0, width, BUTTON_HEIGHT];
-    screen.button(rect, "Continue", Some(&id), true);
+    screen.footer(
+        STEAL_WIDTH,
+        84.0,
+        &[],
+        &[FooterAction::primary("Continue", Some(id))],
+    );
     screen.root
 }
 

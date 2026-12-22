@@ -7,7 +7,7 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
 
 use crate::online_session::{Launch, Opening};
 
-use super::screens::Screen;
+use super::screens::{ButtonRole, Screen};
 
 mod colours;
 mod lobby;
@@ -206,7 +206,8 @@ fn menu(ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
             MENU_WIDTH - 2.0 * MENU_PADDING,
             ENTRY_HEIGHT,
         ];
-        screen.button(rect, entry.label(), Some(entry.id()), false);
+        let role = ButtonRole::Choice { chosen: false };
+        screen.button(rect, entry.label(), Some(entry.id()), role);
     }
     screen.root
 }

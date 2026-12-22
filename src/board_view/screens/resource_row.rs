@@ -9,7 +9,7 @@ use crate::rules::{Resource, ResourceCounts};
 
 use super::super::hand::CARD_ASPECT;
 use super::super::style::{
-    ACCENT, BADGE, CARD_FRAME, CARD_HOVER_EDGE, CARD_VEIL, EDGE, SELECTED_EDGE_WIDTH,
+    BADGE, BORDER, CARD_FRAME, CARD_HOVER_EDGE, CARD_VEIL, PRIMARY, SELECTED_BORDER_WIDTH,
 };
 use super::hand_view::{art_rect, resource_art};
 use super::{corners, Screen};
@@ -135,7 +135,7 @@ impl Screen<'_> {
     fn card_art(&mut self, resource: Resource, rect: UiRect) {
         self.panel(corners(rect), CARD_FRAME);
         self.art(art_rect(rect), resource_art(resource));
-        self.outline(corners(rect), EDGE);
+        self.outline(corners(rect), BORDER);
     }
 
     /// A badge with `count` over the top right corner of the card at `rect`, unless it
@@ -145,7 +145,7 @@ impl Screen<'_> {
             return;
         }
         let badge = corners(badge_rect(rect));
-        self.panel(badge, ACCENT);
+        self.panel(badge, PRIMARY);
         self.centred_text(badge, count.to_string(), BADGE);
     }
 
@@ -153,7 +153,7 @@ impl Screen<'_> {
     /// pointer is on it.
     fn card_button(&mut self, id: &str, rect: UiRect) {
         let hover = StylePatch {
-            border: Some(self.border(CARD_HOVER_EDGE, SELECTED_EDGE_WIDTH)),
+            border: Some(self.border(CARD_HOVER_EDGE, SELECTED_BORDER_WIDTH)),
             ..Default::default()
         };
         let node = self.ui.sized_box();

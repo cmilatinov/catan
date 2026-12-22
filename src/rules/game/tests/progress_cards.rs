@@ -556,3 +556,47 @@ fn random_games_with_every_card_keep_the_queries_honest_and_every_card_accounted
     assert!(all.year_of_plenty > 0);
     assert!(all.monopoly > 0);
 }
+
+/// A random trade the bank accepts from the active player for a resource they hold none of.
+fn random_bank_trade(state: &GameState, picks: &mut Rng) -> Option<Action> {
+    let player = state.active_player();
+    let hand = state.players()[player.index()].hand;
+    let missing = Resource::ALL.into_iter().filter(|&r| hand.get(r) == 0);
+    let trades: Vec<Action> = missing
+        .flat_map(|receive| {
+            Resource::ALL.map(|give| {
+                let count = state.trade_ratios(player).get(give);
+                Action::trade_with_bank(player, give, count, receive)
+            })
+        })
+        .filter(|trade| state.clone().apply(trade).is_ok())
+        .collect();
+    let index = picks.below(u32::try_from(trades.len()).unwrap().max(1)) as usize;
+    trades.into_iter().nth(index)
+}
+
+#[test]
+fn random_two_player_games_play_to_a_winner() {
+    for seed in 0..20 {
+        let mut state = after_setup_of(&THREE[..2], seed);
+        let mut picks = Rng::new(Seed(seed ^ 0x2222));
+        let mut plays = Plays::default();
+        let mut steps = 0;
+        while !matches!(state.phase(), Phase::GameOver { .. }) {
+            // Without the bank, a player who never produces a resource stays stuck.
+            let trade = random_bank_trade(&state, &mut picks);
+            let events = match trade {
+                Some(trade) => state.apply(&trade).expect("checked above"),
+                None => play_random_step(&mut state, &mut picks),
+            };
+            plays.record(&events);
+            steps += 1;
+            assert!(steps < 20_000, "seed {seed} never ends");
+        }
+        assert_accounted_for(&state, &plays, seed);
+        let Phase::GameOver { winner } = state.phase() else {
+            unreachable!("the loop ends when the game does");
+        };
+        assert!(state.total_victory_points(winner) >= 10, "seed {seed}");
+    }
+}
