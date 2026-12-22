@@ -7,22 +7,16 @@
   },
   "inner": [
     {
-      "id": "056448f7-0442-cadb-dfc2-75c2b767d134",
-      "name": "table_wood",
-      "display_name": "table_wood",
-      "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
-    },
-    {
       "id": "bd64ebf6-721b-4607-5339-6297a53b3c83",
       "name": "table_felt",
       "display_name": "table_felt",
       "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
     },
     {
-      "id": "0a90a2cf-1ddd-1304-e59c-b4001b1280ce",
-      "name": "table_wood_1",
-      "display_name": "table_wood_1",
-      "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
+      "id": "056448f7-0442-cadb-dfc2-75c2b767d134",
+      "name": "table_wood",
+      "display_name": "table_wood",
+      "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
     },
     {
       "id": "4741c0a0-e60c-6f71-fd50-0302d25ab38d",
@@ -31,39 +25,45 @@
       "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
     },
     {
-      "id": "f8abc60b-b900-ca96-fba3-458e04ff5a83",
-      "name": "dark_wood_diff_2k",
-      "display_name": "dark_wood_diff_2k",
+      "id": "0a90a2cf-1ddd-1304-e59c-b4001b1280ce",
+      "name": "table_wood_1",
+      "display_name": "table_wood_1",
+      "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
+    },
+    {
+      "id": "59d5fdc5-5578-0bf9-30ed-c90ed9a1ca7f",
+      "name": "table_felt_base_colour",
+      "display_name": "table_felt_base_colour",
       "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
     },
     {
-      "id": "256bf2e3-59ed-7d7e-855b-dccbec081ce7",
-      "name": "dark_wood_rough_2k",
-      "display_name": "dark_wood_rough_2k",
+      "id": "d071f2f0-e20e-c74d-74d4-70862f32358c",
+      "name": "table_felt_occlusion_roughness_metallic",
+      "display_name": "table_felt_occlusion_roughness_metallic",
       "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
     },
     {
-      "id": "6526a3de-7514-fbc7-17ba-916923952cc0",
-      "name": "dark_wood_nor_gl_2k",
-      "display_name": "dark_wood_nor_gl_2k",
+      "id": "0d3c9281-63bb-1a8d-7f91-d6812bf8b29d",
+      "name": "table_felt_normal",
+      "display_name": "table_felt_normal",
       "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
     },
     {
-      "id": "a2be057c-ea52-5598-185e-d8bdc2f1a214",
-      "name": "stretch_poplin_diff_2k",
-      "display_name": "stretch_poplin_diff_2k",
+      "id": "6c621369-c158-589b-b009-72842afc3c3e",
+      "name": "table_wood_base_colour",
+      "display_name": "table_wood_base_colour",
       "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
     },
     {
-      "id": "579d3172-e8e5-b62f-44ad-25c6a6649760",
-      "name": "stretch_poplin_rough_2k",
-      "display_name": "stretch_poplin_rough_2k",
+      "id": "bcfc0121-46ab-0ee5-158a-3422d105860b",
+      "name": "table_wood_occlusion_roughness_metallic",
+      "display_name": "table_wood_occlusion_roughness_metallic",
       "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
     },
     {
-      "id": "5d389746-acdb-2548-889b-b193340b1559",
-      "name": "stretch_poplin_nor_gl_2k",
-      "display_name": "stretch_poplin_nor_gl_2k",
+      "id": "f302298d-0b48-07c1-3e44-241dab62959d",
+      "name": "table_wood_normal",
+      "display_name": "table_wood_normal",
       "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
     }
   ]
