@@ -734,6 +734,8 @@ impl BoardController {
         let choice =
             input.and_then(|input| session.pointed_choice(view.scene, ctx.game_object, input));
         session.highlights.point_at(view.scene, choice, seconds);
+        let ghost = session.highlights.pointed();
+        session.pieces.make_way(view.scene, ghost);
         for next in session.requests.drain(..) {
             self.online.request(next);
         }

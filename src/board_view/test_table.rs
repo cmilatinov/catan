@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use calyx_engine::component::{ComponentCamera, ComponentTransform};
+use calyx_engine::component::{ComponentCamera, ComponentID, ComponentTransform};
 use calyx_engine::net::Network;
 use calyx_engine::registries::Registries;
 use calyx_engine::runtime::HostCommand;
@@ -102,6 +102,16 @@ impl Table {
     /// The game on the table, once one started.
     pub(super) fn game(&self) -> Option<GameState> {
         self.read(|board| board.session.as_ref().map(|session| session.state.clone()))
+    }
+
+    /// Whether the object called `name` shows, if there is one.
+    pub(super) fn visible(&self, name: &str) -> Option<bool> {
+        let scene = self.runner.scene();
+        let mut objects = scene.objects();
+        objects.find_map(|object| {
+            let id = |id: &ComponentID| (id.name == name).then_some(id.visible);
+            scene.read_component(object, id)?
+        })
     }
 
     /// Steps until the game that was started is on the table.

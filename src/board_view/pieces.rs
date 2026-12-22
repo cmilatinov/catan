@@ -20,7 +20,7 @@ use crate::rules::{
 };
 
 use super::animation::PieceDrop;
-use super::highlights::{Choice, Choices, Mark, MarkShape};
+use super::highlights::{set_visible, Choice, Choices, Mark, MarkShape};
 use super::style::color_swatch;
 use super::{model_transform, BoardView, Maps, ViewResult, PIECE_SCALE, TILE_RADIUS, TILE_TOP};
 
@@ -203,6 +203,8 @@ pub(super) struct BoardPieces {
     materials: Vec<AssetRef<Material>>,
     /// The settlement or city object on each corner that has one.
     buildings: BTreeMap<CornerId, GameObject>,
+    /// The corner whose settlement is hidden while the ghost of its city shows.
+    upgrading: Option<CornerId>,
     /// The pieces still dropping into place.
     drops: Vec<Dropping>,
 }
@@ -235,6 +237,7 @@ impl BoardPieces {
                 .map(|player| piece_material(view, player.color))
                 .collect::<ViewResult<_>>()?,
             buildings: BTreeMap::new(),
+            upgrading: None,
             drops: Vec::new(),
         };
         pieces.show_placed(view, state);
@@ -343,6 +346,24 @@ impl BoardPieces {
         }
         self.drops
             .retain(|dropping| !dropping.drop.tween.finished());
+    }
+
+    /// Hides the settlement where the ghost of its city shows at `ghost`, and brings back
+    /// the one hidden before.
+    pub(super) fn make_way(&mut self, scene: &mut Scene, ghost: Option<Choice>) {
+        let upgrading = match ghost {
+            Some(Choice::Spot(Spot::Corner(corner))) => Some(corner),
+            _ => None,
+        };
+        if self.upgrading == upgrading {
+            return;
+        }
+        for (corner, visible) in [(self.upgrading, true), (upgrading, false)] {
+            if let Some(&building) = corner.and_then(|corner| self.buildings.get(&corner)) {
+                set_visible(scene, building, visible);
+            }
+        }
+        self.upgrading = upgrading;
     }
 
     fn mesh(&self, placement: Placement) -> &AssetRef<Mesh> {
