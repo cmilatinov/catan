@@ -16,7 +16,7 @@ use crate::rules::{Dice, ThrowSeed};
 use super::{BoardView, ViewResult};
 
 /// Dice are polished: glossier than the board's card and wood.
-const DIE_ROUGHNESS: f32 = 0.32;
+const DIE_ROUGHNESS: f32 = 0.26;
 
 /// The dice models, and the throw they play back while they tumble.
 pub(super) struct DiceView {

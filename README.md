@@ -126,6 +126,5 @@ These assets come from [Poly Haven](https://polyhaven.com) under
 
 | Asset | Used for | Source |
 | --- | --- | --- |
-| Pine Attic HDRI, 2k (`assets/sky/pine_attic_2k.hdr`) | The room: sky light and background | https://polyhaven.com/a/pine_attic |
 | Dark Wood texture, 2k (`assets/textures/dark_wood_*`) | The table's wood | https://polyhaven.com/a/dark_wood |
 | Stretch Poplin texture, 2k (`assets/textures/stretch_poplin_*`) | The table's felt, tinted green | https://polyhaven.com/a/stretch_poplin |

@@ -24,9 +24,9 @@
       },
       "a85867d2-3e68-42b2-b943-ea78c7c6ddb5": {
         "clear_color": [
-          0,
-          0,
-          0,
+          13,
+          19,
+          28,
           255
         ],
         "far_plane": 200,
@@ -364,17 +364,100 @@
         ],
         "depth_bias": 1,
         "normal_bias": 1,
-        "inner_angle": 32,
-        "outer_angle": 55,
-        "intensity": 800,
+        "inner_angle": 45,
+        "outer_angle": 80,
+        "intensity": 420,
         "range": 32,
         "shadow_distance": 80
       }
     },
-    "e9da875d-34e4-4381-88a8-31e96452778e": {
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0a": {
       "02289c92-3412-406e-a7e5-3bbb15d7041e": {
-        "id": "e9da875d-34e4-4381-88a8-31e96452778e",
-        "name": "Sky",
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0a",
+        "name": "Fill Light",
+        "visible": true
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            -6,
+            18,
+            -16
+          ],
+          "rotation": [
+            0.4,
+            0.133,
+            0,
+            0.907
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "0d4f0a8e-3a3c-4c47-9f0e-5b8f2d7c6a41": {
+        "cast_shadows": false,
+        "color": [
+          236,
+          234,
+          240,
+          255
+        ],
+        "depth_bias": 1,
+        "normal_bias": 1,
+        "inner_angle": 30,
+        "outer_angle": 45,
+        "intensity": 1250,
+        "range": 45,
+        "shadow_distance": 80
+      }
+    },
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0b": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0b",
+        "name": "Rim Light",
+        "visible": true
+      },
+      "c5b3b71f-1f14-4b5b-9881-436118684d29": {
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.985,
+            0,
+            0,
+            0.174
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "72b2568a-2ea0-4f58-ae76-e3f655006f0f": {
+        "cast_shadows": false,
+        "color": [
+          255,
+          236,
+          210,
+          255
+        ],
+        "depth_bias": 1,
+        "normal_bias": 1,
+        "intensity": 0.4,
+        "shadow_distance": 50
+      }
+    },
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0c": {
+      "02289c92-3412-406e-a7e5-3bbb15d7041e": {
+        "id": "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0c",
+        "name": "Ambient Light",
         "visible": true
       },
       "c5b3b71f-1f14-4b5b-9881-436118684d29": {
@@ -397,9 +480,14 @@
           ]
         }
       },
-      "eb42f81f-45ab-428c-9d07-961696edc5fa": {
-        "intensity": 0.35,
-        "skybox": "dcc077e5-e109-c377-6c88-f83d589b3f4d"
+      "545b3d95-8bad-4dbb-b1da-c649709f6235": {
+        "color": [
+          236,
+          240,
+          255,
+          255
+        ],
+        "intensity": 0.14
       }
     },
     "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a09": {
@@ -437,26 +525,22 @@
         "exposure_ev": 0
       },
       "01a950bc-d431-4495-8b86-7d51c5f2b4b0": {
-        "radius": 0.6,
-        "intensity": 1,
-        "bias": 0.025,
-        "sample_count": 16
+        "radius": 0.35,
+        "intensity": 1.6,
+        "bias": 0.02,
+        "sample_count": 24
       },
       "7e09858d-fd71-4729-bb90-8ed76c0bda9a": {
-        "threshold": 1,
+        "threshold": 1.1,
         "knee": 0.5,
-        "intensity": 0.3,
+        "intensity": 0.35,
         "radius": 6
       },
-      "61efa204-ed0d-4d1f-86a4-b226be940b13": {
-        "intensity": 0.3,
-        "smoothness": 0.45,
-        "color": [
-          0,
-          0,
-          0,
-          255
-        ]
+      "d2694fb5-4815-471e-9537-4ab502c580f0": {
+        "contrast": 1.1,
+        "saturation": 1.08,
+        "temperature": 0.04,
+        "tint": 0
       }
     }
   },
@@ -476,7 +560,9 @@
   "roots": [
     "3c50ca1b-9d02-40fe-adf7-6474b497ddf2",
     "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a03",
-    "e9da875d-34e4-4381-88a8-31e96452778e",
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0a",
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0b",
+    "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a0c",
     "5b0f8f8e-4f2a-4c55-9a51-0b7c4f3f9a09",
     "9de6f64f-11e6-40f9-9db7-50dfcdfb0d79",
     "8db5c4c6-5869-591e-bc5d-9f0227dcef7f"
