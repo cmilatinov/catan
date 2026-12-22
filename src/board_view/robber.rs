@@ -45,7 +45,7 @@ const OUTCOME_HEIGHT: f32 = 140.0;
 /// How far from a tile's centre a click still picks the tile.
 const TILE_PICK_RADIUS: f32 = TILE_RADIUS * 0.85;
 /// The robber stands beside a number token rather than on it.
-const ROBBER_TOKEN_OFFSET: f32 = TILE_RADIUS * 0.45;
+const ROBBER_TOKEN_OFFSET: f32 = TILE_RADIUS * 0.53;
 /// The robber is painted in its own colours, so nothing tints it.
 const ROBBER_MAPS: Maps<'static> = Maps {
     base_colour: Some("textures/robber_base"),

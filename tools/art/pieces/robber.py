@@ -9,6 +9,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+from mathutils import Vector
 
 import atlas
 import images
@@ -23,6 +24,8 @@ BAKE_SIZE = 2048
 SHRINK = 2
 # Baked colours have to be positive, so positions are moved this far first.
 OFFSET = 1.0
+# From the board towards the camera a game starts with, 58 degrees up.
+TO_CAMERA = Vector((0.0, -0.53, 0.85))
 
 FUR = (0.53, 0.57, 0.65)
 PALE = (0.95, 0.93, 0.89)
@@ -98,13 +101,26 @@ def build(models, textures, samples):
     item = obj_file.read(SHAPE, "robber")
     item.data.shade_smooth()
     atlas.lay_out(item)
-    obj_file.write(models / "robber.obj", "robber", item.data)
+    faces = sorted(item.data.polygons, key=nearness)
+    obj_file.write(models / "robber.obj", "robber", item.data, faces)
     item.data.materials.append(surface())
     place = atlas.bake_pixels(item, "Position", BAKE_SIZE, 1)[..., :3] - OFFSET
     normal = atlas.bake_pixels(item, "Normal", BAKE_SIZE, 1)[..., :3] * 2.0 - 1.0
-    shade = atlas.bake_pixels(item, "Shade", BAKE_SIZE, samples)[..., :1]
-    colours = images.decode_srgb(paint_regions(place * UNIT, normal)) * shade
+    # Shrinking the picture averages this many texels, so each needs fewer samples.
+    fewer = max(samples // SHRINK**2, 1)
+    shade = atlas.bake_pixels(item, "Shade", BAKE_SIZE, fewer)[..., :1]
+    painted = paint_regions(place * UNIT, normal)
+    # A plain ground between the islands keeps distant, shrunken views of the picture clean.
+    ground = shade[..., 0] == 0.0
+    painted[ground], shade[ground] = FUR, 1.0
+    colours = images.decode_srgb(painted) * shade
     images.save(textures / "robber_base.jpg", images.encode_srgb(shrunk(colours)))
+
+
+def nearness(face):
+    """How near the usual camera a face is. The see-through robber of the placement highlight
+    is drawn in the order of its faces, so those in front have to come last."""
+    return TO_CAMERA.dot(face.center)
 
 
 def surface():
