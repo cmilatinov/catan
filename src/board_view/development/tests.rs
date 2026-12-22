@@ -2,6 +2,27 @@ use super::*;
 use crate::board_view::test_games::{after_setup, play_out_robber, play_until};
 use crate::rules::{PlayerId, RobberStep};
 
+impl DevelopmentDialog {
+    /// Clicks and applies the action the click asks for, as the session does.
+    fn handle(&mut self, state: &mut GameState, click: DevelopmentClick) {
+        let Some(action) = self.clicked(state, click) else {
+            return;
+        };
+        if let Ok(events) = state.apply(&action) {
+            self.applied(&events);
+        }
+    }
+
+    /// Drags `card` out of the hand, and returns whether it was taken.
+    fn play(&mut self, state: &mut GameState, card: DevelopmentCard) -> bool {
+        match self.start(state, card) {
+            CardPlay::Refused => false,
+            CardPlay::Dialog => true,
+            CardPlay::Act(action) => state.apply(&action).is_ok(),
+        }
+    }
+}
+
 /// A main-phase game past the first turn, so a card dealt as bought on an earlier turn
 /// is playable.
 fn later_main_phase() -> GameState {

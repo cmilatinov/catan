@@ -71,12 +71,12 @@ impl DiscardHand {
             .map(RobberClick::Card)
     }
 
-    pub(super) fn toggle(&mut self, card: CardId) {
+    fn toggle(&mut self, card: CardId) {
         self.selection.toggle(card);
     }
 
     /// Picks one more card of `resource` from the hand.
-    pub(super) fn pick(&mut self, state: &GameState, resource: Resource) {
+    fn pick(&mut self, state: &GameState, resource: Resource) {
         let cards = self.cards(state);
         self.selection.pick(&cards, CardFace::Resource(resource));
     }
@@ -94,14 +94,16 @@ impl DiscardHand {
             .is_some_and(|action| state.check(&action).is_ok())
     }
 
-    /// Applies the discard. On success the robber step moves on; otherwise nothing changes.
-    pub(super) fn confirm(&self, state: &mut GameState) {
-        let Some(action) = self.action() else {
-            return;
-        };
-        if let Err(rejection) = state.apply(&action) {
-            eprintln!("Discard refused: {rejection:?}");
+    /// Carries out `click`: a card picks or drops it, and a confirm returns the discard
+    /// once the pick is complete.
+    pub(super) fn clicked(&mut self, state: &GameState, click: RobberClick) -> Option<Action> {
+        match click {
+            RobberClick::Card(card) => self.toggle(card),
+            RobberClick::Pick(resource) => self.pick(state, resource),
+            RobberClick::Confirm => return self.action(),
+            _ => {}
         }
+        None
     }
 
     /// The counter under the picked row.

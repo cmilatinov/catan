@@ -53,6 +53,7 @@ fn play_layout(
         robber: &robber,
     };
     let turn = TurnView {
+        seat: LocalSeat::HotSeat,
         build: None,
         tumbling: false,
         hovered: None,
@@ -89,7 +90,7 @@ fn a_click_on_the_phase_button_reaches_it_while_a_card_flies_over_it() {
         flights: &flights,
         origin: &origin,
     };
-    let flying = flying_cards(viewport(), &state, view);
+    let flying = flying_cards(viewport(), &state, LocalSeat::HotSeat, view);
     assert!(
         flying.cards.iter().any(|card| card.rect.contains(under)),
         "a card is in the air over the button"
@@ -112,7 +113,7 @@ fn a_card_flying_to_the_player_at_the_screen_lands_on_its_place_in_the_hand() {
         origin: &origin,
     };
     let flight = *flights.airborne().next().unwrap();
-    let hand = hand_layout(&state, viewport(), None);
+    let hand = hand_layout(&state, LocalSeat::HotSeat, viewport(), None);
     let landing_card = flights.landing_card(&flight, &state.player(active).hand);
     let slot = hand
         .cards
@@ -120,7 +121,13 @@ fn a_card_flying_to_the_player_at_the_screen_lands_on_its_place_in_the_hand() {
         .find(|card| card.id == landing_card)
         .map(|card| card.slot)
         .expect("the granted card is in the hand");
-    let pose = landing(viewport(), &state, view.flights, &hand, &flight);
+    let pose = landing(
+        viewport(),
+        &state,
+        view.flights,
+        at_screen(&state, &hand),
+        &flight,
+    );
     assert_eq!(pose.rect, slot);
 }
 
@@ -136,8 +143,22 @@ fn a_card_flying_to_another_player_lands_on_their_scoreboard_row() {
         tile: TileId::from_index(0),
     }]);
     let flight = *flights.airborne().next().unwrap();
-    let hand = hand_layout(&state, viewport(), None);
-    let pose = landing(viewport(), &state, &flights, &hand, &flight);
+    let hand = hand_layout(&state, LocalSeat::HotSeat, viewport(), None);
+    let pose = landing(
+        viewport(),
+        &state,
+        &flights,
+        at_screen(&state, &hand),
+        &flight,
+    );
     assert_eq!(pose.rect, scoreboard_card(viewport(), other));
     assert_eq!(pose.rotation, 0.0);
+}
+
+/// `hand` as the active player's on a shared screen.
+fn at_screen<'a>(state: &GameState, hand: &'a HandLayout) -> HandAtScreen<'a> {
+    HandAtScreen {
+        player: state.active_player(),
+        hand,
+    }
 }

@@ -12,6 +12,7 @@ use super::super::bank_trade::BANK_OPEN;
 use super::super::card_drag::CardDrag;
 use super::super::development;
 use super::super::hand::{self, CardFace, CardId, HandLayout};
+use super::super::local_seat::LocalSeat;
 use super::super::pieces::Placement;
 use super::super::player_trade::TRADE_OPEN;
 use super::super::style::{radius, DARK, DIE_BLANK, DIE_FACE, LABEL, PHASE_TEXT_SIZE, STATUS};
@@ -125,10 +126,11 @@ pub(in super::super) fn pointer_on_panel(input: &Input) -> bool {
     })
 }
 
-/// Whether the pointer is over a card of the active player's hand at rest.
-pub(in super::super) fn pointer_on_hand(input: &Input, state: &GameState) -> bool {
-    HudPointer::of(input)
-        .is_some_and(|pointer| hand_layout(state, pointer.viewport, None).contains(pointer.at))
+/// Whether the pointer is over a card of the hand on the screen at `seat`, at rest.
+pub(in super::super) fn pointer_on_hand(input: &Input, state: &GameState, seat: LocalSeat) -> bool {
+    HudPointer::of(input).is_some_and(|pointer| {
+        hand_layout(state, seat, pointer.viewport, None).contains(pointer.at)
+    })
 }
 
 /// The part of a viewport the hand may fill: left of the turn panel, full height.
@@ -141,30 +143,32 @@ fn hand_area(viewport: UiRect) -> UiRect {
     }
 }
 
-/// The active player's hand laid out in `viewport`, with `hovered` raised.
+/// The hand of the player at `seat` laid out in `viewport`, with `hovered` raised.
 pub(in super::super) fn hand_layout(
     state: &GameState,
+    seat: LocalSeat,
     viewport: UiRect,
     hovered: Option<CardId>,
 ) -> HandLayout {
-    let player = state.active_player();
+    let player = seat.player(state);
     let cards = hand::hand_cards(&state.player(player).hand, state.development_cards(player));
     hand::layout(&cards, hand_area(viewport), hovered)
 }
 
-/// The active player's hand as the turn panel draws it: the dragged card or else
-/// `hovered` raised, the dragged card moved with the pointer, and the development cards
-/// that cannot be played this turn dimmed.
-fn drawn_hand(
-    state: &GameState,
-    viewport: UiRect,
-    hovered: Option<CardId>,
-    drag: &CardDrag,
-) -> HandLayout {
-    let raised = drag.card().or(hovered);
-    let layout = hand_layout(state, viewport, raised).dimming(|card| match card.face {
+/// The hand on the screen as it is drawn: the dragged card or else the hovered one raised,
+/// the dragged card moved with the pointer, and the development cards that cannot be played
+/// this turn dimmed.
+fn drawn_hand(state: &GameState, viewport: UiRect, turn: &TurnView) -> HandLayout {
+    let TurnView {
+        seat,
+        hovered,
+        drag,
+        ..
+    } = turn;
+    let raised = drag.card().or(*hovered);
+    let layout = hand_layout(state, *seat, viewport, raised).dimming(|card| match card.face {
         CardFace::Resource(_) => true,
-        CardFace::Development(_) => development::can_play(state, card),
+        CardFace::Development(_) => seat.acts(state) && development::can_play(state, card),
     });
     match drag.card() {
         Some(card) => layout.dragging(card, drag.offset(card).unwrap_or_default()),
@@ -175,6 +179,8 @@ fn drawn_hand(
 /// What the turn panel shows besides the game state.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in super::super) struct TurnView {
+    /// Who plays at the screen, whose hand it shows.
+    pub(in super::super) seat: LocalSeat,
     /// The piece the active player picked to build, while they place it.
     pub(in super::super) build: Option<Placement>,
     /// Whether the dice are tumbling, so the roll is not in yet.
@@ -211,9 +217,9 @@ pub(super) fn panel(
 
 /// The hand as the panel draws it, with the cards still flying to it left out until they
 /// land.
-fn landed_hand(state: &GameState, viewport: UiRect, turn: TurnView) -> HandLayout {
-    let mut layout = drawn_hand(state, viewport, turn.hovered, &turn.drag);
-    let held = state.player(state.active_player()).hand;
+pub(super) fn landed_hand(state: &GameState, viewport: UiRect, turn: TurnView) -> HandLayout {
+    let mut layout = drawn_hand(state, viewport, &turn);
+    let held = state.player(turn.seat.player(state)).hand;
     layout
         .cards
         .retain(|card| !animation::in_flight(card.id, &held, &turn.arriving));
@@ -302,7 +308,7 @@ fn trade_status(state: &GameState) -> String {
 }
 
 /// The dice rolled on the current turn, once the active player has rolled.
-fn rolled_this_turn(state: &GameState) -> Option<Dice> {
+pub(super) fn rolled_this_turn(state: &GameState) -> Option<Dice> {
     state
         .rolled_this_turn()
         .then(|| state.last_roll())

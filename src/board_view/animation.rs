@@ -122,9 +122,9 @@ pub(super) enum Destination {
 }
 
 impl Flight {
-    /// Where this card lands while `active` holds the screen.
-    pub(super) fn destination(&self, active: PlayerId) -> Destination {
-        if self.receiver == active {
+    /// Where this card lands while `player` is at the screen.
+    pub(super) fn destination(&self, player: PlayerId) -> Destination {
+        if self.receiver == player {
             Destination::Hand
         } else {
             Destination::Scoreboard

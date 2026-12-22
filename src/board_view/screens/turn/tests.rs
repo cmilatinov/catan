@@ -63,7 +63,7 @@ fn the_hand_fills_the_bottom_left_of_the_panel() {
     assert!(area.max.x < frame.origin.0);
     assert_eq!(area.max.y, 1080.0);
     let state = after_setup(7);
-    let hand = hand_layout(&state, viewport, None);
+    let hand = hand_layout(&state, LocalSeat::HotSeat, viewport, None);
     let held = state.player(state.active_player()).hand.total();
     assert_eq!(hand.cards.len(), held as usize);
     assert!(hand
@@ -75,6 +75,7 @@ fn the_hand_fills_the_bottom_left_of_the_panel() {
 /// The panel with no dice tumbling and `build` picked.
 fn idle(build: Option<Placement>) -> TurnView {
     TurnView {
+        seat: LocalSeat::HotSeat,
         build,
         tumbling: false,
         hovered: None,
@@ -87,6 +88,7 @@ fn idle(build: Option<Placement>) -> TurnView {
 fn the_roll_waits_while_the_dice_tumble() {
     let state = after_setup(7);
     let tumbling = TurnView {
+        seat: LocalSeat::HotSeat,
         build: None,
         tumbling: true,
         hovered: None,
@@ -156,7 +158,7 @@ fn the_hand_leaves_out_the_cards_still_flying_to_it() {
         arriving,
         ..idle(None)
     };
-    let all = hand_layout(&state, viewport, None);
+    let all = hand_layout(&state, LocalSeat::HotSeat, viewport, None);
     let drawn = landed_hand(&state, viewport, turn);
     assert_eq!(drawn.cards.len(), all.cards.len() - 1);
     let last_copy = held.get(resource) - 1;
@@ -165,4 +167,25 @@ fn the_hand_leaves_out_the_cards_still_flying_to_it() {
         .iter()
         .all(|card| !(card.id.face == hand::CardFace::Resource(resource)
             && card.id.copy == last_copy)));
+}
+
+#[test]
+fn an_own_screen_shows_its_players_hand_on_every_turn() {
+    let state = after_setup(7);
+    let viewport = UiRect {
+        min: UiPoint::ZERO,
+        max: UiPoint::new(1920.0, 1080.0),
+    };
+    for index in 0..state.players().len() {
+        let player = crate::rules::PlayerId::from_index(index);
+        let seat = LocalSeat::Fixed(player);
+        let hand = hand_layout(&state, seat, viewport, None);
+        assert_eq!(
+            hand.cards.len() as u32,
+            state.player(player).hand.total(),
+            "seat {index}"
+        );
+        assert_eq!(seat.waits(&state), player != state.active_player());
+    }
+    assert!(!LocalSeat::HotSeat.waits(&state));
 }
