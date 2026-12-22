@@ -9,7 +9,8 @@ use crate::rules::PlayerColor;
 pub(super) const BACKGROUND: UiColor = UiColor::rgba(16, 26, 42, 255);
 /// Body text on the background.
 pub(super) const FOREGROUND: UiColor = UiColor::rgba(234, 241, 250, 255);
-/// The accent: the main action, usable action icons, count badges and award marks.
+/// The accent: the main action, usable action icons, count badges, award marks and the name
+/// of the player whose own screen it is.
 pub(super) const PRIMARY: UiColor = UiColor::rgba(240, 190, 72, 255);
 /// The main action under the pointer.
 pub(super) const PRIMARY_HOVER: UiColor = UiColor::rgba(250, 210, 112, 255);
