@@ -2,3 +2,4 @@
 /logs
 /.calyx
 /.scratch
+__pycache__/

@@ -139,6 +139,23 @@ The table's materials read the textures in `assets/textures` by relative path, s
 keep the model and the textures where they are. The glTF import keeps the
 textures' repeat wrapping, which a texture loaded on its own does not.
 
+## Development card faces
+
+The year of plenty, monopoly and victory point faces are rendered from the Blender
+scenes in `tools/art/cards`. The other card faces are supplied pictures. With Blender
+5.2 on the `PATH`, run from this directory:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/cards/cards.py
+```
+
+It writes `assets/card_<name>.png` for each card. Name cards after a `--` to render only
+those, and add `--samples 16 --out <folder>` for a quick look in another folder.
+
+The game only reads the pictures. To use a picture of your own for one of these cards,
+save it over the card's file, 1024 pixels square and framed like `assets/card_knight.png`,
+and remove the card from `cards.py` and its scene from `scenes.py`.
+
 ## Asset credits
 
 These assets come from [Poly Haven](https://polyhaven.com) under
