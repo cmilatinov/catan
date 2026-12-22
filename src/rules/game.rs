@@ -214,8 +214,8 @@ pub struct Seat {
 }
 
 impl Seat {
-    /// A seat named after its position, "Player 1" for the first seat, until setup lets
-    /// players type their names.
+    /// A seat named after its position, "Player 1" for the first seat, for a
+    /// player who typed no name.
     pub fn numbered(player: PlayerId, colour: PlayerColour) -> Self {
         Self {
             colour,

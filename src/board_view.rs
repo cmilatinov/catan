@@ -13,15 +13,17 @@ use calyx_engine::math::Transform;
 use calyx_engine::net::Network;
 use calyx_engine::registries::Registries;
 use calyx_engine::resource::Resources;
+use calyx_engine::runtime::HostCommand;
 use calyx_engine::scene::{GameObject, Scene};
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 use nalgebra::UnitQuaternion;
 use nalgebra_glm::Vec3;
 
 use crate::online::{ActionRefusal, Recording};
-use crate::online_session::OnlineEvent;
+use crate::online_session::{Launch, OnlineEvent, Opening};
+use crate::orbit_camera::ComponentOrbitCamera;
 use crate::rules::{
-    Action, Event, GameState, Phase, PlanePoint, PortKind, Resource, Terrain, TileId,
+    Action, Event, GameState, Phase, PlanePoint, PortKind, Resource, Seed, Terrain, TileId,
 };
 
 mod animation;
@@ -29,9 +31,14 @@ mod bank_trade;
 mod card_drag;
 mod development;
 mod dice_view;
+mod front;
+#[cfg(test)]
+mod front_flow_tests;
 mod hand;
 mod local_seat;
 mod moves;
+#[cfg(test)]
+mod online_flow_tests;
 mod online_game;
 mod pieces;
 mod player_trade;
@@ -41,6 +48,8 @@ mod screens;
 mod style;
 #[cfg(test)]
 mod test_games;
+#[cfg(test)]
+mod test_table;
 #[cfg(test)]
 mod tests;
 mod trade_hand;
@@ -52,14 +61,15 @@ use bank_trade::BankDialog;
 use card_drag::CardDrag;
 use development::{CardPlay, DevelopmentDialog};
 use dice_view::DiceView;
+use front::{FrontCommand, FrontScreen, LobbyCommand};
 use hand::{CardFace, CardId};
 use local_seat::LocalSeat;
 use moves::{report_refusal, Move};
-use online_game::OnlineGame;
+use online_game::{OnlineGame, Stop};
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
 use robber::RobberFlow;
-use screens::{Dialogs, HudPointer, HudSpot, Lobby, TurnCommand, LEAVE_ONLINE, NEW_GAME};
+use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, LEAVE_ONLINE, NEW_GAME};
 
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
@@ -77,7 +87,11 @@ const PORT_OFFSET: f32 = 0.42;
 pub struct BoardController {
     #[serde(skip)]
     #[reflect_skip]
-    lobby: Lobby,
+    front: FrontScreen,
+    /// The board on the table while no game is on it.
+    #[serde(skip)]
+    #[reflect_skip]
+    backdrop: Option<Backdrop>,
     #[serde(skip)]
     #[reflect_skip]
     session: Option<BoardSession>,
@@ -85,6 +99,13 @@ pub struct BoardController {
     #[serde(skip)]
     #[reflect_skip]
     online: OnlineGame,
+}
+
+/// A shuffled board without pieces, which the next local game is then played on.
+struct Backdrop {
+    seed: Seed,
+    /// The board's objects, unless they could not be created.
+    root: Option<GameObject>,
 }
 
 struct BoardSession {
@@ -411,20 +432,47 @@ impl ComponentHud for BoardController {
         viewport: UiRect,
     ) -> Option<UiNodeHandle> {
         this.read(ctx.scene, |controller| {
-            if let Some(note) = controller.online_note() {
-                return screens::online_note(ui, viewport, &note);
+            let note = controller.online_note();
+            if let Some(note) = note.as_ref().filter(|note| note.stop != Stop::Paused) {
+                return screens::online_note(ui, viewport, note);
             }
-            match &controller.session {
-                None => screens::start(ui, viewport, &controller.lobby),
+            let screen = match &controller.session {
+                None => match controller.online.lobby() {
+                    Some(lobby) => lobby.hud(ui, viewport),
+                    None => controller.front.hud(ui, viewport),
+                },
                 Some(session) => match session.state.phase() {
                     Phase::GameOver { winner } => {
                         screens::win(ui, viewport, &session.state, winner)
                     }
                     _ => session.play_screen(ui, viewport, ctx.scene),
                 },
+            };
+            match note {
+                Some(note) => screens::paused(ui, viewport, screen, &note),
+                None => screen,
             }
         })
     }
+}
+
+/// An empty object to hold a board and its pieces.
+fn create_root(ctx: &mut ComponentEventContext<'_>) -> GameObject {
+    ctx.scene.create(
+        Some(ComponentID {
+            name: "Generated board".into(),
+            ..Default::default()
+        }),
+        Some(ctx.game_object),
+    )
+}
+
+/// Lets the main camera drift from side to side, or brings it back to where it was.
+fn drift_camera(scene: &mut Scene, drifting: bool) {
+    let Some((object, _)) = scene.main_camera() else {
+        return;
+    };
+    scene.write_component::<ComponentOrbitCamera, _>(object, |rig| rig.drifting = drifting);
 }
 
 impl BoardController {
@@ -435,14 +483,19 @@ impl BoardController {
         resources: &mut Resources,
         input: &Input,
     ) {
-        self.update_online(ctx, &mut resources.network);
+        self.update_online(ctx, resources);
         let paused = self.online_note().is_some();
         if paused && input.hud_clicked(LEAVE_ONLINE) {
             return self.close_game(ctx, &mut resources.network);
         }
+        if self.session.is_none() {
+            self.ensure_backdrop(ctx);
+        }
+        drift_camera(ctx.scene, self.session.is_none());
         match self.session.as_ref().map(|session| session.state.phase()) {
             None if paused => {}
-            None => self.update_lobby(ctx, input),
+            None if self.online.lobby().is_some() => self.update_lobby(resources, input),
+            None => self.update_front(ctx, resources, input),
             Some(Phase::GameOver { .. }) => {
                 if input.hud_clicked(NEW_GAME) {
                     self.close_game(ctx, &mut resources.network);
@@ -452,22 +505,99 @@ impl BoardController {
         }
     }
 
-    /// The hot-seat start screen.
-    fn update_lobby(&mut self, ctx: &mut ComponentEventContext<'_>, input: &Input) {
-        self.lobby.update(input);
-        if !input.hud_clicked(NEW_GAME) {
-            return;
+    /// The menu, the local game's setup and the online forms.
+    fn update_front(
+        &mut self,
+        ctx: &mut ComponentEventContext<'_>,
+        resources: &mut Resources,
+        input: &Input,
+    ) {
+        match self.front.update(input) {
+            Some(FrontCommand::StartLocal) => self.start_local(ctx),
+            Some(FrontCommand::OpenOnline { launch }) => {
+                self.open_online(&launch, &mut resources.network);
+            }
+            Some(FrontCommand::Quit) => resources.host_commands.push(HostCommand::Quit),
+            None => {}
         }
-        let session = GameState::new(self.lobby.colours(), randomness::game_seed())
+    }
+
+    /// The online lobby.
+    fn update_lobby(&mut self, resources: &mut Resources, input: &Input) {
+        let clicked = self.online.lobby().and_then(|lobby| lobby.update(input));
+        match clicked {
+            Some(LobbyCommand::ChooseColour { colour }) => self.online.choose_colour(colour),
+            Some(LobbyCommand::Start) => self.online.start(),
+            Some(LobbyCommand::Leave) => {
+                self.online.leave(&mut resources.network);
+            }
+            None => {}
+        }
+    }
+
+    /// Opens or joins a lobby, or returns to the form with what went wrong.
+    fn open_online(&mut self, launch: &Launch, network: &mut Network) {
+        self.front.opening_online(launch);
+        if let Err(error) = self.online.open(launch, network) {
+            eprintln!("Catan online game failed: {error}");
+            self.front.online_failed(launch.opening, error.to_string());
+        }
+    }
+
+    /// Starts a local game on the board behind the setup.
+    fn start_local(&mut self, ctx: &mut ComponentEventContext<'_>) {
+        let backdrop = self.backdrop.as_ref();
+        let seed = backdrop.map_or_else(randomness::game_seed, |backdrop| backdrop.seed);
+        let session = GameState::with_seats(&self.front.setup().players(), seed)
             .map_err(Into::into)
             .and_then(|state| Self::spawn_session(ctx, state, LocalSeat::HotSeat));
         match session {
-            Ok(session) => self.session = Some(session),
+            Ok(session) => self.begin(ctx, session),
             Err(error) => {
-                self.lobby.start_failed = true;
+                self.front.start_failed();
                 eprintln!("Catan board could not be created: {error}");
             }
         }
+    }
+
+    /// Puts `session` on the table in place of the backdrop.
+    fn begin(&mut self, ctx: &mut ComponentEventContext<'_>, session: BoardSession) {
+        self.session = Some(session);
+        if let Some(root) = self.backdrop.take().and_then(|backdrop| backdrop.root) {
+            ctx.scene.delete(root);
+        }
+    }
+
+    /// Lays out a new shuffled board, unless one already lies on the table.
+    fn ensure_backdrop(&mut self, ctx: &mut ComponentEventContext<'_>) {
+        if self.backdrop.is_some() {
+            return;
+        }
+        let seed = randomness::game_seed();
+        let root = GameState::with_seats(&self.front.setup().players(), seed)
+            .map_err(Into::into)
+            .and_then(|state| Self::spawn_board(ctx, &state))
+            .inspect_err(|error| eprintln!("Catan menu board could not be created: {error}"))
+            .ok();
+        self.backdrop = Some(Backdrop { seed, root });
+    }
+
+    /// The board of `state` without its pieces.
+    fn spawn_board(
+        ctx: &mut ComponentEventContext<'_>,
+        state: &GameState,
+    ) -> ViewResult<GameObject> {
+        let root = create_root(ctx);
+        let mut view = BoardView {
+            scene: ctx.scene,
+            registries: ctx.registries,
+            root,
+        };
+        if let Err(error) = view.spawn(state) {
+            view.scene.delete(root);
+            return Err(error);
+        }
+        Ok(root)
     }
 
     /// Plays the session's animations on and takes `input`, unless the game is paused.
@@ -489,14 +619,20 @@ impl BoardController {
         }
     }
 
-    /// Takes what the online match did since the last frame.
-    fn update_online(&mut self, ctx: &mut ComponentEventContext<'_>, network: &mut Network) {
-        for event in self.online.update(network) {
+    /// Opens the game the environment asks for on the first frame, and takes what the
+    /// online match did since the last one.
+    fn update_online(&mut self, ctx: &mut ComponentEventContext<'_>, resources: &mut Resources) {
+        let elapsed = resources.time.static_duration();
+        let network = &mut resources.network;
+        if let Some(launch) = self.online.environment_launch() {
+            self.open_online(&launch, network);
+        }
+        for event in self.online.update(network, elapsed) {
             match event {
                 OnlineEvent::Began { game, seat } => {
                     self.delete_session(ctx);
                     match Self::spawn_session(ctx, *game, LocalSeat::Fixed(seat)) {
-                        Ok(session) => self.session = Some(session),
+                        Ok(session) => self.begin(ctx, session),
                         Err(error) => self
                             .online
                             .fail(format!("The board could not be created: {error}")),
@@ -514,6 +650,11 @@ impl BoardController {
                 OnlineEvent::ColourTaken { .. } => {}
             }
         }
+        if let Some(failure) = self.online.take_join_failure(network) {
+            let address = failure.address;
+            self.front
+                .online_failed(Opening::Join { address }, failure.problem);
+        }
     }
 
     /// What keeps the online game from going on, unless the game has a winner to show.
@@ -525,10 +666,13 @@ impl BoardController {
         }
     }
 
-    /// Ends the game on this machine and returns to the start screen.
+    /// Ends the game on this machine and returns to the screen it started from: the
+    /// setup for a local game, the menu for an online one.
     fn close_game(&mut self, ctx: &mut ComponentEventContext<'_>, network: &mut Network) {
-        self.online.leave(network);
-        self.lobby.start_failed = false;
+        if self.online.leave(network) {
+            self.front.open_menu();
+        }
+        self.front.clear_failure();
         self.delete_session(ctx);
     }
 
@@ -544,13 +688,7 @@ impl BoardController {
         state: GameState,
         seat: LocalSeat,
     ) -> ViewResult<BoardSession> {
-        let root = ctx.scene.create(
-            Some(ComponentID {
-                name: "Generated board".into(),
-                ..Default::default()
-            }),
-            Some(ctx.game_object),
-        );
+        let root = create_root(ctx);
         let mut view = BoardView {
             scene: ctx.scene,
             registries: ctx.registries,

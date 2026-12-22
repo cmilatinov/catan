@@ -356,7 +356,12 @@ fn the_dialogs_sit_between_the_scoreboard_and_the_hand_at_nearly_full_size() {
 fn the_hand_back_names_every_player_who_accepted() {
     let (mut state, give, want) = tradeable_game();
     let mut dialog = offer(&mut state, give, want);
-    assert_eq!(accepted_note(&state), "Nobody accepted.");
+    assert_eq!(accepted_note(&state), "Nobody has accepted yet.");
+    let mut declined = state.clone();
+    for player in [FIRST, SECOND] {
+        declined.apply(&Action::decline_trade(player)).unwrap();
+    }
+    assert_eq!(accepted_note(&declined), "Nobody accepted.");
     respond(&mut dialog, &mut state, FIRST, TradeClick::Accept);
     assert_eq!(accepted_note(&state), "Player 2 accepted.");
     respond(&mut dialog, &mut state, SECOND, TradeClick::Accept);

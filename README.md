@@ -99,7 +99,8 @@ Start-Process target\release\catan-game.exe -WorkingDirectory $engineRoot
 
 With the `[patch]` override, `$engineRoot` is the local checkout instead.
 
-It opens the project's `startup_scene`. Right-drag orbits the camera around the
+It opens the project's `startup_scene` on the main menu, where Local game leads to the
+setup of a game on one screen and Quit closes the player. Right-drag orbits the camera around the
 table, and the scroll wheel zooms.
 
 Each new game draws a fresh random board. To replay a board, for tests or
@@ -108,8 +109,9 @@ as `$env:CATAN_SEED = "7"`.
 
 #### Online game
 
-Until the menu has its own screens, these variables start an online game over UDP, one
-player per machine:
+Host online on the main menu opens a lobby on UDP port 7878 and shows the address the
+others type under Join online. The host starts the game once 3 or 4 players are in, one
+per machine. These variables do the same without clicks:
 
 | Variable | Meaning |
 | --- | --- |
@@ -125,6 +127,11 @@ $env:CATAN_HOST = "127.0.0.1:7878"; $env:CATAN_START = "3"; $env:CATAN_NAME = "A
 $env:CATAN_JOIN = "127.0.0.1:7878"; $env:CATAN_NAME = "Bob"                          # second
 $env:CATAN_JOIN = "127.0.0.1:7878"; $env:CATAN_NAME = "Cleo"                         # third
 ```
+
+A player who drops pauses the game for everyone. Starting their player again with the same
+`CATAN_JOIN` and `CATAN_NAME` takes their seat back. After a crash the host needs up to 15
+seconds to notice, and refuses the name until then. When the host leaves, the game ends for
+everyone.
 
 ## Table and lamp models
 
@@ -153,6 +160,23 @@ blender --background --factory-startup --python-exit-code 1 --python tools/art/b
 `-- --only tiles/forest,tokens` renders some of them, and `-- --scale 0.5 --samples 16
 --out <directory>` makes quick previews elsewhere. The scenes use fixed seeds, so a rerun
 draws the same pictures.
+
+## Development card faces
+
+The year of plenty, monopoly and victory point faces are rendered from the Blender
+scenes in `tools/art/cards`. The other card faces are supplied pictures. With Blender
+5.2 on the `PATH`, run from this directory:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/cards/cards.py
+```
+
+It writes `assets/card_<name>.png` for each card. Name cards after a `--` to render only
+those, and add `--samples 16 --out <folder>` for a quick look in another folder.
+
+The game only reads the pictures. To use a picture of your own for one of these cards,
+save it over the card's file, 1024 pixels square and framed like `assets/card_knight.png`,
+and remove the card from `cards.py` and its scene from `scenes.py`.
 
 ## Asset credits
 
