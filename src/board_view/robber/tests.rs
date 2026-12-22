@@ -304,10 +304,12 @@ fn the_picked_row_picks_held_cards_up_to_the_count_owed() {
 }
 
 #[test]
-fn the_discarding_hand_shows_only_resource_cards_with_none_raised() {
-    let (state, dialog, player) = revealed();
+fn the_discarding_hand_starts_with_none_raised_and_dims_development_cards() {
+    let (mut state, dialog, player) = revealed();
+    state.deal_development_card(player, crate::rules::DevelopmentCard::Knight, 0);
     let hand = discard_layout(&dialog, &state);
-    assert_eq!(hand.cards.len() as u32, state.player(player).hand.total());
+    let resources = state.player(player).hand.total();
+    assert_eq!(hand.cards.len() as u32, resources + 1);
     assert!(hand
         .cards
         .iter()
@@ -315,7 +317,7 @@ fn the_discarding_hand_shows_only_resource_cards_with_none_raised() {
     assert!(hand
         .cards
         .iter()
-        .all(|card| matches!(card.id.face, CardFace::Resource(_))));
+        .all(|card| card.dimmed != card.id.is_resource()));
 }
 
 #[test]
