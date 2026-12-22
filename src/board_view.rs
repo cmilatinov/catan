@@ -470,7 +470,7 @@ impl BoardView<'_> {
                 Terrain::Desert => "tile_desert",
             };
             let center = grid.tile_position(tile, TILE_RADIUS);
-            let material = self.material(texture, Some(texture), [1.0; 4])?;
+            let material = self.material(texture, Some(texture), [1.0; 4], Finish::Matte)?;
             self.place(
                 tile_model.clone(),
                 format!("{:?} tile {}", data.terrain, tile.index() + 1),
@@ -480,7 +480,7 @@ impl BoardView<'_> {
 
             if let Some(number) = data.token {
                 let texture = format!("token_{number:02}");
-                let material = self.material(&texture, Some(&texture), [1.0; 4])?;
+                let material = self.material(&texture, Some(&texture), [1.0; 4], Finish::Matte)?;
                 self.place(
                     token_model.clone(),
                     format!("Number token {number}"),
@@ -500,7 +500,12 @@ impl BoardView<'_> {
             let (kind, color) = port_style(port.kind);
             let ratio = port.kind.ratio();
             let texture = format!("port_{ratio}_to_1");
-            let material = self.material(&format!("port_{kind}"), Some(&texture), color)?;
+            let material = self.material(
+                &format!("port_{kind}"),
+                Some(&texture),
+                color,
+                Finish::Matte,
+            )?;
             let mut transform = model_transform(center, TILE_RADIUS * 0.0185, TILE_RADIUS * 0.62);
             transform.scale.z *= 0.60;
             self.place(
@@ -548,6 +553,7 @@ impl BoardView<'_> {
         name: &str,
         texture: Option<&str>,
         tint: [f32; 4],
+        finish: Finish,
     ) -> ViewResult<AssetRef<Material>> {
         let assets = self.registries.assets();
         let key = format!("catan/board_materials/{name}");
@@ -557,7 +563,7 @@ impl BoardView<'_> {
         let shader = assets.load("shaders/mesh/pbr")?;
         let mut material = Material::from_shader(self.registries, shader);
         material.set_variable("base_color_factor", ShaderVariableValue::Color(tint));
-        material.set_variable("roughness", ShaderVariableValue::Float(0.82));
+        material.set_variable("roughness", ShaderVariableValue::Float(finish.roughness()));
         material.set_variable("metallic", ShaderVariableValue::Float(0.0));
         if let Some(texture) = texture {
             let texture: AssetHandle<Texture> = assets.load(texture)?;
@@ -567,6 +573,23 @@ impl BoardView<'_> {
             );
         }
         Ok(Some(assets.create(key, material)?).into())
+    }
+}
+
+/// How a board material reflects the lamp: printed card and tile surfaces stay matte,
+/// while the lacquered pieces and the robber show a slight sheen.
+#[derive(Clone, Copy, Debug)]
+enum Finish {
+    Matte,
+    Sheen,
+}
+
+impl Finish {
+    fn roughness(self) -> f32 {
+        match self {
+            Finish::Matte => 0.82,
+            Finish::Sheen => 0.5,
+        }
     }
 }
 
