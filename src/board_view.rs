@@ -429,7 +429,7 @@ impl BoardController {
         resources: &mut Resources,
         input: &Input,
     ) {
-        self.update_online(ctx, &mut resources.network);
+        self.update_online(ctx, resources);
         let paused = self.online_note().is_some();
         if paused && input.hud_clicked(LEAVE_ONLINE) {
             return self.close_game(ctx, &mut resources.network);
@@ -484,8 +484,9 @@ impl BoardController {
     }
 
     /// Takes what the online match did since the last frame.
-    fn update_online(&mut self, ctx: &mut ComponentEventContext<'_>, network: &mut Network) {
-        for event in self.online.update(network) {
+    fn update_online(&mut self, ctx: &mut ComponentEventContext<'_>, resources: &mut Resources) {
+        let elapsed = resources.time.static_duration();
+        for event in self.online.update(&mut resources.network, elapsed) {
             match event {
                 OnlineEvent::Began { game, seat } => {
                     self.delete_session(ctx);

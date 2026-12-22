@@ -1,6 +1,8 @@
 //! The controller's online game: it opens one from the environment, starts the match once
 //! enough players are in, and says what the players wait for or why the game is over.
 
+use std::time::Duration;
+
 use calyx_engine::net::Network;
 
 use crate::online_session::{Ending, Launch, OnlineEvent, OnlineSession};
@@ -31,8 +33,8 @@ pub(super) struct OnlineNote {
 
 impl OnlineGame {
     /// Opens the environment's game on the first call, and returns what the match did
-    /// since the last one. Call it once a frame.
-    pub(super) fn update(&mut self, network: &mut Network) -> Vec<OnlineEvent> {
+    /// since the last one. Call it once a frame, with the time since the last frame.
+    pub(super) fn update(&mut self, network: &mut Network, elapsed: Duration) -> Vec<OnlineEvent> {
         if !std::mem::replace(&mut self.launched, true) {
             self.launch(network);
         }
@@ -40,7 +42,7 @@ impl OnlineGame {
             return Vec::new();
         };
         let was_over = session.ending().is_some();
-        let events = session.update(network);
+        let events = session.update(network, elapsed);
         if let (false, Some(ending)) = (was_over, session.ending()) {
             eprintln!("Catan online game over: {ending}");
         }
