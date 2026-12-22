@@ -30,7 +30,7 @@ use super::screens::{
     DIALOG_PADDING,
 };
 use super::style::LABEL;
-use super::{model_transform, BoardView, Finish, ViewResult, TILE_RADIUS, TILE_TOP};
+use super::{model_transform, BoardView, Finish, SurfaceMaps, ViewResult, TILE_RADIUS, TILE_TOP};
 
 mod discard;
 use discard::{DiscardHand, PICKED_ROW};
@@ -400,7 +400,8 @@ impl RobberBoard {
         let assets = view.registries.assets();
         let mesh: AssetRef<Mesh> = Some(assets.load("models/robber")?).into();
         let hint_mesh = Some(assets.cylinder()?).into();
-        let material = view.material("robber", None, ROBBER_TINT, Finish::Sheen)?;
+        let material =
+            view.material("robber", SurfaceMaps::default(), ROBBER_TINT, Finish::Sheen)?;
         let tile = state.board().robber;
         let model = view.place(
             mesh,
@@ -412,7 +413,12 @@ impl RobberBoard {
             model,
             tile,
             hint_mesh,
-            hint_material: view.material("robber_hint", None, HINT_TINT, Finish::Matte)?,
+            hint_material: view.material(
+                "robber_hint",
+                SurfaceMaps::default(),
+                HINT_TINT,
+                Finish::Matte,
+            )?,
             hints: None,
         })
     }

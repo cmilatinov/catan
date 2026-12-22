@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "8edb3771-eccc-8d2f-9037-6fb91b173d92",
+    "name": "tiles/wheat_color",
+    "display_name": "wheat_color",
+    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+  },
+  "inner": []
+}

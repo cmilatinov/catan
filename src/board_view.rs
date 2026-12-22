@@ -15,6 +15,7 @@ use calyx_engine::registries::Registries;
 use calyx_engine::resource::Resources;
 use calyx_engine::scene::{GameObject, Scene};
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
+use nalgebra::UnitQuaternion;
 use nalgebra_glm::Vec3;
 
 use crate::online::{ActionRefusal, Recording};
@@ -40,6 +41,8 @@ mod screens;
 mod style;
 #[cfg(test)]
 mod test_games;
+#[cfg(test)]
+mod tests;
 mod trade_hand;
 mod trade_tabs;
 use std::collections::VecDeque;
@@ -63,6 +66,9 @@ const TILE_RADIUS: f32 = 1.25;
 const TILE_TOP: f32 = TILE_RADIUS * 0.06951;
 const TOKEN_SCALE: f32 = TILE_RADIUS * 0.29;
 const TOKEN_Y: f32 = TILE_TOP + TOKEN_SCALE * 0.088366;
+// A port sign's width, and how far its centre lies past the coast, in tile apothems.
+const PORT_WIDTH: f32 = TILE_RADIUS * 0.64;
+const PORT_OFFSET: f32 = 0.42;
 
 #[component(uuid = "aeb54437-9032-4ff8-98b0-d4a674058b31", hooks(Update, Hud))]
 #[derive(Default)]
@@ -633,26 +639,20 @@ impl BoardView<'_> {
 
         for tile in grid.tiles() {
             let data = board.tile(tile);
-            let texture = match data.terrain {
-                Terrain::Forest => "tile_forest",
-                Terrain::Wheat => "tile_wheat",
-                Terrain::Sheep => "tile_sheep",
-                Terrain::Brick => "tile_brick",
-                Terrain::Stone => "tile_stone",
-                Terrain::Desert => "tile_desert",
-            };
+            let art = tile_art(data.terrain);
             let center = grid.tile_position(tile, TILE_RADIUS);
-            let material = self.material(texture, Some(texture), [1.0; 4], Finish::Matte)?;
+            let material = self.material(art, SurfaceMaps::set(art), [1.0; 4], Finish::Mapped)?;
             self.place(
                 tile_model.clone(),
                 format!("{:?} tile {}", data.terrain, tile.index() + 1),
-                model_transform(center, TILE_TOP, TILE_RADIUS * 0.996),
+                tile_transform(tile, center),
                 material,
             );
 
             if let Some(number) = data.token {
-                let texture = format!("token_{number:02}");
-                let material = self.material(&texture, Some(&texture), [1.0; 4], Finish::Matte)?;
+                let art = format!("tokens/{number:02}");
+                let material =
+                    self.material(&art, SurfaceMaps::set(&art), [1.0; 4], Finish::Mapped)?;
                 self.place(
                     token_model.clone(),
                     format!("Number token {number}"),
@@ -666,24 +666,16 @@ impl BoardView<'_> {
             let edge = grid.edge_position(port.edge, TILE_RADIUS);
             let coast = grid.tile_position(grid.edge_tiles(port.edge)[0], TILE_RADIUS);
             let center = PlanePoint::new(
-                edge.x + 0.38 * (edge.x - coast.x),
-                edge.z + 0.38 * (edge.z - coast.z),
+                edge.x + PORT_OFFSET * (edge.x - coast.x),
+                edge.z + PORT_OFFSET * (edge.z - coast.z),
             );
-            let (kind, color) = port_style(port.kind);
-            let ratio = port.kind.ratio();
-            let texture = format!("port_{ratio}_to_1");
-            let material = self.material(
-                &format!("port_{kind}"),
-                Some(&texture),
-                color,
-                Finish::Matte,
-            )?;
-            let mut transform = model_transform(center, TILE_RADIUS * 0.0185, TILE_RADIUS * 0.62);
-            transform.scale.z *= 0.60;
+            let kind = port_name(port.kind);
+            let art = format!("ports/{kind}");
+            let material = self.material(&art, SurfaceMaps::set(&art), [1.0; 4], Finish::Mapped)?;
             self.place(
                 port_model.clone(),
-                format!("{ratio}:1 {kind} port"),
-                transform,
+                format!("{}:1 {kind} port", port.kind.ratio()),
+                model_transform(center, 0.0, PORT_WIDTH),
                 material,
             );
         }
@@ -723,7 +715,7 @@ impl BoardView<'_> {
     fn material(
         &self,
         name: &str,
-        texture: Option<&str>,
+        maps: SurfaceMaps,
         tint: [f32; 4],
         finish: Finish,
     ) -> ViewResult<AssetRef<Material>> {
@@ -737,10 +729,11 @@ impl BoardView<'_> {
         material.set_variable("base_color_factor", ShaderVariableValue::Color(tint));
         material.set_variable("roughness", ShaderVariableValue::Float(finish.roughness()));
         material.set_variable("metallic", ShaderVariableValue::Float(0.0));
-        if let Some(texture) = texture {
+        for (slot, texture) in maps.slots() {
+            let Some(texture) = texture else { continue };
             let texture: AssetHandle<Texture> = assets.load(texture)?;
             material.set_variable(
-                "base_color_texture",
+                slot,
                 ShaderVariableValue::Texture2D(MaterialTexture::Asset(Some(texture).into())),
             );
         }
@@ -748,12 +741,48 @@ impl BoardView<'_> {
     }
 }
 
-/// How a board material reflects the lamp: printed card and tile surfaces stay matte,
-/// while the lacquered pieces and the robber show a slight sheen.
+/// The textures of a board material. A map left out keeps the shader's plain default.
+#[derive(Default)]
+struct SurfaceMaps {
+    base_colour: Option<String>,
+    normal: Option<String>,
+    roughness: Option<String>,
+}
+
+impl SurfaceMaps {
+    fn base_colour(texture: &str) -> Self {
+        Self {
+            base_colour: Some(texture.to_owned()),
+            ..Default::default()
+        }
+    }
+
+    /// The three maps `tools/art/board` writes for the picture `art`.
+    fn set(art: &str) -> Self {
+        Self {
+            base_colour: Some(format!("{art}_color")),
+            normal: Some(format!("{art}_normal")),
+            roughness: Some(format!("{art}_roughness")),
+        }
+    }
+
+    /// The shader's texture variable of each map.
+    fn slots(&self) -> [(&'static str, Option<&str>); 3] {
+        [
+            ("base_color_texture", self.base_colour.as_deref()),
+            ("normal_texture", self.normal.as_deref()),
+            ("metallic_roughness_texture", self.roughness.as_deref()),
+        ]
+    }
+}
+
+/// How a board material reflects the lamp: plain surfaces stay matte, the lacquered pieces
+/// and the robber show a slight sheen, and a surface with a roughness map follows it.
 #[derive(Clone, Copy, Debug)]
 enum Finish {
     Matte,
     Sheen,
+    Mapped,
 }
 
 impl Finish {
@@ -761,6 +790,7 @@ impl Finish {
         match self {
             Finish::Matte => 0.82,
             Finish::Sheen => 0.5,
+            Finish::Mapped => 1.0,
         }
     }
 }
@@ -771,13 +801,35 @@ fn model_transform(at: PlanePoint, y: f32, scale: f32) -> Transform {
     transform
 }
 
-fn port_style(kind: PortKind) -> (&'static str, [f32; 4]) {
+fn tile_art(terrain: Terrain) -> &'static str {
+    match terrain {
+        Terrain::Forest => "tiles/forest",
+        Terrain::Wheat => "tiles/wheat",
+        Terrain::Sheep => "tiles/sheep",
+        Terrain::Brick => "tiles/brick",
+        Terrain::Stone => "tiles/stone",
+        Terrain::Desert => "tiles/desert",
+    }
+}
+
+/// Turns each tile by a multiple of 60 degrees from its index, so every player sees the same
+/// board and no two tiles side by side show their picture the same way round.
+fn tile_transform(tile: TileId, center: PlanePoint) -> Transform {
+    let mut transform = model_transform(center, TILE_TOP, TILE_RADIUS * 0.996);
+    transform.rotation = UnitQuaternion::from_axis_angle(
+        &Vec3::y_axis(),
+        (tile.index() % 6) as f32 * std::f32::consts::FRAC_PI_3,
+    );
+    transform
+}
+
+fn port_name(kind: PortKind) -> &'static str {
     match kind {
-        PortKind::Generic => ("any", [0.91, 0.89, 0.77, 1.0]),
-        PortKind::Special(Resource::Wood) => ("wood", [0.32, 0.62, 0.30, 1.0]),
-        PortKind::Special(Resource::Wheat) => ("wheat", [0.93, 0.68, 0.22, 1.0]),
-        PortKind::Special(Resource::Sheep) => ("sheep", [0.65, 0.82, 0.35, 1.0]),
-        PortKind::Special(Resource::Brick) => ("brick", [0.77, 0.35, 0.23, 1.0]),
-        PortKind::Special(Resource::Stone) => ("stone", [0.49, 0.65, 0.79, 1.0]),
+        PortKind::Generic => "any",
+        PortKind::Special(Resource::Wood) => "wood",
+        PortKind::Special(Resource::Wheat) => "wheat",
+        PortKind::Special(Resource::Sheep) => "sheep",
+        PortKind::Special(Resource::Brick) => "brick",
+        PortKind::Special(Resource::Stone) => "stone",
     }
 }

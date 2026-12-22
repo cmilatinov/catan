@@ -20,7 +20,7 @@ use crate::rules::{
 };
 
 use super::animation::PieceDrop;
-use super::{model_transform, BoardView, Finish, ViewResult, TILE_RADIUS, TILE_TOP};
+use super::{model_transform, BoardView, Finish, SurfaceMaps, ViewResult, TILE_RADIUS, TILE_TOP};
 
 pub(super) const PLACE_ACTION: &str = "place_piece";
 const PICK_RADIUS: f32 = TILE_RADIUS * 0.25;
@@ -255,10 +255,15 @@ impl BoardPieces {
                 .map(|player| {
                     let (texture, tint) = colour_style(player.colour);
                     Ok(PlayerMaterials {
-                        piece: view.material(texture, Some(texture), [1.0; 4], Finish::Sheen)?,
+                        piece: view.material(
+                            texture,
+                            SurfaceMaps::base_colour(texture),
+                            [1.0; 4],
+                            Finish::Sheen,
+                        )?,
                         hint: view.material(
                             &format!("setup_hint_{texture}"),
-                            None,
+                            SurfaceMaps::default(),
                             tint,
                             Finish::Matte,
                         )?,

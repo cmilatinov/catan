@@ -139,6 +139,21 @@ The table's materials read the textures in `assets/textures` by relative path, s
 keep the model and the textures where they are. The glTF import keeps the
 textures' repeat wrapping, which a texture loaded on its own does not.
 
+## Tile, token and port art
+
+The pictures in `assets/tiles`, `assets/tokens` and `assets/ports`, their normal and
+roughness maps and `assets/models/port.obj` are rendered from 3D scenes that
+`tools/art/board` builds in Blender 5.2. To change them, edit the scripts and run, from
+this directory:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/board/render.py
+```
+
+`-- --only tiles/forest,tokens` renders some of them, and `-- --scale 0.5 --samples 16
+--out <directory>` makes quick previews elsewhere. The scenes use fixed seeds, so a rerun
+draws the same pictures.
+
 ## Asset credits
 
 These assets come from [Poly Haven](https://polyhaven.com) under
