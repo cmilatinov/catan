@@ -155,9 +155,9 @@ fn a_hovered_card_pushes_its_neighbours_aside_less_the_further_they_are() {
 fn sweeping_the_pointer_passes_the_hover_from_card_to_card_without_flicker() {
     let cards = resources(7);
     let rested = layout(&cards, area(), None);
-    let from = rested.cards[0].slot.min.x + 8.0;
-    let to = rested.cards[6].slot.max.x - 8.0;
-    for y in [930.0, 1000.0, 1079.0] {
+    let from = rested.cards[0].slot.min.x + 24.0;
+    let to = rested.cards[6].slot.max.x - 24.0;
+    for y in [950.0, 1000.0, 1079.0] {
         let mut hovered = None;
         let mut seen: Vec<CardId> = Vec::new();
         let mut x = from;
@@ -344,4 +344,35 @@ fn no_card_reaches_above_the_hands_reach() {
         .map(|card| card.rect.min.y)
         .fold(f32::MAX, f32::min);
     assert!(top >= reach(area()) - 0.5);
+}
+
+#[test]
+fn the_cards_sit_on_one_circle_and_tilt_along_it() {
+    for count in [2, 7, 20] {
+        let hand = layout(&resources(count), area(), None);
+        let middle = area().max.y - metrics::BOTTOM_MARGIN - metrics::CARD_HEIGHT * 0.5;
+        for card in &hand.cards {
+            let at = centre(card.slot);
+            let (sin, cos) = card.rotation.sin_cos();
+            assert!((at.x - 640.0 - metrics::ARC_RADIUS * sin).abs() < 0.01);
+            assert!((at.y - middle - metrics::ARC_RADIUS * (1.0 - cos)).abs() < 0.01);
+        }
+    }
+    let seven = layout(&resources(7), area(), None);
+    let end = seven.cards[6].rotation.to_degrees();
+    assert!((13.0..18.0).contains(&end), "the last card tilts {end}");
+}
+
+#[test]
+fn a_selected_card_rises_along_its_tilt() {
+    let cards = resources(7);
+    let mut selection = Selection::of(1);
+    selection.toggle(cards[6]);
+    let hand = layout(&cards, area(), None).selecting(&selection);
+    let card = hand.cards[6];
+    let from = centre(card.slot);
+    let to = centre(card.rect);
+    let (sin, cos) = card.rotation.sin_cos();
+    assert!((to.x - from.x - metrics::SELECT_LIFT * sin).abs() < 0.01);
+    assert!((from.y - to.y - metrics::SELECT_LIFT * cos).abs() < 0.01);
 }
