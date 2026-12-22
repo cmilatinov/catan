@@ -135,14 +135,15 @@ impl CardPlacement {
         self.slot.height() * metrics::SELECT_LIFT / metrics::CARD_HEIGHT
     }
 
-    /// The card's slot, raised while the card is selected.
+    /// The card's slot, raised along the card's tilt while the card is selected.
     fn resting(&self) -> UiRect {
         let rise = if self.selected {
             self.select_rise()
         } else {
             0.0
         };
-        let min = UiPoint::new(self.slot.min.x, self.slot.min.y - rise);
+        let (sin, cos) = self.slot_rotation.sin_cos();
+        let min = UiPoint::new(self.slot.min.x + rise * sin, self.slot.min.y - rise * cos);
         UiRect::from_min_size(min, self.slot.size())
     }
 
@@ -199,6 +200,14 @@ impl Selection {
             .find(|&&card| card.face == face && !self.contains(card));
         if let Some(&card) = next {
             self.toggle(card);
+        }
+    }
+
+    /// Drops the copy of `face` selected last, if one is.
+    pub(super) fn unpick(&mut self, face: CardFace) {
+        let last = self.cards.iter().rposition(|card| card.face == face);
+        if let Some(index) = last {
+            self.cards.remove(index);
         }
     }
 
@@ -316,12 +325,9 @@ mod metrics {
     /// The space under the middle of the fan, which leaves room for the arc and tilt
     /// of the outer cards.
     pub(super) const BOTTOM_MARGIN: f32 = 32.0;
-    /// The tilt of a card one reference distance from the fan's centre, in radians.
-    pub(super) const TILT: f32 = 0.11;
-    /// How far a card one reference distance from the centre drops below the middle.
-    pub(super) const ARC_DROP: f32 = 26.0;
-    /// The reference distance for the tilt and the drop.
-    pub(super) const ARC_REACH: f32 = 500.0;
+    /// The radius of the circle the cards' centres sit on, far below the screen. A
+    /// smaller one bends the fan more.
+    pub(super) const ARC_RADIUS: f32 = 1000.0;
     /// How much bigger a hovered card is drawn.
     pub(super) const HOVER_SCALE: f32 = 1.6;
     /// How far a hovered card pushes its neighbours aside. A card further away moves by
@@ -382,15 +388,12 @@ impl Fan {
             0.0
         };
         let left = self.left + self.step * index as f32 + gap;
-        let offset =
-            (left + self.card.width * 0.5 - self.centre) / (metrics::ARC_REACH * self.scale);
-        let drop = offset * offset * metrics::ARC_DROP * self.scale;
+        let radius = metrics::ARC_RADIUS * self.scale;
+        let tilt = ((left + self.card.width * 0.5 - self.centre) / radius).asin();
+        let drop = radius * (1.0 - tilt.cos());
         let top = self.bottom - self.card.height + drop;
         let rect = UiRect::from_min_size(UiPoint::new(left, top), self.card);
-        Slot {
-            rect,
-            tilt: offset * metrics::TILT,
-        }
+        Slot { rect, tilt }
     }
 
     /// The hovered card's rect: upright, enlarged about its slot's bottom centre and

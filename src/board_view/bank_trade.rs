@@ -19,12 +19,15 @@ use super::hand_motion::DialogHand;
 use super::local_seat::LocalSeat;
 use super::player_trade::TRADE_OPEN;
 use super::screens::{
-    self, dialog_title, player_label, resource_name, ResourceRow, RowCards, Screen, BUTTON_HEIGHT,
+    dialog_title, player_label, resource_name, ResourceRow, RowCards, Screen, BUTTON_HEIGHT,
     DIALOG_PADDING,
 };
 use super::style::{ACCENT, CAPTION, LABEL, NOTE};
 use super::trade_hand::TradeHand;
-use super::trade_tabs::{trade_tabs, TradeTab, BUTTON_WIDTH, CARD_WIDTH, RIGHT_COLUMN, WIDTH};
+use super::trade_tabs::{
+    lowering_at, row_card_at, trade_screen, trade_tabs, TradeTab, BUTTON_WIDTH, CARD_WIDTH,
+    RIGHT_COLUMN, WIDTH,
+};
 
 /// The trade dialog's Bank tab, which opens this dialog during the main phase.
 pub(super) const BANK_OPEN: &str = "catan-bank-open";
@@ -38,11 +41,18 @@ const BUTTON_TOP: f32 = 194.0;
 const HEIGHT: f32 = BUTTON_TOP + BUTTON_HEIGHT + DIALOG_PADDING;
 
 /// The row of the cards given, counting the cards picked from the hand. A click on one of
-/// its cards picks as many cards of that resource as its ratio.
+/// its cards picks as many cards of that resource as its ratio, and a right click takes
+/// them back.
 const GIVE_ROW: ResourceRow = ResourceRow { name: "bank-give" };
 /// The row of the card received.
 const RECEIVE_ROW: ResourceRow = ResourceRow {
     name: "bank-receive",
+};
+
+/// Where the give row is, in dialog units.
+const GIVE_AT: UiPoint = UiPoint {
+    x: DIALOG_PADDING,
+    y: ROW_TOP,
 };
 
 /// Whether the bank dialog is open, and what the player has picked in it.
@@ -165,6 +175,18 @@ impl BankDraft {
         }
     }
 
+    /// Takes back the ratio of the give row card under `point`, in dialog units, which a
+    /// left click on it picks.
+    fn lower_at(&mut self, state: &GameState, point: UiPoint) {
+        let Some(resource) = row_card_at(GIVE_AT, point) else {
+            return;
+        };
+        let ratio = state.trade_ratios(state.active_player()).get(resource);
+        for _ in 0..ratio {
+            self.give.unpick(resource);
+        }
+    }
+
     /// Remembers a trade the bank made. The cards given left the hand, so the picks are
     /// dropped.
     fn traded(&mut self, trade: BankTrade) {
@@ -207,6 +229,9 @@ impl BankDialog {
     ) -> Option<Action> {
         if let Self::Open(draft) = self {
             draft.give.hover(state, input);
+            if let Some(point) = lowering_at(state, input, HEIGHT) {
+                draft.lower_at(state, point);
+            }
         }
         let click = self.click(state, input)?;
         self.clicked(state, seat, click)
@@ -276,9 +301,7 @@ fn dialog_view(
     state: &GameState,
     draft: &BankDraft,
 ) -> UiNodeHandle {
-    let area = screens::above_hand(viewport, state);
-    let mut screen = Screen::centered_in(ui, viewport, area, WIDTH, HEIGHT);
-    screen.frame(WIDTH, HEIGHT);
+    let mut screen = trade_screen(ui, viewport, state, HEIGHT);
     let player = state.active_player();
     let title = format!("{} trades with the bank", player_label(state, player));
     dialog_title(&mut screen, state, player, &title);
@@ -301,7 +324,7 @@ fn give_row(screen: &mut Screen<'_>, state: &GameState, draft: &BankDraft) {
     let ratios = state.trade_ratios(player);
     let hand = state.player(player).hand;
     let affordable = |resource| hand.get(resource) >= ratios.get(resource);
-    let at = UiPoint::new(DIALOG_PADDING, ROW_TOP);
+    let at = GIVE_AT;
     let cards = RowCards {
         counts: Some(draft.given()),
         takes: &affordable,

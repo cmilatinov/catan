@@ -2,6 +2,9 @@
   "actions": {
     "place_piece": [
       { "PointerButton": "Primary" }
+    ],
+    "lower_count": [
+      { "PointerButton": "Secondary" }
     ]
   },
   "axes": {}
