@@ -53,6 +53,11 @@ pub(super) const CARD_HOVER_EDGE: UiColor = RING;
 /// The veil over a resource row card that takes no clicks.
 pub(super) const CARD_VEIL: UiColor = UiColor::rgba(16, 26, 42, 165);
 
+/// A bar of a chart. The one bar that matters now takes [`PRIMARY`].
+pub(super) const CHART_BAR: UiColor = UiColor::rgba(74, 127, 184, 255);
+/// The bar behind a chart's bar that shows the count to expect.
+pub(super) const CHART_EXPECTED: UiColor = UiColor::rgba(42, 60, 86, 255);
+
 /// The veil over the game while it is paused.
 pub(super) const PAUSE_VEIL: UiColor = UiColor::rgba(16, 26, 42, 110);
 

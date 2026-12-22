@@ -27,6 +27,7 @@ mod footer;
 mod hand_view;
 mod line;
 mod resource_row;
+mod roll_chart;
 mod scoreboard;
 mod tooltip;
 mod turn;
@@ -92,6 +93,7 @@ pub(super) fn play(
         .height(ui, UiLength::Px(viewport.height()))
         .pointer_events(ui, PointerEvents::None);
     let scores = scoreboard::scoreboard(ui, viewport, state, turn, flights.flights);
+    let rolls = roll_chart::icon(ui, viewport, state, turn.spot == Some(HudSpot::Rolls));
     let column = action_column::column(ui, viewport, state, turn.build, enabled);
     let controls = match discard {
         Some(discard) => turn::discard_controls(ui, viewport, &discard),
@@ -102,7 +104,7 @@ pub(super) fn play(
         let player = turn.seat.player(state);
         tooltip::view(ui, viewport, state, player, spot)
     });
-    let layers = [scores, column, controls].into_iter().chain(dialog);
+    let layers = [scores, rolls, column, controls].into_iter().chain(dialog);
     let layers = layers.chain([hand, flying]).chain(tooltip);
     screen.children(ui, layers)
 }

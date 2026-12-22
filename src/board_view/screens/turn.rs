@@ -17,8 +17,8 @@ use super::super::style::{BACKGROUND, BORDER, LABEL};
 use super::action_column::{self, ColumnItem};
 use super::tooltip::HudSpot;
 use super::{
-    corners, hud_scale, player_label, scaled, scoreboard_rect, waiting, ButtonRole, Hint,
-    MouseButton, Screen, MARGIN,
+    corners, hud_scale, player_label, roll_chart, scaled, scoreboard_rect, waiting, ButtonRole,
+    Hint, MouseButton, Screen, MARGIN,
 };
 
 const ROLL: &str = "catan-roll";
@@ -133,6 +133,7 @@ pub(super) fn on_hud(viewport: UiRect, state: &GameState, seat: LocalSeat, point
         .into_iter()
         .any(|panel| scaled(panel, scale).contains(point))
         || scoreboard_rect(viewport, state).contains(point)
+        || roll_chart::icon_rect(viewport, state).contains(point)
         || action_column::item_at(viewport, point).is_some()
         || hand_layout(state, seat, viewport, None).contains(point)
 }

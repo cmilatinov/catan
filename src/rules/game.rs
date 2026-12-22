@@ -14,7 +14,8 @@
 //! live in the `turn` submodule, the robber's discards, move and steal in `robber`, bank
 //! and port trades in `trade`, Longest Road in `longest_road`, trades between players
 //! in `player_trade`, the deck, card timing and knights in `development`, and road
-//! building, year of plenty and monopoly in `progress`.
+//! building, year of plenty and monopoly in `progress`. `roll_counts` counts the totals
+//! rolled so far.
 //!
 //! The state holds the seeded generator the board was drawn from, so a seed and an action
 //! list replay a whole game.
@@ -959,6 +960,8 @@ pub struct GameState {
     active: PlayerId,
     /// The most recent roll, if anyone has rolled yet.
     last_roll: Option<Dice>,
+    #[serde(default)]
+    roll_counts: RollCounts,
     /// The player holding Longest Road, if anyone does.
     longest_road_holder: Option<PlayerId>,
     #[serde(default)]
@@ -1027,6 +1030,7 @@ impl GameState {
             phase: Phase::SetupForward(SetupStep::Settlement),
             active: PlayerId(0),
             last_roll: None,
+            roll_counts: RollCounts::default(),
             longest_road_holder: None,
             development_deck: Some(development_deck),
             turn_number: 0,
@@ -1096,6 +1100,11 @@ impl GameState {
     /// The most recent roll, if anyone has rolled yet.
     pub fn last_roll(&self) -> Option<Dice> {
         self.last_roll
+    }
+
+    /// How often each total was rolled so far.
+    pub fn roll_counts(&self) -> &RollCounts {
+        &self.roll_counts
     }
 
     /// The victory points `player` holds: one per settlement, two per city and two for
@@ -1492,6 +1501,7 @@ mod longest_road;
 mod player_trade;
 mod progress;
 mod robber;
+mod roll_counts;
 mod trade;
 mod turn;
 
@@ -1503,6 +1513,7 @@ pub use development::{
 pub use longest_road::{LONGEST_ROAD_MIN_LENGTH, LONGEST_ROAD_POINTS};
 pub use player_trade::{TradeAnswer, TradeAnswers, TradeOffer};
 pub use progress::{ROAD_BUILDING_ROADS, YEAR_OF_PLENTY_CARDS};
+pub use roll_counts::{RollCount, RollCounts};
 pub use trade::{TradeRatios, BANK_RATIO};
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! What the pointer rests on in the HUD, and the tooltip it brings up: a player's other
-//! counts beside their scoreboard row, or a build button's name, cost and pieces left to
-//! the left of the button.
+//! counts beside their scoreboard row, a build button's name, cost and pieces left to the
+//! left of the button, or the [`roll_chart`] under its icon.
 
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
 
@@ -9,7 +9,7 @@ use crate::rules::{GameState, PlayerId, Resource, ResourceCounts};
 use super::super::style::{LABEL, NOTE, TITLE};
 use super::action_column::{self, ColumnItem};
 use super::awards::Award;
-use super::{color_name, hud_scale, scoreboard, Align, HudPointer, Screen};
+use super::{color_name, hud_scale, roll_chart, scoreboard, Align, HudPointer, Screen};
 
 const WIDTH: f32 = 240.0;
 const PADDING: f32 = 12.0;
@@ -24,6 +24,8 @@ const COST_GAP: f32 = 4.0;
 pub(in super::super) enum HudSpot {
     Player(PlayerId),
     Item(ColumnItem),
+    /// The icon of the rolls so far.
+    Rolls,
 }
 
 impl HudSpot {
@@ -31,6 +33,10 @@ impl HudSpot {
         scoreboard::row_at(pointer.viewport, state, pointer.at)
             .map(Self::Player)
             .or_else(|| action_column::item_at(pointer.viewport, pointer.at).map(Self::Item))
+            .or_else(|| {
+                let icon = roll_chart::icon_rect(pointer.viewport, state);
+                icon.contains(pointer.at).then_some(Self::Rolls)
+            })
     }
 }
 
@@ -49,13 +55,6 @@ struct TooltipLine {
 }
 
 impl Tooltip {
-    fn of(state: &GameState, player: PlayerId, spot: HudSpot) -> Self {
-        match spot {
-            HudSpot::Player(shown) => Self::player(state, shown),
-            HudSpot::Item(item) => Self::item(state, player, item),
-        }
-    }
-
     /// The counts the scoreboard row leaves out. Only how many development cards: which
     /// they are stays hidden from the other players.
     fn player(state: &GameState, id: PlayerId) -> Self {
@@ -103,6 +102,31 @@ impl Tooltip {
         };
         2.0 * PADDING + LINE_HEIGHT * (1 + self.lines.len()) as f32 + cost
     }
+
+    /// The tooltip with its top left at `at`, as a full-viewport layer.
+    fn draw(self, ui: &mut UiArena, viewport: UiRect, at: UiPoint) -> UiNodeHandle {
+        let mut screen = Screen::new(ui, viewport, (at.x, at.y), hud_scale(viewport));
+        screen.frame(WIDTH, self.height());
+        let line = |index: usize| {
+            let top = PADDING + LINE_HEIGHT * index as f32;
+            [PADDING, top, WIDTH - 2.0 * PADDING, LINE_HEIGHT]
+        };
+        screen.text(line(0), self.title, TITLE);
+        let costs_top = PADDING + LINE_HEIGHT * (1 + self.lines.len()) as f32 + GAP;
+        for (index, text) in self.lines.into_iter().enumerate() {
+            screen.text(line(index + 1), text.label, NOTE);
+            screen.aligned_text(line(index + 1), text.value, LABEL, Align::Right);
+        }
+        for (index, resource) in self.cost.into_iter().enumerate() {
+            let left = PADDING + (COST_ICON_SIZE + COST_GAP) * index as f32;
+            let icon = UiRect::from_min_size(
+                UiPoint::new(left, costs_top),
+                UiSize::new(COST_ICON_SIZE, COST_ICON_SIZE),
+            );
+            screen.art(icon, resource_icon(resource));
+        }
+        screen.root
+    }
 }
 
 /// The resources of `cost`, one per card, in [`Resource::ALL`] order.
@@ -123,24 +147,29 @@ fn resource_icon(resource: Resource) -> &'static str {
     }
 }
 
-/// Where a tooltip `height` HUD units high for `spot` goes in `viewport`: right of a
-/// scoreboard row, level with its top, or left of a button, level with its middle.
-fn tooltip_rect(viewport: UiRect, spot: HudSpot, height: f32) -> UiRect {
+/// The size of a tooltip `height` HUD units high in `viewport`.
+fn tooltip_size(viewport: UiRect, height: f32) -> UiSize {
     let scale = hud_scale(viewport);
-    let size = UiSize::new(WIDTH * scale, height * scale);
-    let min = match spot {
-        HudSpot::Player(player) => {
-            let row = scoreboard::player_row(viewport, player);
-            UiPoint::new(row.max.x + GAP * scale, row.min.y)
-        }
-        HudSpot::Item(item) => {
-            let button = action_column::item_rect(viewport, item);
-            UiPoint::new(
-                button.min.x - GAP * scale - size.width,
-                (button.min.y + button.max.y - size.height) * 0.5,
-            )
-        }
-    };
+    UiSize::new(WIDTH * scale, height * scale)
+}
+
+/// Where a tooltip `height` HUD units high goes for the scoreboard row of `player`: right
+/// of it, level with its top.
+fn beside_row(viewport: UiRect, player: PlayerId, height: f32) -> UiRect {
+    let row = scoreboard::player_row(viewport, player);
+    let min = UiPoint::new(row.max.x + GAP * hud_scale(viewport), row.min.y);
+    UiRect::from_min_size(min, tooltip_size(viewport, height))
+}
+
+/// Where a tooltip `height` HUD units high goes for the button of `item`: left of it,
+/// level with its middle.
+fn beside_button(viewport: UiRect, item: ColumnItem, height: f32) -> UiRect {
+    let size = tooltip_size(viewport, height);
+    let button = action_column::item_rect(viewport, item);
+    let min = UiPoint::new(
+        button.min.x - GAP * hud_scale(viewport) - size.width,
+        (button.min.y + button.max.y - size.height) * 0.5,
+    );
     UiRect::from_min_size(min, size)
 }
 
@@ -152,30 +181,19 @@ pub(super) fn view(
     player: PlayerId,
     spot: HudSpot,
 ) -> UiNodeHandle {
-    let tooltip = Tooltip::of(state, player, spot);
-    let height = tooltip.height();
-    let at = tooltip_rect(viewport, spot, height).min;
-    let mut screen = Screen::new(ui, viewport, (at.x, at.y), hud_scale(viewport));
-    screen.frame(WIDTH, height);
-    let line = |index: usize| {
-        let top = PADDING + LINE_HEIGHT * index as f32;
-        [PADDING, top, WIDTH - 2.0 * PADDING, LINE_HEIGHT]
-    };
-    screen.text(line(0), tooltip.title, TITLE);
-    let costs_top = PADDING + LINE_HEIGHT * (1 + tooltip.lines.len()) as f32 + GAP;
-    for (index, text) in tooltip.lines.into_iter().enumerate() {
-        screen.text(line(index + 1), text.label, NOTE);
-        screen.aligned_text(line(index + 1), text.value, LABEL, Align::Right);
+    match spot {
+        HudSpot::Player(shown) => {
+            let tooltip = Tooltip::player(state, shown);
+            let at = beside_row(viewport, shown, tooltip.height()).min;
+            tooltip.draw(ui, viewport, at)
+        }
+        HudSpot::Item(item) => {
+            let tooltip = Tooltip::item(state, player, item);
+            let at = beside_button(viewport, item, tooltip.height()).min;
+            tooltip.draw(ui, viewport, at)
+        }
+        HudSpot::Rolls => roll_chart::chart(ui, viewport, state),
     }
-    for (index, resource) in tooltip.cost.into_iter().enumerate() {
-        let left = PADDING + (COST_ICON_SIZE + COST_GAP) * index as f32;
-        let icon = UiRect::from_min_size(
-            UiPoint::new(left, costs_top),
-            UiSize::new(COST_ICON_SIZE, COST_ICON_SIZE),
-        );
-        screen.art(icon, resource_icon(resource));
-    }
-    screen.root
 }
 
 #[cfg(test)]

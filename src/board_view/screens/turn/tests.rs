@@ -86,6 +86,7 @@ fn a_click_on_any_hud_part_is_not_a_board_pick() {
     let viewport = viewport(1920.0, 1080.0);
     let parts = [
         scoreboard_rect(viewport, &state),
+        roll_chart::icon_rect(viewport, &state),
         action_column::item_rect(viewport, ColumnItem::Trade),
         phase_rect(viewport),
         prompt_area(viewport),
