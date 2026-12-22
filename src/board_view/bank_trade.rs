@@ -12,31 +12,29 @@ use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 
 use crate::rules::game::BANK_RATIO;
-use crate::rules::{Action, GameState, Phase, Rejection, Resource, ResourceCounts};
+use crate::rules::{Action, Event, GameState, Phase, Rejection, Resource, ResourceCounts};
 
 use super::hand::CardId;
+use super::local_seat::LocalSeat;
+use super::player_trade::TRADE_OPEN;
 use super::screens::{
-    self, dialog_title, player_name, resource_name, ResourceRow, RowCards, Screen,
+    self, dialog_title, player_label, resource_name, ResourceRow, RowCards, Screen, BUTTON_HEIGHT,
+    DIALOG_PADDING,
 };
-use super::style::{CAPTION, COLUMN, GOLD, MESSAGE, MUTED, NOTE, STATUS};
+use super::style::{ACCENT, CAPTION, LABEL, NOTE};
 use super::trade_hand::TradeHand;
+use super::trade_tabs::{trade_tabs, TradeTab, BUTTON_WIDTH, CARD_WIDTH, RIGHT_COLUMN, WIDTH};
 
-/// The turn panel's Bank trade button, which opens the dialog during the main phase.
+/// The trade dialog's Bank tab, which opens this dialog during the main phase.
 pub(super) const BANK_OPEN: &str = "catan-bank-open";
 
-const WIDTH: f32 = 840.0;
-const CARD_WIDTH: f32 = 66.0;
-const HEADER_TOP: f32 = 80.0;
-const ROW_TOP: f32 = 114.0;
+const HEADER_TOP: f32 = 46.0;
+const ROW_TOP: f32 = 78.0;
 /// The top of the captions under the rows' cards.
-const CAPTION_TOP: f32 = 196.0;
-/// The left edge of the right-hand column: the card received.
-const RIGHT_COLUMN: f32 = 445.0;
-const NOTE_TOP: f32 = 226.0;
-const STATUS_TOP: f32 = 254.0;
-const LAST_TOP: f32 = 280.0;
-const BUTTON_TOP: f32 = 314.0;
-const HEIGHT: f32 = 370.0;
+const CAPTION_TOP: f32 = 137.0;
+const STATUS_TOP: f32 = 162.0;
+const BUTTON_TOP: f32 = 194.0;
+const HEIGHT: f32 = BUTTON_TOP + BUTTON_HEIGHT + DIALOG_PADDING;
 
 /// The row of the cards given, counting the cards picked from the hand. A click on one of
 /// its cards picks as many cards of that resource as its ratio.
@@ -75,6 +73,8 @@ struct BankTrade {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BankClick {
     Open,
+    /// The Players tab, which leaves this dialog for the offer to the players.
+    Players,
     Close,
     /// A card of the hand, to give or take back.
     Card(CardId),
@@ -88,6 +88,7 @@ impl BankClick {
     fn id(self) -> String {
         match self {
             Self::Open => BANK_OPEN.to_owned(),
+            Self::Players => TRADE_OPEN.to_owned(),
             Self::Close => "catan-bank-close".to_owned(),
             Self::Card(card) => format!("catan-bank-card-{:?}-{}", card.face, card.copy),
             Self::Give(resource) => GIVE_ROW.card_id(resource),
@@ -101,7 +102,7 @@ impl BankClick {
         let picks = Resource::ALL
             .into_iter()
             .flat_map(|resource| [Self::Give(resource), Self::Receive(resource)]);
-        [Self::Open, Self::Close, Self::Trade]
+        [Self::Open, Self::Players, Self::Close, Self::Trade]
             .into_iter()
             .chain(picks)
     }
@@ -163,34 +164,59 @@ impl BankDraft {
         }
     }
 
-    /// Makes the chosen trade if the rules accept it, and remembers it. The cards given
-    /// leave the hand, so the picks are dropped.
-    fn confirm(&mut self, state: &mut GameState) {
-        let Some(trade) = self.trade() else {
-            return;
-        };
-        if state.apply(&trade.action(state)).is_ok() {
-            self.last = Some(trade);
-            self.give.clear();
-        }
+    /// Remembers a trade the bank made. The cards given left the hand, so the picks are
+    /// dropped.
+    fn traded(&mut self, trade: BankTrade) {
+        self.last = Some(trade);
+        self.give.clear();
     }
 }
 
 impl BankTrade {
+    /// The trade `event` reports, if it is one with the bank.
+    fn of(event: &Event) -> Option<Self> {
+        match *event {
+            Event::BankTraded {
+                gave,
+                count,
+                received,
+                ..
+            } => Some(Self {
+                give: gave,
+                count,
+                receive: received,
+            }),
+            _ => None,
+        }
+    }
+
     fn action(self, state: &GameState) -> Action {
         Action::trade_with_bank(state.active_player(), self.give, self.count, self.receive)
     }
 }
 
 impl BankDialog {
-    /// Follows the pointer over the hand and applies the bank click made this frame, if
-    /// any.
-    pub(super) fn update(&mut self, state: &mut GameState, input: &Input) {
+    /// Follows the pointer over the hand, carries out the bank click made this frame and
+    /// returns the action it asks the game for, if any.
+    pub(super) fn update(
+        &mut self,
+        state: &GameState,
+        seat: LocalSeat,
+        input: &Input,
+    ) -> Option<Action> {
         if let Self::Open(draft) = self {
             draft.give.hover(state, input);
         }
-        if let Some(click) = self.click(state, input) {
-            self.handle(state, click);
+        let click = self.click(state, input)?;
+        self.clicked(state, seat, click)
+    }
+
+    /// Follows an action the game applied with `events`.
+    pub(super) fn applied(&mut self, events: &[Event]) {
+        if let Self::Open(draft) = self {
+            if let Some(trade) = events.iter().find_map(BankTrade::of) {
+                draft.traded(trade);
+            }
         }
     }
 
@@ -203,22 +229,19 @@ impl BankDialog {
         })
     }
 
-    fn handle(&mut self, state: &mut GameState, click: BankClick) {
-        *self = match (std::mem::take(self), click) {
-            (Self::Closed, BankClick::Open) if state.phase() == Phase::Main => {
-                Self::Open(BankDraft::new(state))
+    fn clicked(&mut self, state: &GameState, seat: LocalSeat, click: BankClick) -> Option<Action> {
+        match (&mut *self, click) {
+            (Self::Closed, BankClick::Open) if seat.acts(state) && state.phase() == Phase::Main => {
+                *self = Self::Open(BankDraft::new(state));
             }
-            (Self::Open(_), BankClick::Close) => Self::Closed,
-            (Self::Open(mut draft), BankClick::Trade) => {
-                draft.confirm(state);
-                Self::Open(draft)
+            (Self::Open(_), BankClick::Close | BankClick::Players) => *self = Self::Closed,
+            (Self::Open(draft), BankClick::Trade) => {
+                return draft.trade().map(|trade| trade.action(state));
             }
-            (Self::Open(mut draft), click) => {
-                draft.edit(state, click);
-                Self::Open(draft)
-            }
-            (dialog, _) => dialog,
-        };
+            (Self::Open(draft), click) => draft.edit(state, click),
+            _ => {}
+        }
+        None
     }
 
     pub(super) fn hud(
@@ -242,18 +265,20 @@ fn dialog_view(
     state: &GameState,
     draft: &BankDraft,
 ) -> UiNodeHandle {
-    let area = screens::above_hand(viewport, state, WIDTH, HEIGHT);
+    let area = screens::above_hand(viewport, state);
     let mut screen = Screen::centered_in(ui, viewport, area, WIDTH, HEIGHT);
     screen.frame(WIDTH, HEIGHT);
     let player = state.active_player();
-    let title = format!("{} trades with the bank", player_name(state, player));
+    let title = format!("{} trades with the bank", player_label(state, player));
     dialog_title(&mut screen, state, player, &title);
-    screen.text([25.0, HEADER_TOP, 370.0, 24.0], "You give", COLUMN);
-    screen.text([RIGHT_COLUMN, HEADER_TOP, 370.0, 24.0], "You get", COLUMN);
+    trade_tabs(&mut screen, TradeTab::Bank);
+    let column = ResourceRow::width(CARD_WIDTH);
+    let give = [DIALOG_PADDING, HEADER_TOP, column, 20.0];
+    screen.text(give, "You give", CAPTION);
+    let get = [RIGHT_COLUMN, HEADER_TOP, column, 20.0];
+    screen.text(get, "You get", CAPTION);
     give_row(&mut screen, state, draft);
     receive_row(&mut screen, state, draft);
-    let note = "Click your cards to give them, or a card here to give its ratio";
-    screen.text([25.0, NOTE_TOP, WIDTH - 50.0, 24.0], note, NOTE);
     footer(&mut screen, state, draft);
     let root = screen.root;
     let hand = draft.give.view(ui, viewport, state);
@@ -261,13 +286,13 @@ fn dialog_view(
 }
 
 /// The give row, counting the cards picked, with each resource's ratio under its card. A
-/// card takes clicks while the hand holds its ratio.
+/// card takes clicks while the hand holds its ratio, and a port's better ratio stands out.
 fn give_row(screen: &mut Screen<'_>, state: &GameState, draft: &BankDraft) {
     let player = state.active_player();
     let ratios = state.trade_ratios(player);
     let hand = state.player(player).hand;
     let affordable = |resource| hand.get(resource) >= ratios.get(resource);
-    let at = UiPoint::new(25.0, ROW_TOP);
+    let at = UiPoint::new(DIALOG_PADDING, ROW_TOP);
     let cards = RowCards {
         counts: Some(draft.given()),
         takes: &affordable,
@@ -275,10 +300,14 @@ fn give_row(screen: &mut Screen<'_>, state: &GameState, draft: &BankDraft) {
     screen.resource_row(GIVE_ROW, at, CARD_WIDTH, cards);
     for resource in Resource::ALL {
         let ratio = ratios.get(resource);
-        let colour = if ratio < BANK_RATIO { GOLD } else { MUTED };
+        let style = if ratio < BANK_RATIO {
+            CAPTION.coloured(ACCENT)
+        } else {
+            CAPTION
+        };
         let card = ResourceRow::card_rect(at, CARD_WIDTH, resource);
-        let rect = [card.min.x + 2.0, CAPTION_TOP, CARD_WIDTH, 20.0];
-        screen.text(rect, ratio_label(ratio), CAPTION.coloured(colour));
+        let rect = [card.min.x, CAPTION_TOP, CARD_WIDTH, 20.0];
+        screen.centred_text(rect, format!("{ratio}:1"), style);
     }
 }
 
@@ -298,44 +327,30 @@ fn receive_row(screen: &mut Screen<'_>, state: &GameState, draft: &BankDraft) {
     screen.resource_row(RECEIVE_ROW, at, CARD_WIDTH, cards);
     for resource in Resource::ALL {
         let card = ResourceRow::card_rect(at, CARD_WIDTH, resource);
-        let rect = [card.min.x + 2.0, CAPTION_TOP, CARD_WIDTH, 20.0];
+        let rect = [card.min.x, CAPTION_TOP, CARD_WIDTH, 20.0];
         let left = format!("{} left", state.bank().get(resource));
-        screen.text(rect, left, CAPTION);
+        screen.centred_text(rect, left, CAPTION);
     }
 }
 
-/// A resource's ratio, naming the port that gives it when better than the bank's.
-fn ratio_label(ratio: u32) -> String {
-    if ratio < BANK_RATIO {
-        format!("{ratio}:1 port")
-    } else {
-        format!("{ratio}:1")
-    }
-}
-
+/// The status line and the Close and Trade buttons.
 fn footer(screen: &mut Screen<'_>, state: &GameState, draft: &BankDraft) {
-    let status = draft.check(state);
-    let allowed = status == Some(Ok(()));
-    let colour = if allowed { GOLD } else { MUTED };
-    let rect = [25.0, STATUS_TOP, WIDTH - 50.0, 24.0];
-    screen.text(rect, status_message(state, draft), STATUS.coloured(colour));
-    if let Some(last) = draft.last {
-        let done = trade_message("Traded", last);
-        screen.text([25.0, LAST_TOP, WIDTH - 50.0, 24.0], done, MESSAGE);
-    }
+    let allowed = draft.check(state) == Some(Ok(()));
+    let style = if allowed { LABEL } else { NOTE };
+    let width = WIDTH - 2.0 * DIALOG_PADDING;
+    let rect = [DIALOG_PADDING, STATUS_TOP, width, 24.0];
+    screen.text(rect, status_message(state, draft), style);
     let close = BankClick::Close.id();
-    screen.button(
-        [25.0, BUTTON_TOP, 180.0, 42.0],
-        "Close",
-        Some(&close),
-        false,
-    );
+    let rect = [DIALOG_PADDING, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT];
+    screen.button(rect, "Close", Some(&close), false);
     let trade = allowed.then(|| BankClick::Trade.id());
-    let rect = [WIDTH - 205.0, BUTTON_TOP, 180.0, 42.0];
+    let right = WIDTH - DIALOG_PADDING - BUTTON_WIDTH;
+    let rect = [right, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT];
     screen.button(rect, "Trade", trade.as_deref(), allowed);
 }
 
-/// What the chosen trade gives, or why it cannot be made yet.
+/// What the chosen trade gives, or why it cannot be made yet. With no card picked it says
+/// what the last trade gave, if any.
 fn status_message(state: &GameState, draft: &BankDraft) -> String {
     if draft.mixed() {
         return "The bank takes cards of one resource at a time.".to_owned();
@@ -343,6 +358,10 @@ fn status_message(state: &GameState, draft: &BankDraft) -> String {
     match (draft.check(state), draft.trade()) {
         (Some(Ok(())), Some(trade)) => trade_message("Give", trade),
         (Some(Err(rejection)), Some(trade)) => rejection_message(rejection, trade),
+        _ if draft.given().total() == 0 && draft.last.is_some() => draft
+            .last
+            .map(|last| trade_message("Traded", last))
+            .unwrap_or_default(),
         _ => "Choose the cards to give and the card to get.".to_owned(),
     }
 }

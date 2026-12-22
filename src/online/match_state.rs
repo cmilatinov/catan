@@ -1,6 +1,6 @@
 //! A started match as every machine holds it: the seed, the seats, the game and its log.
 
-use crate::rules::{Event, GameState, NewGameError, PlayerColour, Rejection, Seed};
+use crate::rules::{self, Event, GameState, NewGameError, Rejection, Seed};
 
 use super::message::{Seat, SequencedAction};
 
@@ -16,8 +16,14 @@ pub struct MatchState {
 
 impl MatchState {
     pub fn start(seed: Seed, seats: Vec<Seat>) -> Result<Self, NewGameError> {
-        let colours: Vec<PlayerColour> = seats.iter().map(|seat| seat.colour).collect();
-        let game = GameState::new(&colours, seed)?;
+        let named: Vec<rules::Seat> = seats
+            .iter()
+            .map(|seat| rules::Seat {
+                colour: seat.colour,
+                name: seat.name.clone(),
+            })
+            .collect();
+        let game = GameState::with_seats(&named, seed)?;
         Ok(Self {
             seed,
             seats,

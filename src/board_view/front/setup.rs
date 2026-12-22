@@ -5,8 +5,8 @@ use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiPoint, UiRect, UiSize
 
 use crate::rules::{PlayerColour, PlayerId, Seat};
 
-use super::super::screens::{colour_name, Screen};
-use super::super::style::{colour_swatch, radius, CAPTION, DIMMED, INK, TITLE};
+use super::super::screens::{colour_name, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
+use super::super::style::{colour_swatch, CAPTION, INK, TITLE};
 
 pub(super) const START: &str = "setup-start";
 pub(super) const BACK: &str = "setup-back";
@@ -16,16 +16,16 @@ const MOST_PLAYERS: usize = 4;
 /// The longest name the scoreboard and the dialogs have room for.
 const NAME_MAX_CHARS: usize = 12;
 
-const WIDTH: f32 = 470.0;
-const PADDING: f32 = 20.0;
-const ROWS_TOP: f32 = 76.0;
-const ROW_STEP: f32 = 46.0;
-const ROW_HEIGHT: f32 = 36.0;
-const NAME_WIDTH: f32 = 200.0;
-const COLOURS_LEFT: f32 = 234.0;
-const COLOUR_STEP: f32 = 45.0;
+const WIDTH: f32 = 420.0;
+const ROWS_TOP: f32 = 68.0;
+const ROW_STEP: f32 = 42.0;
+const ROW_HEIGHT: f32 = 34.0;
+const NAME_WIDTH: f32 = 180.0;
+const COLOURS_LEFT: f32 = 214.0;
+const COLOUR_STEP: f32 = 38.0;
 const SWATCH_INSET: f32 = 9.0;
-const BUTTON_HEIGHT: f32 = 42.0;
+/// The opacity of a colour another player has.
+const TAKEN_OPACITY: f32 = 0.3;
 
 /// The players of the next local game. All four seats keep their name and colour while
 /// only three play.
@@ -126,12 +126,12 @@ impl Setup {
 
     pub(super) fn hud(&self, ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
         let footer = ROWS_TOP + ROW_STEP * self.playing as f32 + 10.0;
-        let height = footer + BUTTON_HEIGHT + PADDING;
-        let mut screen = Screen::beside_table(ui, viewport, WIDTH, height);
+        let height = footer + BUTTON_HEIGHT + DIALOG_PADDING;
+        let mut screen = Screen::beside_board(ui, viewport, WIDTH, height);
         screen.frame(WIDTH, height);
-        screen.text([PADDING, 21.0, 200.0, 34.0], "Local game", TITLE);
+        screen.text([DIALOG_PADDING, 16.0, 180.0, 34.0], "Local game", TITLE);
         for (index, count) in (FEWEST_PLAYERS..=MOST_PLAYERS).enumerate() {
-            let rect = [COLOURS_LEFT + 111.0 * index as f32, 20.0, 105.0, ROW_HEIGHT];
+            let rect = [COLOURS_LEFT + 95.0 * index as f32, 16.0, 91.0, ROW_HEIGHT];
             let label = format!("{count} players");
             let selected = count == self.playing;
             screen.button(rect, &label, Some(&count_id(count)), selected);
@@ -151,7 +151,7 @@ impl Setup {
         let field = TextField::new(name_id(player), seat.name.as_str())
             .placeholder(numbered)
             .max_chars(NAME_MAX_CHARS);
-        screen.text_field([PADDING, top, NAME_WIDTH, ROW_HEIGHT], field);
+        screen.text_field([DIALOG_PADDING, top, NAME_WIDTH, ROW_HEIGHT], field);
         for (index, colour) in PlayerColour::ALL.into_iter().enumerate() {
             let left = COLOURS_LEFT + COLOUR_STEP * index as f32;
             let available = self.colour_available(player, colour);
@@ -162,25 +162,34 @@ impl Setup {
             let side = ROW_HEIGHT - 2.0 * SWATCH_INSET;
             screen.panel(
                 [left + SWATCH_INSET, top + SWATCH_INSET, side, side],
-                colour_swatch(colour).with_alpha(if available { 1.0 } else { DIMMED }),
-                radius::SWATCH,
+                colour_swatch(colour).with_alpha(if available { 1.0 } else { TAKEN_OPACITY }),
             );
         }
     }
 
     fn footer(&self, screen: &mut Screen<'_>, top: f32) {
-        let start_left = 134.0;
+        let start_left = 114.0;
         screen.button(
-            [PADDING, top, 104.0, BUTTON_HEIGHT],
+            [DIALOG_PADDING, top, 86.0, BUTTON_HEIGHT],
             "Back",
             Some(BACK),
             false,
         );
-        let rect = [start_left, top, WIDTH - PADDING - start_left, BUTTON_HEIGHT];
+        let rect = [
+            start_left,
+            top,
+            WIDTH - DIALOG_PADDING - start_left,
+            BUTTON_HEIGHT,
+        ];
         screen.button(rect, "Start game", Some(START), true);
         if self.start_failed {
             screen.text(
-                [PADDING, top + BUTTON_HEIGHT, WIDTH - 2.0 * PADDING, 18.0],
+                [
+                    DIALOG_PADDING,
+                    top + BUTTON_HEIGHT,
+                    WIDTH - 2.0 * DIALOG_PADDING,
+                    18.0,
+                ],
                 "Could not start the game.",
                 CAPTION.coloured(INK),
             );

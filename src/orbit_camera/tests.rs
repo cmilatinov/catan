@@ -128,7 +128,7 @@ fn the_drift_turns_the_camera_and_eases_back_to_where_it_was() {
     let mut rig = rig();
     let home = rig.camera_position();
     rig.drifting = true;
-    for _ in 0..600 {
+    for _ in 0..200 {
         rig.advance_drift(0.1);
     }
     assert!((rig.camera_position() - home).magnitude() > 1.0);
@@ -143,9 +143,15 @@ fn the_drift_turns_the_camera_and_eases_back_to_where_it_was() {
 }
 
 #[test]
-fn the_drift_returns_the_short_way() {
+fn the_drift_stays_near_where_the_camera_was() {
     let mut rig = rig();
     rig.drifting = true;
-    rig.advance_drift(175.0);
-    assert!((rig.drift + 10.0).abs() < 1e-3);
+    let mut turns = Vec::new();
+    for _ in 0..1000 {
+        rig.advance_drift(0.1);
+        turns.push(rig.drift);
+    }
+    assert!(turns.iter().all(|turn| turn.abs() <= super::DRIFT_REACH));
+    assert!(turns.iter().any(|&turn| turn > 20.0));
+    assert!(turns.iter().any(|&turn| turn < -20.0));
 }

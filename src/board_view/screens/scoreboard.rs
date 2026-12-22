@@ -1,0 +1,136 @@
+//! The scoreboard in the top left: one row per player with their colour, name, card count
+//! and points, the active player's row highlighted, and a small mark for each award on its
+//! holder's row. The rest of a player's counts show while the pointer is on their row; see
+//! [`super::tooltip`].
+
+use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
+
+use crate::rules::{GameState, PlayerId};
+
+use super::super::animation::Flights;
+use super::super::hand;
+use super::super::style::{ACCENT, EDGE, LABEL, MUTED, NOTE, PANEL, RAISED};
+use super::awards::Award;
+use super::{colour_swatch, corners, hud_scale, scaled, Align, Screen, MARGIN};
+
+/// The board's width and the height of one row, in HUD units.
+const WIDTH: f32 = 220.0;
+const ROW_HEIGHT: f32 = 36.0;
+const PADDING: f32 = 12.0;
+const SWATCH_SIZE: f32 = 12.0;
+const NAME_X: f32 = 34.0;
+/// The outlined card in front of the card count.
+const CARD_X: f32 = 152.0;
+const CARD_WIDTH: f32 = 11.0;
+const CARD_HEIGHT: f32 = 15.0;
+const CARD_LINE: f32 = 1.5;
+const COUNT_X: f32 = 168.0;
+const COUNT_WIDTH: f32 = 20.0;
+const POINTS_X: f32 = 188.0;
+const POINTS_WIDTH: f32 = 20.0;
+const AWARD_SIZE: f32 = 16.0;
+const GAP: f32 = 6.0;
+/// The height of a card landing on a row.
+const LANDING_HEIGHT: f32 = 34.0;
+
+/// Where the scoreboard sits in `viewport`.
+pub(in super::super) fn scoreboard_rect(viewport: UiRect, state: &GameState) -> UiRect {
+    let height = ROW_HEIGHT * state.players().len() as f32;
+    let rect = UiRect::from_min_size(UiPoint::new(MARGIN, MARGIN), UiSize::new(WIDTH, height));
+    scaled(rect, hud_scale(viewport))
+}
+
+/// The row of `player`, relative to the scoreboard, in HUD units.
+fn row_rect(player: PlayerId) -> UiRect {
+    let top = ROW_HEIGHT * player.index() as f32;
+    UiRect::from_min_size(UiPoint::new(0.0, top), UiSize::new(WIDTH, ROW_HEIGHT))
+}
+
+/// `rect` of a row, given relative to the scoreboard in HUD units, in `viewport`.
+fn on_screen(viewport: UiRect, rect: UiRect) -> UiRect {
+    let moved = UiRect {
+        min: UiPoint::new(rect.min.x + MARGIN, rect.min.y + MARGIN),
+        max: UiPoint::new(rect.max.x + MARGIN, rect.max.y + MARGIN),
+    };
+    scaled(moved, hud_scale(viewport))
+}
+
+/// The player whose row is under `point`, and where that row is in `viewport`.
+pub(super) fn row_at(viewport: UiRect, state: &GameState, point: UiPoint) -> Option<PlayerId> {
+    (0..state.players().len())
+        .map(PlayerId::from_index)
+        .find(|&player| player_row(viewport, player).contains(point))
+}
+
+/// Where the row of `player` is in `viewport`.
+pub(super) fn player_row(viewport: UiRect, player: PlayerId) -> UiRect {
+    on_screen(viewport, row_rect(player))
+}
+
+/// Where a card flying to `player` lands: a small card on their card count.
+pub(super) fn landing_card(viewport: UiRect, player: PlayerId) -> UiRect {
+    let row = row_rect(player);
+    let size = UiSize::new(LANDING_HEIGHT * hand::CARD_ASPECT, LANDING_HEIGHT);
+    let min = UiPoint::new(
+        CARD_X + (CARD_WIDTH - size.width) * 0.5,
+        (row.min.y + row.max.y - size.height) * 0.5,
+    );
+    on_screen(viewport, UiRect::from_min_size(min, size))
+}
+
+pub(super) fn scoreboard(
+    ui: &mut UiArena,
+    viewport: UiRect,
+    state: &GameState,
+    flights: &Flights,
+) -> UiNodeHandle {
+    let scale = hud_scale(viewport);
+    let mut screen = Screen::new(ui, viewport, (MARGIN * scale, MARGIN * scale), scale);
+    let height = ROW_HEIGHT * state.players().len() as f32;
+    screen.panel([0.0, 0.0, WIDTH, height], PANEL);
+    for seat in 0..state.players().len() {
+        row(&mut screen, state, PlayerId::from_index(seat), flights);
+    }
+    screen.outline([0.0, 0.0, WIDTH, height], EDGE);
+    screen.root
+}
+
+fn row(screen: &mut Screen<'_>, state: &GameState, id: PlayerId, flights: &Flights) {
+    let row = row_rect(id);
+    let (top, player) = (row.min.y, state.player(id));
+    if id == state.active_player() {
+        screen.panel(corners(row), RAISED);
+    }
+    let swatch_top = top + (ROW_HEIGHT - SWATCH_SIZE) * 0.5;
+    let swatch = [PADDING, swatch_top, SWATCH_SIZE, SWATCH_SIZE];
+    screen.panel(swatch, colour_swatch(player.colour));
+    let marks = marks(screen, state, id, top);
+    let name = [NAME_X, top, marks - GAP - NAME_X, ROW_HEIGHT];
+    screen.text(name, player.name.clone(), LABEL);
+    let card_top = top + (ROW_HEIGHT - CARD_HEIGHT) * 0.5;
+    let card = [CARD_X, card_top, CARD_WIDTH, CARD_HEIGHT];
+    screen.thick_outline(card, MUTED, CARD_LINE);
+    // A card still flying to the player counts once it lands.
+    let landed = player.hand.total() - flights.arriving(id).total();
+    let count = [COUNT_X, top, COUNT_WIDTH, ROW_HEIGHT];
+    screen.text(count, landed.to_string(), NOTE);
+    let points = [POINTS_X, top, POINTS_WIDTH, ROW_HEIGHT];
+    let total = state.victory_points(id).to_string();
+    screen.aligned_text(points, total, LABEL, Align::Right);
+}
+
+/// Draws the marks of the awards `player` holds, right to left from the card count, and
+/// returns the left edge of the last.
+fn marks(screen: &mut Screen<'_>, state: &GameState, player: PlayerId, top: f32) -> f32 {
+    let mut left = CARD_X;
+    for award in Award::held_by(state, player) {
+        left -= AWARD_SIZE + GAP;
+        let at = UiPoint::new(left, top + (ROW_HEIGHT - AWARD_SIZE) * 0.5);
+        let rect = UiRect::from_min_size(at, UiSize::new(AWARD_SIZE, AWARD_SIZE));
+        screen.image(rect, award.icon(), ACCENT);
+    }
+    left
+}
+
+#[cfg(test)]
+mod tests;

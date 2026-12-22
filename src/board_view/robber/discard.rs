@@ -9,17 +9,18 @@ use crate::rules::{Action, GameState, PlayerId, Resource};
 
 use super::super::hand::{self, CardFace, CardId, HandLayout, Selection};
 use super::super::screens::{
-    self, dialog_title, player_name, HudPointer, ResourceRow, RowCards, Screen,
+    self, dialog_title, hand_area, player_label, HudPointer, ResourceRow, RowCards, Screen,
+    BUTTON_HEIGHT, DIALOG_PADDING,
 };
-use super::super::style::{NOTE, STATUS};
+use super::super::style::NOTE;
 use super::RobberClick;
 
-const WIDTH: f32 = 520.0;
-const HEIGHT: f32 = 300.0;
-const ROW_TOP: f32 = 112.0;
-const ROW_CARD_WIDTH: f32 = 66.0;
-const COUNTER_TOP: f32 = 210.0;
-const CONFIRM_TOP: f32 = 244.0;
+const WIDTH: f32 = 312.0;
+const HEIGHT: f32 = 206.0;
+const ROW_TOP: f32 = 54.0;
+const ROW_CARD_WIDTH: f32 = 48.0;
+const COUNTER_TOP: f32 = 118.0;
+const CONFIRM_TOP: f32 = 150.0;
 /// The row that shows how many of each resource are picked. A click on one of its cards
 /// picks one more card of that resource from the hand.
 pub(super) const PICKED_ROW: ResourceRow = ResourceRow {
@@ -51,7 +52,8 @@ impl DiscardHand {
 
     /// The hand fanned across the bottom of `viewport`, picked cards raised.
     pub(super) fn layout(&self, state: &GameState, viewport: UiRect) -> HandLayout {
-        hand::layout(&self.cards(state), viewport, self.hovered).selecting(&self.selection)
+        hand::layout(&self.cards(state), hand_area(viewport), self.hovered)
+            .selecting(&self.selection)
     }
 
     /// Follows the pointer, so the card under it lifts and enlarges.
@@ -71,12 +73,12 @@ impl DiscardHand {
             .map(RobberClick::Card)
     }
 
-    pub(super) fn toggle(&mut self, card: CardId) {
+    fn toggle(&mut self, card: CardId) {
         self.selection.toggle(card);
     }
 
     /// Picks one more card of `resource` from the hand.
-    pub(super) fn pick(&mut self, state: &GameState, resource: Resource) {
+    fn pick(&mut self, state: &GameState, resource: Resource) {
         let cards = self.cards(state);
         self.selection.pick(&cards, CardFace::Resource(resource));
     }
@@ -94,22 +96,24 @@ impl DiscardHand {
             .is_some_and(|action| state.check(&action).is_ok())
     }
 
-    /// Applies the discard. On success the robber step moves on; otherwise nothing changes.
-    pub(super) fn confirm(&self, state: &mut GameState) {
-        let Some(action) = self.action() else {
-            return;
-        };
-        if let Err(rejection) = state.apply(&action) {
-            eprintln!("Discard refused: {rejection:?}");
+    /// Carries out `click`: a card picks or drops it, and a confirm returns the discard
+    /// once the pick is complete.
+    pub(super) fn clicked(&mut self, state: &GameState, click: RobberClick) -> Option<Action> {
+        match click {
+            RobberClick::Card(card) => self.toggle(card),
+            RobberClick::Pick(resource) => self.pick(state, resource),
+            RobberClick::Confirm => return self.action(),
+            _ => {}
         }
+        None
     }
 
     /// The counter under the picked row.
     fn counter(&self) -> String {
         match self.selection.left() {
             0 => "Ready to discard".to_owned(),
-            1 => "Pick 1 more card".to_owned(),
-            left => format!("Pick {left} more cards"),
+            1 => "Pick 1 more card from your hand".to_owned(),
+            left => format!("Pick {left} more cards from your hand"),
         }
     }
 
@@ -120,7 +124,7 @@ impl DiscardHand {
         viewport: UiRect,
         state: &GameState,
     ) -> UiNodeHandle {
-        let area = dialog_area(viewport, state);
+        let area = screens::above_hand(viewport, state);
         let mut screen = Screen::centered_in(ui, viewport, area, WIDTH, HEIGHT);
         screen.frame(WIDTH, HEIGHT);
         self.dialog(&mut screen, state);
@@ -131,11 +135,8 @@ impl DiscardHand {
 
     fn dialog(&self, screen: &mut Screen<'_>, state: &GameState) {
         let owed = state.cards_to_discard(self.player);
-        let title = format!("{} discards {owed} cards", player_name(state, self.player));
+        let title = format!("{} discards {owed} cards", player_label(state, self.player));
         dialog_title(screen, state, self.player, &title);
-        let note = "Rolled 7 · click cards in your hand to pick them";
-        screen.text([25.0, 72.0, 470.0, 26.0], note, NOTE);
-        let row_left = (WIDTH - ResourceRow::width(ROW_CARD_WIDTH)) * 0.5;
         let cards = self.cards(state);
         let takes = |resource| {
             self.selection
@@ -147,25 +148,16 @@ impl DiscardHand {
         };
         screen.resource_row(
             PICKED_ROW,
-            UiPoint::new(row_left, ROW_TOP),
+            UiPoint::new(DIALOG_PADDING, ROW_TOP),
             ROW_CARD_WIDTH,
             row,
         );
-        let counter = format!(
-            "{} of {owed} picked · {}",
-            self.selection.count(),
-            self.counter()
-        );
-        screen.text([25.0, COUNTER_TOP, 470.0, 24.0], counter, STATUS);
+        let width = WIDTH - 2.0 * DIALOG_PADDING;
+        let counter = [DIALOG_PADDING, COUNTER_TOP, width, 24.0];
+        screen.text(counter, self.counter(), NOTE);
         let confirm = self.can_confirm(state);
         let id = confirm.then(|| RobberClick::Confirm.id());
-        let rect = [25.0, CONFIRM_TOP, WIDTH - 50.0, 42.0];
+        let rect = [DIALOG_PADDING, CONFIRM_TOP, width, BUTTON_HEIGHT];
         screen.button(rect, "Discard", id.as_deref(), confirm);
     }
-}
-
-/// Where the discard dialog is centred, clear of the scoreboard and of the highest a card
-/// of the hand reaches: see [`screens::above_hand`].
-pub(super) fn dialog_area(viewport: UiRect, state: &GameState) -> UiRect {
-    screens::above_hand(viewport, state, WIDTH, HEIGHT)
 }

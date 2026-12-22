@@ -10,6 +10,7 @@ use calyx_engine::component::{
 };
 use calyx_engine::input::Input;
 use calyx_engine::math::Transform;
+use calyx_engine::net::Network;
 use calyx_engine::registries::Registries;
 use calyx_engine::resource::Resources;
 use calyx_engine::runtime::HostCommand;
@@ -17,9 +18,11 @@ use calyx_engine::scene::{GameObject, Scene};
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 use nalgebra_glm::Vec3;
 
+use crate::online::{ActionRefusal, Recording};
+use crate::online_session::OnlineEvent;
 use crate::orbit_camera::ComponentOrbitCamera;
 use crate::rules::{
-    Action, GameState, Phase, PlanePoint, PortKind, Resource, Seat, Seed, Terrain, TileId,
+    Action, Event, GameState, Phase, PlanePoint, PortKind, Resource, Seed, Terrain, TileId,
 };
 
 mod animation;
@@ -31,6 +34,9 @@ mod front;
 #[cfg(test)]
 mod front_flow_tests;
 mod hand;
+mod local_seat;
+mod moves;
+mod online_game;
 mod pieces;
 mod player_trade;
 mod randomness;
@@ -40,17 +46,23 @@ mod style;
 #[cfg(test)]
 mod test_games;
 mod trade_hand;
+mod trade_tabs;
+use std::collections::VecDeque;
+
 use animation::Flights;
 use bank_trade::BankDialog;
 use card_drag::CardDrag;
-use development::DevelopmentDialog;
+use development::{CardPlay, DevelopmentDialog};
 use dice_view::DiceView;
 use front::{FrontCommand, FrontScreen};
 use hand::{CardFace, CardId};
+use local_seat::LocalSeat;
+use moves::{report_refusal, Move};
+use online_game::OnlineGame;
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
 use robber::RobberFlow;
-use screens::{Dialogs, TurnCommand, NEW_GAME};
+use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, LEAVE_ONLINE, NEW_GAME};
 
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
@@ -66,16 +78,20 @@ pub struct BoardController {
     #[serde(skip)]
     #[reflect_skip]
     front: FrontScreen,
-    /// The board on the table behind the front screens.
+    /// The board on the table while no game is on it.
     #[serde(skip)]
     #[reflect_skip]
     backdrop: Option<Backdrop>,
     #[serde(skip)]
     #[reflect_skip]
     session: Option<BoardSession>,
+    /// The online game this machine hosts or joined, instead of a hot-seat one.
+    #[serde(skip)]
+    #[reflect_skip]
+    online: OnlineGame,
 }
 
-/// A shuffled board without pieces, which the next game is then played on.
+/// A shuffled board without pieces, which the next local game is then played on.
 struct Backdrop {
     seed: Seed,
     /// The board's objects, unless they could not be created.
@@ -83,7 +99,14 @@ struct Backdrop {
 }
 
 struct BoardSession {
+    /// The game as the board shows it: a roll waits here until its dice rest.
     state: GameState,
+    /// Who plays at this machine.
+    seat: LocalSeat,
+    /// The moves the game made that the board has not shown yet, in the game's order.
+    arrived: VecDeque<Move>,
+    /// The local player's moves for the online host, which answers each one.
+    requests: Vec<Move>,
     pieces: BoardPieces,
     trade: TradeDialog,
     bank: BankDialog,
@@ -93,8 +116,10 @@ struct BoardSession {
     root: GameObject,
     /// The piece the active player picked to build, while they place it.
     build: Option<Placement>,
-    /// The card of the active player's hand under the pointer.
+    /// The card of the hand on the screen under the pointer.
     hovered: Option<CardId>,
+    /// The part of the HUD under the pointer, whose tooltip shows.
+    spot: Option<HudSpot>,
     /// The produced cards on their way to their receivers.
     flights: Flights,
     /// The development card being dragged out of the hand or falling back into it.
@@ -102,41 +127,50 @@ struct BoardSession {
 }
 
 impl BoardSession {
-    /// Carries out a HUD command or a click on the board. While the dice tumble nothing
-    /// takes input, and the roll applies once they rest. While the cards dialog is open,
-    /// the robber is out or a trade is open, only that dialog takes input. The flying
-    /// cards and dropping pieces never hold input up: they show what already happened.
-    fn update(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input, seconds: f32) {
+    /// Moves the animations `seconds` on, and shows the moves that arrived once the dice
+    /// rest. The flying cards and dropping pieces never hold anything up: they show what
+    /// already happened.
+    fn advance(&mut self, view: &mut BoardView<'_>, seconds: f32) {
         self.flights.advance(seconds);
         self.pieces.animate(view.scene, seconds);
         self.drag.advance(seconds);
+        self.dice.advance(view.scene, seconds);
+        self.show_arrived(view);
+    }
+
+    /// Carries out a HUD command or a click on the board. While the dice tumble nothing
+    /// takes input. While the cards dialog is open, the robber is out or a trade is open,
+    /// only that dialog takes input.
+    fn take_input(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input) {
         self.hovered = self.hover(input);
-        if let Some(dice) = self.dice.advance(view.scene, seconds) {
-            self.apply(&Action::roll(self.state.active_player(), dice));
-            self.refresh_hints(view);
-        }
+        self.spot = HudPointer::of(input).and_then(|pointer| HudSpot::at(&self.state, &pointer));
         if self.dice.tumbling() {
             return;
         }
         if self.update_development(view, input) {
             return;
         }
-        self.trade.update(&mut self.state, input);
-        self.bank.update(&mut self.state, input);
-        let robbing = self.robber.update(view, &mut self.state, board, input);
-        if robbing || self.trading() {
+        let trade = self.trade.update(&self.state, self.seat, input);
+        self.submit_all(view, trade);
+        let bank = self.bank.update(&self.state, self.seat, input);
+        self.submit_all(view, bank);
+        let robber = self
+            .robber
+            .update(view, &self.state, self.seat, board, input);
+        self.submit_all(view, robber);
+        if self.robber.holds_screen(&self.state, self.seat) || self.trading() {
             if self.build.take().is_some() {
                 self.refresh_hints(view);
             }
             return;
         }
-        if self.update_drag(view, input) {
+        if !self.seat.acts(&self.state) || self.update_drag(view, input) {
             return;
         }
         if let Some(command) = TurnCommand::clicked(input) {
             self.run(view, command);
         } else if input.action(PLACE_ACTION).just_pressed()
-            && !screens::pointer_on_hud(input, &self.state)
+            && !screens::pointer_on_hud(input, &self.state, self.seat)
         {
             if let Some(point) = pick_pointer(view.scene, board, input) {
                 self.place_at(view, point);
@@ -144,26 +178,79 @@ impl BoardSession {
         }
     }
 
+    /// Sends the local player's `next` move to the game. In hot-seat this machine's rules
+    /// are the game, so the move arrives at once; online the host answers, and the move
+    /// arrives here when it reaches every machine. A move the rules refuse goes nowhere.
+    fn submit(&mut self, view: &mut BoardView<'_>, next: Move) {
+        if let Err(rejection) = self.state.check(&next.action) {
+            return report_refusal(&next.action, rejection);
+        }
+        match self.seat {
+            LocalSeat::HotSeat => {
+                self.arrived.push_back(next);
+                self.show_arrived(view);
+            }
+            LocalSeat::Fixed(_) => self.requests.push(next),
+        }
+    }
+
+    fn submit_all(&mut self, view: &mut BoardView<'_>, actions: impl IntoIterator<Item = Action>) {
+        for action in actions {
+            self.submit(view, action.into());
+        }
+    }
+
+    /// Shows the arrived moves in order. A roll with a recording first plays its tumble,
+    /// and it and every move after it wait until the dice rest.
+    fn show_arrived(&mut self, view: &mut BoardView<'_>) {
+        while !self.dice.tumbling() {
+            let Some(next) = self.arrived.front_mut() else {
+                return;
+            };
+            let tumble = next.recording.take();
+            if tumble.is_some_and(|recording| self.dice.play(&recording)) {
+                return;
+            }
+            let action = next.action;
+            self.arrived.pop_front();
+            match self.state.apply(&action) {
+                Ok(events) => self.show(view, &events),
+                Err(rejection) => report_refusal(&action, rejection),
+            }
+        }
+    }
+
+    /// Shows what an applied action did: flying cards, dropping pieces, the dialogs' next
+    /// steps and the highlights of the next choice.
+    fn show(&mut self, view: &mut BoardView<'_>, events: &[Event]) {
+        self.build = None;
+        self.flights.start(events);
+        self.pieces.show(view, self.state.grid(), events);
+        self.robber.applied(&self.state, self.seat, events);
+        self.trade.follow(&self.state, self.seat);
+        self.bank.applied(events);
+        self.development.applied(events);
+        self.refresh_hints(view);
+    }
+
     /// Passes input to the cards dialog and returns whether it took it: the dialog is open,
     /// or a card it played changed the phase. The board highlights follow the new phase,
     /// such as the free roads of road building.
     fn update_development(&mut self, view: &mut BoardView<'_>, input: &Input) -> bool {
         let phase = self.state.phase();
-        self.development.update(&mut self.state, input);
-        let changed = self.state.phase() != phase;
-        let building = self.development.is_open() && self.build.is_some();
-        if changed || building {
-            self.build = None;
+        let play = self.development.update(&self.state, input);
+        self.submit_all(view, play);
+        if self.development.is_open() && self.build.take().is_some() {
             self.refresh_hints(view);
         }
-        changed || self.development.is_open()
+        self.state.phase() != phase || self.development.is_open()
     }
 
     /// Passes the pointer to a drag of a development card out of the hand and returns
     /// whether it took it: a press on a development card picks it up, and the card follows
     /// the pointer until it is let go.
     fn update_drag(&mut self, view: &mut BoardView<'_>, input: &Input) -> bool {
-        let Some(pointer) = screens::HudPointer::of(input) else {
+        let Some(pointer) = HudPointer::of(input) else {
             return self.drag.holding();
         };
         let button = input.action(PLACE_ACTION);
@@ -183,8 +270,8 @@ impl BoardSession {
     }
 
     /// Picks up the development card under `pointer`, if any.
-    fn grab(&mut self, pointer: &screens::HudPointer) -> bool {
-        let layout = screens::hand_layout(&self.state, pointer.viewport, self.hovered);
+    fn grab(&mut self, pointer: &HudPointer) -> bool {
+        let layout = screens::hand_layout(&self.state, self.seat, pointer.viewport, self.hovered);
         match layout.card_at(pointer.at) {
             Some(card) if matches!(card.face, CardFace::Development(_)) => {
                 self.drag.grab(card, pointer.at);
@@ -196,29 +283,33 @@ impl BoardSession {
 
     /// Plays `card`, let go above the hand, or lets it fall back when the rules refuse it.
     fn play_dragged(&mut self, view: &mut BoardView<'_>, card: CardId) {
-        let CardFace::Development(kind) = card.face else {
-            self.drag.refused();
-            return;
+        let play = match card.face {
+            CardFace::Development(kind) if development::can_play(&self.state, card) => {
+                self.development.start(&self.state, kind)
+            }
+            _ => CardPlay::Refused,
         };
-        if !development::can_play(&self.state, card)
-            || !self.development.play(&mut self.state, kind)
-        {
+        if play == CardPlay::Refused {
             self.drag.refused();
             return;
         }
         self.drag.played();
         self.build = None;
         self.refresh_hints(view);
+        if let CardPlay::Act(action) = play {
+            self.submit(view, action.into());
+        }
     }
 
-    /// The card of the active player's hand under the pointer, given the card hovered
-    /// last frame so a raised card keeps the hover.
+    /// The card of the hand on the screen under the pointer, given the card hovered last
+    /// frame so a raised card keeps the hover.
     fn hover(&self, input: &Input) -> Option<CardId> {
         if let Some(card) = self.drag.card() {
             return Some(card);
         }
-        let pointer = screens::HudPointer::of(input)?;
-        screens::hand_layout(&self.state, pointer.viewport, self.hovered).card_at(pointer.at)
+        let pointer = HudPointer::of(input)?;
+        screens::hand_layout(&self.state, self.seat, pointer.viewport, self.hovered)
+            .card_at(pointer.at)
     }
 
     fn play_screen(&self, ui: &mut UiArena, viewport: UiRect, scene: &Scene) -> UiNodeHandle {
@@ -229,10 +320,12 @@ impl BoardSession {
             robber: self.robber.dialog(),
         };
         let turn = screens::TurnView {
+            seat: self.seat,
             build: self.build,
             tumbling: self.dice.tumbling(),
             hovered: self.hovered,
-            arriving: self.flights.arriving(self.state.active_player()),
+            spot: self.spot,
+            arriving: self.flights.arriving(self.seat.player(&self.state)),
             drag: self.drag,
         };
         let origin = |tile| self.tile_on_screen(scene, viewport, tile);
@@ -267,25 +360,28 @@ impl BoardSession {
 
     fn run(&mut self, view: &mut BoardView<'_>, command: TurnCommand) {
         let player = self.state.active_player();
-        match command {
-            TurnCommand::Roll => {
-                self.build = None;
-                self.dice.throw(view, self.state.throw_seed());
-            }
-            TurnCommand::EndTurn => self.apply(&Action::end_turn(player)),
-            TurnCommand::BuyDevelopmentCard => {
-                self.apply(&Action::buy_development_card(player));
-            }
-            TurnCommand::Build(placement) => self.toggle_build(placement),
+        if let TurnCommand::Build(placement) = command {
+            self.toggle_build(placement);
+            return self.refresh_hints(view);
         }
+        self.build = None;
         self.refresh_hints(view);
+        let next = match command {
+            TurnCommand::Roll => self.throw_dice(view),
+            TurnCommand::EndTurn => Action::end_turn(player).into(),
+            TurnCommand::BuyDevelopmentCard => Action::buy_development_card(player).into(),
+            TurnCommand::Build(_) => return,
+        };
+        self.submit(view, next);
     }
 
-    fn apply(&mut self, action: &Action) {
-        self.build = None;
-        match self.state.apply(action) {
-            Ok(events) => self.flights.start(&events),
-            Err(rejection) => eprintln!("Catan refused {action:?}: {rejection:?}"),
+    /// Throws the dice in the physics: the roll they land on, with the tumble every machine
+    /// plays back before the roll applies.
+    fn throw_dice(&self, view: &BoardView<'_>) -> Move {
+        let throw = self.dice.throw(view, self.state.throw_seed());
+        Move {
+            action: Action::roll(self.state.active_player(), throw.dice),
+            recording: Some(Recording::from(&throw.recording)),
         }
     }
 
@@ -298,23 +394,23 @@ impl BoardSession {
     }
 
     fn place_at(&mut self, view: &mut BoardView<'_>, point: PlanePoint) {
-        let Some(placement) = Placement::current(&self.state, self.build) else {
-            return;
-        };
-        let placed = self
-            .pieces
-            .place_at(view, &mut self.state, placement, point);
-        if let Some(events) = placed {
-            // A second setup settlement pays out the tiles around it.
-            self.flights.start(&events);
-            self.build = None;
-            self.refresh_hints(view);
-        }
+        let action = self
+            .placement()
+            .and_then(|placement| placement.action_at(&self.state, point));
+        self.submit_all(view, action);
     }
 
+    /// What the player at the screen places now, if anything.
+    fn placement(&self) -> Option<Placement> {
+        let acts = self.seat.acts(&self.state);
+        Placement::current(&self.state, self.build).filter(|_| acts)
+    }
+
+    /// Highlights what the player at the screen may choose on the board.
     fn refresh_hints(&mut self, view: &mut BoardView<'_>) {
-        let placement = Placement::current(&self.state, self.build);
-        self.pieces.refresh_hints(view, &self.state, placement);
+        self.pieces
+            .refresh_hints(view, &self.state, self.placement());
+        self.robber.sync_board(view, &self.state, self.seat);
     }
 }
 
@@ -325,12 +421,19 @@ impl ComponentHud for BoardController {
         ui: &mut UiArena,
         viewport: UiRect,
     ) -> Option<UiNodeHandle> {
-        this.read(ctx.scene, |controller| match &controller.session {
-            None => controller.front.hud(ui, viewport),
-            Some(session) => match session.state.phase() {
-                Phase::GameOver { winner } => screens::win(ui, viewport, &session.state, winner),
-                _ => session.play_screen(ui, viewport, ctx.scene),
-            },
+        this.read(ctx.scene, |controller| {
+            if let Some(note) = controller.online_note() {
+                return screens::online_note(ui, viewport, &note);
+            }
+            match &controller.session {
+                None => controller.front.hud(ui, viewport),
+                Some(session) => match session.state.phase() {
+                    Phase::GameOver { winner } => {
+                        screens::win(ui, viewport, &session.state, winner)
+                    }
+                    _ => session.play_screen(ui, viewport, ctx.scene),
+                },
+            }
         })
     }
 }
@@ -346,7 +449,7 @@ fn create_root(ctx: &mut ComponentEventContext<'_>) -> GameObject {
     )
 }
 
-/// Lets the main camera drift around the table, or brings it back to where it was.
+/// Lets the main camera drift from side to side, or brings it back to where it was.
 fn drift_camera(scene: &mut Scene, drifting: bool) {
     let Some((object, _)) = scene.main_camera() else {
         return;
@@ -355,93 +458,179 @@ fn drift_camera(scene: &mut Scene, drifting: bool) {
 }
 
 impl BoardController {
-    /// Runs the front screens over a shuffled board, until a game starts.
-    fn update_front(
-        this: &HookTarget<Self>,
+    /// One frame: the online match, then the screen that takes input now.
+    fn step(
+        &mut self,
         ctx: &mut ComponentEventContext<'_>,
         resources: &mut Resources,
         input: &Input,
     ) {
-        Self::ensure_backdrop(this, ctx);
-        let command = this
-            .write(ctx.scene, |controller| controller.front.update(input))
-            .flatten();
-        match command {
-            Some(FrontCommand::StartLocal) => Self::start_local(this, ctx),
+        self.update_online(ctx, &mut resources.network);
+        let paused = self.online_note().is_some();
+        if paused && input.hud_clicked(LEAVE_ONLINE) {
+            return self.close_game(ctx, &mut resources.network);
+        }
+        if self.session.is_none() {
+            self.ensure_backdrop(ctx);
+        }
+        drift_camera(ctx.scene, self.session.is_none());
+        match self.session.as_ref().map(|session| session.state.phase()) {
+            None if paused => {}
+            None => self.update_front(ctx, resources, input),
+            Some(Phase::GameOver { .. }) => {
+                if input.hud_clicked(NEW_GAME) {
+                    self.close_game(ctx, &mut resources.network);
+                }
+            }
+            Some(_) => self.play(ctx, (!paused).then_some(input), resources.time.delta_time),
+        }
+    }
+
+    /// The menu and the local game's setup.
+    fn update_front(
+        &mut self,
+        ctx: &mut ComponentEventContext<'_>,
+        resources: &mut Resources,
+        input: &Input,
+    ) {
+        match self.front.update(input) {
+            Some(FrontCommand::StartLocal) => self.start_local(ctx),
             Some(FrontCommand::Quit) => resources.host_commands.push(HostCommand::Quit),
             None => {}
         }
     }
 
-    /// Lays out a new shuffled board unless one already lies behind the front screens.
-    fn ensure_backdrop(this: &HookTarget<Self>, ctx: &mut ComponentEventContext<'_>) {
-        let missing = this.read(ctx.scene, |controller| controller.backdrop.is_none());
-        if missing != Some(true) {
+    /// Starts a local game on the board behind the setup.
+    fn start_local(&mut self, ctx: &mut ComponentEventContext<'_>) {
+        let backdrop = self.backdrop.as_ref();
+        let seed = backdrop.map_or_else(randomness::game_seed, |backdrop| backdrop.seed);
+        let session = GameState::with_seats(&self.front.setup().players(), seed)
+            .map_err(Into::into)
+            .and_then(|state| Self::spawn_session(ctx, state, LocalSeat::HotSeat));
+        match session {
+            Ok(session) => self.begin(ctx, session),
+            Err(error) => {
+                self.front.start_failed();
+                eprintln!("Catan board could not be created: {error}");
+            }
+        }
+    }
+
+    /// Puts `session` on the table in place of the backdrop.
+    fn begin(&mut self, ctx: &mut ComponentEventContext<'_>, session: BoardSession) {
+        self.session = Some(session);
+        if let Some(root) = self.backdrop.take().and_then(|backdrop| backdrop.root) {
+            ctx.scene.delete(root);
+        }
+    }
+
+    /// Lays out a new shuffled board, unless one already lies on the table.
+    fn ensure_backdrop(&mut self, ctx: &mut ComponentEventContext<'_>) {
+        if self.backdrop.is_some() {
             return;
         }
         let seed = randomness::game_seed();
-        let players = this.read(ctx.scene, |controller| controller.front.setup().players());
-        let root = Self::spawn_board(ctx, &players.unwrap_or_default(), seed)
+        let root = GameState::with_seats(&self.front.setup().players(), seed)
+            .map_err(Into::into)
+            .and_then(|state| Self::spawn_board(ctx, &state))
             .inspect_err(|error| eprintln!("Catan menu board could not be created: {error}"))
             .ok();
-        this.write(ctx.scene, |controller| {
-            controller.backdrop = Some(Backdrop { seed, root });
-        });
+        self.backdrop = Some(Backdrop { seed, root });
     }
 
+    /// The board of `state` without its pieces.
     fn spawn_board(
         ctx: &mut ComponentEventContext<'_>,
-        players: &[Seat],
-        seed: Seed,
+        state: &GameState,
     ) -> ViewResult<GameObject> {
-        let state = GameState::with_seats(players, seed)?;
         let root = create_root(ctx);
         let mut view = BoardView {
             scene: ctx.scene,
             registries: ctx.registries,
             root,
         };
-        if let Err(error) = view.spawn(&state) {
+        if let Err(error) = view.spawn(state) {
             view.scene.delete(root);
             return Err(error);
         }
         Ok(root)
     }
 
-    /// Starts a local game on the board behind the menu.
-    fn start_local(this: &HookTarget<Self>, ctx: &mut ComponentEventContext<'_>) {
-        let Some((players, seed)) = this.read(ctx.scene, |controller| {
-            let seed = controller.backdrop.as_ref().map(|backdrop| backdrop.seed);
-            (controller.front.setup().players(), seed)
-        }) else {
+    /// Plays the session's animations on and takes `input`, unless the game is paused.
+    fn play(&mut self, ctx: &mut ComponentEventContext<'_>, input: Option<&Input>, seconds: f32) {
+        let Some(session) = &mut self.session else {
             return;
         };
-        let seed = seed.unwrap_or_else(randomness::game_seed);
-        match Self::spawn_session(ctx, &players, seed) {
-            Ok(session) => {
-                let backdrop = this
-                    .write(ctx.scene, |controller| {
-                        controller.session = Some(session);
-                        controller.backdrop.take()
-                    })
-                    .flatten();
-                if let Some(root) = backdrop.and_then(|backdrop| backdrop.root) {
-                    ctx.scene.delete(root);
+        let mut view = BoardView {
+            scene: ctx.scene,
+            registries: ctx.registries,
+            root: session.root,
+        };
+        session.advance(&mut view, seconds);
+        if let Some(input) = input {
+            session.take_input(&mut view, ctx.game_object, input);
+        }
+        for next in session.requests.drain(..) {
+            self.online.request(next);
+        }
+    }
+
+    /// Takes what the online match did since the last frame.
+    fn update_online(&mut self, ctx: &mut ComponentEventContext<'_>, network: &mut Network) {
+        for event in self.online.update(network) {
+            match event {
+                OnlineEvent::Began { game, seat } => {
+                    self.delete_session(ctx);
+                    match Self::spawn_session(ctx, *game, LocalSeat::Fixed(seat)) {
+                        Ok(session) => self.begin(ctx, session),
+                        Err(error) => self
+                            .online
+                            .fail(format!("The board could not be created: {error}")),
+                    }
                 }
-            }
-            Err(error) => {
-                this.write(ctx.scene, |controller| controller.front.start_failed());
-                eprintln!("Catan board could not be created: {error}");
+                OnlineEvent::Applied { action, recording } => {
+                    if let Some(session) = &mut self.session {
+                        session.arrived.push_back(Move { action, recording });
+                    }
+                }
+                OnlineEvent::Refused { action, refusal } => match refusal {
+                    ActionRefusal::Rules(rejection) => report_refusal(&action, rejection),
+                    refusal => eprintln!("Catan's host refused {action:?}: {refusal:?}"),
+                },
+                OnlineEvent::ColourTaken { .. } => {}
             }
         }
     }
 
+    /// What keeps the online game from going on, unless the game has a winner to show.
+    fn online_note(&self) -> Option<online_game::OnlineNote> {
+        let game = self.session.as_ref().map(|session| &session.state);
+        match game.map(GameState::phase) {
+            Some(Phase::GameOver { .. }) => None,
+            _ => self.online.note(game),
+        }
+    }
+
+    /// Ends the game on this machine and returns to the screen it started from: the
+    /// setup for a local game, the menu for an online one.
+    fn close_game(&mut self, ctx: &mut ComponentEventContext<'_>, network: &mut Network) {
+        self.online.leave(network);
+        self.front.clear_failure();
+        self.delete_session(ctx);
+    }
+
+    fn delete_session(&mut self, ctx: &mut ComponentEventContext<'_>) {
+        if let Some(session) = self.session.take() {
+            ctx.scene.delete(session.root);
+        }
+    }
+
+    /// The board and pieces of `state`, played at `seat`.
     fn spawn_session(
         ctx: &mut ComponentEventContext<'_>,
-        players: &[Seat],
-        seed: Seed,
+        state: GameState,
+        seat: LocalSeat,
     ) -> ViewResult<BoardSession> {
-        let state = GameState::with_seats(players, seed)?;
         let root = create_root(ctx);
         let mut view = BoardView {
             scene: ctx.scene,
@@ -466,8 +655,11 @@ impl BoardController {
                 return Err(error);
             }
         };
-        Ok(BoardSession {
+        let mut session = BoardSession {
             state,
+            seat,
+            arrived: VecDeque::new(),
+            requests: Vec::new(),
             pieces,
             trade: TradeDialog::default(),
             bank: BankDialog::default(),
@@ -477,9 +669,12 @@ impl BoardController {
             root,
             build: None,
             hovered: None,
+            spot: None,
             flights: Flights::default(),
             drag: CardDrag::default(),
-        })
+        };
+        session.refresh_hints(&mut view);
+        Ok(session)
     }
 }
 
@@ -497,47 +692,12 @@ impl ComponentUpdate for BoardController {
         resources: &mut Resources,
         input: &Input,
     ) {
-        let Some(play_phase) = this.read(ctx.scene, |controller| {
-            controller
-                .session
-                .as_ref()
-                .map(|session| session.state.phase())
-        }) else {
+        let taken = this.write(ctx.scene, std::mem::take);
+        let Some(mut controller) = taken else {
             return;
         };
-        drift_camera(ctx.scene, play_phase.is_none());
-        if play_phase.is_none() {
-            Self::update_front(&this, &mut ctx, resources, input);
-            return;
-        }
-        if matches!(play_phase, Some(Phase::GameOver { .. })) {
-            if input.hud_clicked(NEW_GAME) {
-                let session = this
-                    .write(ctx.scene, |controller| {
-                        controller.front.open_setup();
-                        controller.session.take()
-                    })
-                    .flatten();
-                if let Some(session) = session {
-                    ctx.scene.delete(session.root);
-                }
-            }
-            return;
-        }
-        let Some(mut session) = this
-            .write(ctx.scene, |controller| controller.session.take())
-            .flatten()
-        else {
-            return;
-        };
-        let mut view = BoardView {
-            scene: ctx.scene,
-            registries: ctx.registries,
-            root: session.root,
-        };
-        let seconds = resources.time.delta_time;
-        session.update(&mut view, ctx.game_object, input, seconds);
-        this.write(view.scene, |controller| controller.session = Some(session));
+        controller.step(&mut ctx, resources, input);
+        this.write(ctx.scene, |held| *held = controller);
     }
 }
 

@@ -37,6 +37,7 @@ fn granted_to_active(state: &GameState) -> Flights {
 /// The play screen's layout with `flights` in the air from `origin`.
 fn play_layout(
     state: &GameState,
+    seat: LocalSeat,
     flights: &Flights,
     origin: &dyn Fn(TileId) -> Option<UiPoint>,
 ) -> calyx_engine::ui::LayoutNode {
@@ -53,9 +54,11 @@ fn play_layout(
         robber: &robber,
     };
     let turn = TurnView {
+        seat,
         build: None,
         tumbling: false,
         hovered: None,
+        spot: None,
         arriving: ResourceCounts::default(),
         drag: crate::board_view::card_drag::CardDrag::default(),
     };
@@ -76,7 +79,7 @@ fn play_layout(
 fn a_click_on_the_phase_button_reaches_it_while_a_card_flies_over_it() {
     let state = after_setup(7);
     let flights = granted_to_active(&state);
-    let button = play_layout(&state, &flights, &|_| None)
+    let button = play_layout(&state, LocalSeat::HotSeat, &flights, &|_| None)
         .find(&ElementId::new(ROLL))
         .map(|node| node.rect)
         .expect("the roll button before the roll");
@@ -89,12 +92,15 @@ fn a_click_on_the_phase_button_reaches_it_while_a_card_flies_over_it() {
         flights: &flights,
         origin: &origin,
     };
-    let flying = flying_cards(viewport(), &state, view);
+    let flying = flying_cards(viewport(), &state, LocalSeat::HotSeat, view);
     assert!(
         flying.cards.iter().any(|card| card.rect.contains(under)),
         "a card is in the air over the button"
     );
-    let path = hit_test_path(&play_layout(&state, &flights, &origin), under);
+    let path = hit_test_path(
+        &play_layout(&state, LocalSeat::HotSeat, &flights, &origin),
+        under,
+    );
     assert_eq!(
         path.and_then(|path| path.last().cloned()),
         Some(ElementId::new(ROLL))
@@ -112,7 +118,7 @@ fn a_card_flying_to_the_player_at_the_screen_lands_on_its_place_in_the_hand() {
         origin: &origin,
     };
     let flight = *flights.airborne().next().unwrap();
-    let hand = hand_layout(&state, viewport(), None);
+    let hand = hand_layout(&state, LocalSeat::HotSeat, viewport(), None);
     let landing_card = flights.landing_card(&flight, &state.player(active).hand);
     let slot = hand
         .cards
@@ -120,7 +126,13 @@ fn a_card_flying_to_the_player_at_the_screen_lands_on_its_place_in_the_hand() {
         .find(|card| card.id == landing_card)
         .map(|card| card.slot)
         .expect("the granted card is in the hand");
-    let pose = landing(viewport(), &state, view.flights, &hand, &flight);
+    let pose = landing(
+        viewport(),
+        &state,
+        view.flights,
+        at_screen(&state, &hand),
+        &flight,
+    );
     assert_eq!(pose.rect, slot);
 }
 
@@ -136,8 +148,36 @@ fn a_card_flying_to_another_player_lands_on_their_scoreboard_row() {
         tile: TileId::from_index(0),
     }]);
     let flight = *flights.airborne().next().unwrap();
-    let hand = hand_layout(&state, viewport(), None);
-    let pose = landing(viewport(), &state, &flights, &hand, &flight);
-    assert_eq!(pose.rect, scoreboard_card(viewport(), other));
+    let hand = hand_layout(&state, LocalSeat::HotSeat, viewport(), None);
+    let pose = landing(
+        viewport(),
+        &state,
+        &flights,
+        at_screen(&state, &hand),
+        &flight,
+    );
+    assert_eq!(pose.rect, landing_card(viewport(), other));
     assert_eq!(pose.rotation, 0.0);
+}
+
+/// `hand` as the active player's on a shared screen.
+fn at_screen<'a>(state: &GameState, hand: &'a HandLayout) -> HandAtScreen<'a> {
+    HandAtScreen {
+        player: state.active_player(),
+        hand,
+    }
+}
+
+#[test]
+fn an_own_screen_takes_no_turn_clicks_while_others_choose() {
+    let state = after_setup(7);
+    let active = state.active_player();
+    let other = PlayerId::from_index((active.index() + 1) % 3);
+    let roll = |seat| {
+        play_layout(&state, seat, &Flights::default(), &|_| None)
+            .find(&ElementId::new(ROLL))
+            .is_some()
+    };
+    assert!(roll(LocalSeat::Fixed(active)));
+    assert!(!roll(LocalSeat::Fixed(other)));
 }

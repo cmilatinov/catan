@@ -5,6 +5,18 @@ use crate::board_view::hand::CardFace;
 use crate::board_view::screens::HudPointer;
 use crate::board_view::test_games::{after_setup, play_until};
 
+impl BankDialog {
+    /// Clicks and applies the action the click asks for, as the session does.
+    fn handle(&mut self, state: &mut GameState, click: BankClick) {
+        let Some(action) = self.clicked(state, LocalSeat::HotSeat, click) else {
+            return;
+        };
+        if let Ok(events) = state.apply(&action) {
+            self.applied(&events);
+        }
+    }
+}
+
 /// The resource the active player holds enough of to trade at their ratio, if any.
 fn tradeable(state: &GameState) -> Option<Resource> {
     let player = state.active_player();
@@ -110,6 +122,7 @@ fn clicking_cards_in_the_hand_makes_the_trade_at_the_players_ratio() {
     assert_eq!(after.get(receive), hand.get(receive) + 1);
     assert_eq!(draft(&dialog).last, Some(trade));
     assert_eq!(draft(&dialog).given(), ResourceCounts::default());
+    assert!(status_message(&state, draft(&dialog)).starts_with("Traded"));
 }
 
 #[test]
@@ -121,13 +134,6 @@ fn a_give_row_card_picks_exactly_its_ratio_in_place_of_the_picks() {
     let mut expected = ResourceCounts::default();
     expected.add(give, ratio(&state, give));
     assert_eq!(draft(&dialog).given(), expected);
-}
-
-#[test]
-fn a_port_ratio_is_labelled_with_its_port() {
-    assert_eq!(ratio_label(BANK_RATIO), "4:1");
-    assert_eq!(ratio_label(3), "3:1 port");
-    assert_eq!(ratio_label(2), "2:1 port");
 }
 
 #[test]
@@ -228,4 +234,13 @@ fn every_click_has_its_own_id() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), ids.len());
+}
+
+#[test]
+fn the_players_tab_leaves_the_bank_trade_for_an_offer() {
+    let (mut state, _) = tradeable_game();
+    let mut dialog = open(&mut state);
+    dialog.handle(&mut state, BankClick::Players);
+    assert!(matches!(dialog, BankDialog::Closed));
+    assert_eq!(BankClick::Players.id(), TRADE_OPEN);
 }

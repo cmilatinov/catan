@@ -1,49 +1,55 @@
-//! The scoreboard's award columns and footer: each player's road length and knights
-//! played, and who holds Longest Road and Largest Army.
-
-use calyx_engine::ui::UiPoint;
+//! Longest Road and Largest Army: who holds each, and how each player's count towards it
+//! reads.
 
 use crate::rules::game::{
     LARGEST_ARMY_MIN_KNIGHTS, LARGEST_ARMY_POINTS, LONGEST_ROAD_MIN_LENGTH, LONGEST_ROAD_POINTS,
 };
-use crate::rules::{GameState, Player, PlayerId};
+use crate::rules::{GameState, PlayerId};
 
-use super::super::style::{radius, BADGE, CAPTION, COLUMN, GOLD, INK, MUTED};
-use super::{colour_name, Screen};
-
-/// The scoreboard width the award columns add.
-pub(super) const COLUMNS_WIDTH: f32 = 164.0;
-/// The scoreboard height the award footer adds.
-pub(super) const FOOTER_HEIGHT: f32 = 58.0;
-
-const COLUMN_HEIGHT: f32 = 24.0;
-const FOOTER_LINE_HEIGHT: f32 = 24.0;
-const ROAD_COLUMN_WIDTH: f32 = 70.0;
-const KNIGHTS_COLUMN_WIDTH: f32 = 84.0;
-const COLUMN_GAP: f32 = 6.0;
-const BADGE_PADDING: f32 = 5.0;
-
-/// A scoreboard award.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Award {
+pub(super) enum Award {
     LongestRoad,
     LargestArmy,
 }
 
-/// Who holds an award and the count that holds it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Standing {
-    holder: Option<PlayerId>,
-    count: u32,
-}
-
 impl Award {
-    const ALL: [Award; 2] = [Award::LongestRoad, Award::LargestArmy];
+    pub(super) const ALL: [Award; 2] = [Award::LongestRoad, Award::LargestArmy];
 
-    fn name(self) -> &'static str {
+    /// The awards `player` holds.
+    pub(super) fn held_by(state: &GameState, player: PlayerId) -> Vec<Award> {
+        Self::ALL
+            .into_iter()
+            .filter(|award| award.holder(state) == Some(player))
+            .collect()
+    }
+
+    /// The texture key of the mark on the holder's scoreboard row.
+    pub(super) fn icon(self) -> &'static str {
         match self {
-            Award::LongestRoad => "Longest Road",
-            Award::LargestArmy => "Largest Army",
+            Award::LongestRoad => "icons/award_longest_road",
+            Award::LargestArmy => "icons/award_largest_army",
+        }
+    }
+
+    /// What the award counts.
+    pub(super) fn counted(self) -> &'static str {
+        match self {
+            Award::LongestRoad => "Road length",
+            Award::LargestArmy => "Knights played",
+        }
+    }
+
+    /// `player`'s count, with the points it earns while they hold the award or what it
+    /// takes to claim it while nobody does.
+    pub(super) fn standing(self, state: &GameState, player: PlayerId) -> String {
+        self.describe(self.count(state, player), self.holder(state), player)
+    }
+
+    fn describe(self, count: u32, holder: Option<PlayerId>, player: PlayerId) -> String {
+        match holder {
+            Some(holder) if holder == player => format!("{count} · +{} points", self.points()),
+            Some(_) => count.to_string(),
+            None => format!("{count} · needs {}", self.minimum()),
         }
     }
 
@@ -78,94 +84,6 @@ impl Award {
             Award::LongestRoad => LONGEST_ROAD_POINTS,
             Award::LargestArmy => LARGEST_ARMY_POINTS,
         }
-    }
-
-    fn standing(self, state: &GameState) -> Standing {
-        let holder = self.holder(state);
-        Standing {
-            holder,
-            count: holder.map_or(0, |player| self.count(state, player)),
-        }
-    }
-
-    /// The player's count as a scoreboard cell, such as `Road 6`.
-    fn cell(self, count: u32) -> String {
-        match self {
-            Award::LongestRoad => format!("Road {count}"),
-            Award::LargestArmy => format!("Knights {count}"),
-        }
-    }
-
-    /// The footer line naming the holder, or what it takes to claim the award.
-    fn summary(self, standing: Standing, holder: Option<&Player>) -> String {
-        match holder {
-            Some(player) => format!(
-                "{} · {} · {} · {} · +{} pts",
-                self.name(),
-                player.name,
-                colour_name(player.colour),
-                self.cell(standing.count),
-                self.points()
-            ),
-            None => format!(
-                "{} · unclaimed · needs {}",
-                self.name(),
-                self.cell(self.minimum())
-            ),
-        }
-    }
-
-    fn column_x(self, columns_x: f32) -> f32 {
-        match self {
-            Award::LongestRoad => columns_x,
-            Award::LargestArmy => columns_x + ROAD_COLUMN_WIDTH + COLUMN_GAP,
-        }
-    }
-
-    fn column_width(self) -> f32 {
-        match self {
-            Award::LongestRoad => ROAD_COLUMN_WIDTH,
-            Award::LargestArmy => KNIGHTS_COLUMN_WIDTH,
-        }
-    }
-}
-
-/// Draws `player`'s road length and knights played from `at`, the top left of the columns
-/// in their row. A held award's cell becomes a gold badge.
-pub(super) fn columns(screen: &mut Screen<'_>, state: &GameState, player: PlayerId, at: UiPoint) {
-    for award in Award::ALL {
-        let x = award.column_x(at.x);
-        let width = award.column_width();
-        let text = award.cell(award.count(state, player));
-        if award.holder(state) == Some(player) {
-            screen.panel(
-                [x - BADGE_PADDING, at.y - 2.0, width, COLUMN_HEIGHT + 2.0],
-                GOLD,
-                radius::INSET,
-            );
-            screen.text([x, at.y, width, COLUMN_HEIGHT], text, BADGE);
-        } else {
-            screen.text([x, at.y, width, COLUMN_HEIGHT], text, COLUMN);
-        }
-    }
-}
-
-/// Draws one line per award from `at`, naming its holder and the points it adds.
-pub(super) fn footer(screen: &mut Screen<'_>, state: &GameState, at: UiPoint, width: f32) {
-    for (line, award) in Award::ALL.into_iter().enumerate() {
-        let standing = award.standing(state);
-        let holder = standing.holder.map(|player| state.player(player));
-        let held = holder.is_some();
-        screen.text(
-            [
-                at.x,
-                at.y + FOOTER_LINE_HEIGHT * line as f32,
-                width,
-                FOOTER_LINE_HEIGHT,
-            ],
-            award.summary(standing, holder),
-            CAPTION.coloured(if held { INK } else { MUTED }),
-        );
     }
 }
 

@@ -8,7 +8,7 @@ use crate::rules::{GameState, PlayerId, Resource, ResourceCounts};
 
 use super::hand::{self, CardFace, CardId, HandLayout, Selection};
 use super::pieces::PLACE_ACTION;
-use super::screens::{self, HudPointer};
+use super::screens::{self, hand_area, HudPointer};
 
 /// The cards a player picked from their hand to trade away, and the card under the
 /// pointer.
@@ -36,7 +36,8 @@ impl TradeHand {
 
     /// The hand fanned across the bottom of `viewport`, picked cards raised.
     pub(super) fn layout(&self, state: &GameState, viewport: UiRect) -> HandLayout {
-        hand::layout(&self.cards(state), viewport, self.hovered).selecting(&self.selection)
+        hand::layout(&self.cards(state), hand_area(viewport), self.hovered)
+            .selecting(&self.selection)
     }
 
     /// Follows the pointer, so the card under it lifts and enlarges.
@@ -113,5 +114,9 @@ pub(super) fn shown(
     player: PlayerId,
 ) -> UiNodeHandle {
     let cards = hand::hand_cards(&state.player(player).hand, &[]);
-    screens::hand(ui, viewport, &hand::layout(&cards, viewport, None))
+    screens::hand(
+        ui,
+        viewport,
+        &hand::layout(&cards, hand_area(viewport), None),
+    )
 }

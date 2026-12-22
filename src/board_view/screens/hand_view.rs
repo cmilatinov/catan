@@ -2,7 +2,7 @@
 //! places it, and dimmed while it cannot be played.
 
 use calyx_engine::ui::{
-    Border, CornerRadius, EdgeInsets, PointerEvents, StylePatch, UiArena, UiLength, UiNodeHandle,
+    Border, EdgeInsets, PointerEvents, StylePatch, UiArena, UiColor, UiLength, UiNodeHandle,
     UiPoint, UiRect, UiSize, UiTransform,
 };
 
@@ -10,7 +10,8 @@ use crate::rules::{DevelopmentCard, Resource};
 
 use super::super::hand::{CardFace, CardPlacement, HandLayout};
 use super::super::style::{
-    radius, CARD_ART_TINT, CARD_DIMMED_TINT, CARD_SELECTED, CARD_SELECTED_WIDTH,
+    CARD_ART_TINT, CARD_DIMMED_TINT, CARD_FRAME, CARD_SELECTED, CARD_SELECTED_WIDTH, EDGE,
+    EDGE_WIDTH,
 };
 
 /// Where the card sits in its art texture, which is square with the card in the middle:
@@ -30,8 +31,12 @@ pub(in super::super) fn hand(
         .height(ui, UiLength::Px(viewport.height()))
         .pointer_events(ui, PointerEvents::None);
     for card in layout.paint_order() {
-        let node = card_node(ui, card);
-        root.child(ui, node);
+        let nodes = [
+            card_back(ui, card),
+            card_node(ui, card),
+            card_edge(ui, card),
+        ];
+        root.children(ui, nodes);
         if card.selected {
             let outline = selected_outline(ui, card);
             root.child(ui, outline);
@@ -40,7 +45,7 @@ pub(in super::super) fn hand(
     root
 }
 
-/// The gold outline around a card selected for a dialog, tilted with the card.
+/// The outline around a card selected for a dialog, tilted with the card.
 fn selected_outline(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
     let scale = card.rect.height() / card.slot.height();
     let width = CARD_SELECTED_WIDTH * scale;
@@ -49,9 +54,46 @@ fn selected_outline(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
         ui,
         StylePatch {
             border: Some(Border::solid(CARD_SELECTED, width)),
-            radius: Some(CornerRadius::all(radius::CARD * scale)),
             ..Default::default()
         },
+    )
+}
+
+/// The card's square of frame colour, which fills the rounded corners of its art.
+fn card_back(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
+    let background = Some(if card.dimmed {
+        dimmed(CARD_FRAME)
+    } else {
+        CARD_FRAME
+    });
+    tilted(ui, card.rect, card.rotation).style(
+        ui,
+        StylePatch {
+            background,
+            ..Default::default()
+        },
+    )
+}
+
+/// The thin border around a card.
+fn card_edge(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
+    tilted(ui, card.rect, card.rotation).style(
+        ui,
+        StylePatch {
+            border: Some(Border::solid(EDGE, EDGE_WIDTH)),
+            ..Default::default()
+        },
+    )
+}
+
+/// `colour` as the dimmed tint shows it, which multiplies the art's colours.
+fn dimmed(colour: UiColor) -> UiColor {
+    let channel = |value: u8, tint: u8| (u32::from(value) * u32::from(tint) / 255) as u8;
+    UiColor::rgba(
+        channel(colour.r, CARD_DIMMED_TINT.r),
+        channel(colour.g, CARD_DIMMED_TINT.g),
+        channel(colour.b, CARD_DIMMED_TINT.b),
+        colour.a,
     )
 }
 

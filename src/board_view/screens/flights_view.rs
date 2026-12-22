@@ -4,11 +4,13 @@
 
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 
-use crate::rules::{GameState, TileId};
+use crate::rules::{GameState, PlayerId, TileId};
 
 use super::super::animation::{flight_pose, CardPose, Destination, Flight, Flights};
 use super::super::hand::{CardFace, CardId, CardPlacement, HandLayout};
-use super::{hand_layout, hand_view, scoreboard_card};
+use super::super::local_seat::LocalSeat;
+use super::scoreboard::landing_card;
+use super::{hand_layout, hand_view};
 
 /// The cards in the air and where their tiles are on screen.
 #[derive(Clone, Copy)]
@@ -19,14 +21,23 @@ pub(in super::super) struct FlightView<'a> {
 }
 
 /// Where each card in the air is drawn now, in take-off order.
-pub(super) fn flying_cards(viewport: UiRect, state: &GameState, view: FlightView) -> HandLayout {
-    let hand = hand_layout(state, viewport, None);
+pub(super) fn flying_cards(
+    viewport: UiRect,
+    state: &GameState,
+    seat: LocalSeat,
+    view: FlightView,
+) -> HandLayout {
+    let hand = hand_layout(state, seat, viewport, None);
+    let at_screen = HandAtScreen {
+        player: seat.player(state),
+        hand: &hand,
+    };
     let cards = view
         .flights
         .airborne()
         .filter_map(|flight| {
             let from = (view.origin)(flight.tile)?;
-            let landing = landing(viewport, state, view.flights, &hand, flight);
+            let landing = landing(viewport, state, view.flights, at_screen, flight);
             let pose = flight_pose(from, landing, flight.tween.progress());
             Some(placement(flight, pose))
         })
@@ -39,9 +50,17 @@ pub(super) fn layer(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
+    seat: LocalSeat,
     view: FlightView,
 ) -> UiNodeHandle {
-    hand_view::hand(ui, viewport, &flying_cards(viewport, state, view))
+    hand_view::hand(ui, viewport, &flying_cards(viewport, state, seat, view))
+}
+
+/// The hand on the screen and whose it is.
+#[derive(Clone, Copy)]
+struct HandAtScreen<'a> {
+    player: PlayerId,
+    hand: &'a HandLayout,
 }
 
 /// Where `flight` lands: its place in the hand of the player at the screen, or a small
@@ -50,13 +69,13 @@ fn landing(
     viewport: UiRect,
     state: &GameState,
     flights: &Flights,
-    hand: &HandLayout,
+    at_screen: HandAtScreen<'_>,
     flight: &Flight,
 ) -> CardPose {
-    let in_hand = match flight.destination(state.active_player()) {
+    let in_hand = match flight.destination(at_screen.player) {
         Destination::Hand => {
             let card = flights.landing_card(flight, &state.player(flight.receiver).hand);
-            hand.cards.iter().find(|placed| placed.id == card)
+            at_screen.hand.cards.iter().find(|placed| placed.id == card)
         }
         Destination::Scoreboard => None,
     };
@@ -66,7 +85,7 @@ fn landing(
             rotation: placed.rotation,
         },
         None => CardPose {
-            rect: scoreboard_card(viewport, flight.receiver),
+            rect: landing_card(viewport, flight.receiver),
             rotation: 0.0,
         },
     }

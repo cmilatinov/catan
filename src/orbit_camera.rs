@@ -1,6 +1,8 @@
 //! The table camera: orbits the table centre with a right-drag and zooms with
 //! the scroll wheel, never dipping under the table. Behind the menu it drifts slowly
-//! around the table, and eases back once a game starts.
+//! from side to side, and eases back once a game starts.
+
+use std::f32::consts::TAU;
 
 use calyx_engine::component::{component, ComponentEventContext, ComponentUpdate, HookTarget};
 use calyx_engine::input::Input;
@@ -10,11 +12,14 @@ use egui::{PointerButton, Vec2};
 use nalgebra::UnitQuaternion;
 use nalgebra_glm::{vec3, Vec3};
 
-/// Degrees a second the camera drifts around the table behind the menu.
-const DRIFT_SPEED: f32 = 2.0;
-/// How fast the drift eases back once it stops: the time constant is its inverse, in
-/// seconds.
-const DRIFT_RETURN_RATE: f32 = 4.0;
+/// How far the camera drifts to either side behind the menu, in degrees. Farther round,
+/// the lamp comes between the camera and the board.
+const DRIFT_REACH: f32 = 25.0;
+/// The seconds the drift takes to both sides and back.
+const DRIFT_PERIOD: f32 = 75.0;
+/// How fast the camera closes in on the drift, and on its place once the drift stops: the
+/// time constant is its inverse, in seconds.
+const DRIFT_EASE_RATE: f32 = 4.0;
 /// The drift, in degrees, below which the camera counts as back in place.
 const DRIFT_SETTLED: f32 = 0.01;
 
@@ -58,12 +63,16 @@ pub struct ComponentOrbitCamera {
     /// zooms in.
     #[reflect_attr(min = 0.0, speed = 0.0001)]
     pub zoom_sensitivity: f32,
-    /// Whether the camera drifts around the target on its own, as behind the menu.
+    /// Whether the camera drifts from side to side on its own, as behind the menu.
     #[serde(skip)]
     #[reflect_skip]
     pub drifting: bool,
-    /// How far the drift has turned the camera away from `yaw`, in degrees from -180 to
-    /// 180. It stays apart from `yaw`, so the camera returns to where it was.
+    /// How long the camera has drifted, in seconds.
+    #[serde(skip)]
+    #[reflect_skip]
+    drifted_for: f32,
+    /// How far the drift has turned the camera away from `yaw`, in degrees. It stays
+    /// apart from `yaw`, so the camera returns to where it was.
     #[serde(skip)]
     #[reflect_skip]
     drift: f32,
@@ -83,6 +92,7 @@ impl Default for ComponentOrbitCamera {
             orbit_sensitivity: 0.3,
             zoom_sensitivity: 0.002,
             drifting: false,
+            drifted_for: 0.0,
             drift: 0.0,
         }
     }
@@ -129,15 +139,18 @@ impl ComponentOrbitCamera {
         self.distance = self.clamp_distance(scaled);
     }
 
-    /// Carries the drift on by `seconds`: slowly around the target while `drifting`, and
-    /// otherwise back the short way to `yaw`.
+    /// Carries the drift on by `seconds`: slowly from side to side while `drifting`, and
+    /// otherwise back to `yaw`.
     pub fn advance_drift(&mut self, seconds: f32) {
-        if self.drifting {
-            self.drift = (self.drift + DRIFT_SPEED * seconds + 180.0).rem_euclid(360.0) - 180.0;
-            return;
-        }
-        self.drift *= (-DRIFT_RETURN_RATE * seconds).exp();
-        if self.drift.abs() < DRIFT_SETTLED {
+        let goal = if self.drifting {
+            self.drifted_for = (self.drifted_for + seconds) % DRIFT_PERIOD;
+            DRIFT_REACH * (TAU * self.drifted_for / DRIFT_PERIOD).sin()
+        } else {
+            self.drifted_for = 0.0;
+            0.0
+        };
+        self.drift = goal + (self.drift - goal) * (-DRIFT_EASE_RATE * seconds).exp();
+        if !self.drifting && self.drift.abs() < DRIFT_SETTLED {
             self.drift = 0.0;
         }
     }

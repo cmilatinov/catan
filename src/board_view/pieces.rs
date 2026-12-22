@@ -15,8 +15,8 @@ use nalgebra::UnitQuaternion;
 use nalgebra_glm::vec2;
 
 use crate::rules::{
-    Action, CornerId, EdgeId, Event, GameState, HexGrid, Phase, PlanePoint, PlayerColour, PlayerId,
-    SetupStep,
+    Action, Building, BuildingKind, CornerId, EdgeId, Event, GameState, HexGrid, Phase, PlanePoint,
+    PlayerColour, PlayerId, SetupStep,
 };
 
 use super::animation::PieceDrop;
@@ -108,6 +108,13 @@ impl Placement {
         }
         transform.position.y += transform.scale.y * 0.50 + 0.014;
         transform
+    }
+
+    /// The action placing this piece on the spot under `point`, when the rules allow it.
+    pub(super) fn action_at(self, state: &GameState, point: PlanePoint) -> Option<Action> {
+        let spot = self.pick(state.grid(), point)?;
+        self.action(state, spot)
+            .filter(|action| state.check(action).is_ok())
     }
 
     /// The action placing this piece on `spot`: a build in the main phase, a free
@@ -233,6 +240,7 @@ struct Dropping {
 }
 
 impl BoardPieces {
+    /// The pieces `state` already has on the board, at rest on their spots.
     pub(super) fn new(view: &mut BoardView<'_>, state: &GameState) -> ViewResult<Self> {
         let assets = view.registries.assets();
         let mut pieces = Self {
@@ -261,74 +269,88 @@ impl BoardPieces {
             hints: None,
             drops: Vec::new(),
         };
-        pieces.refresh_hints(view, state, Placement::current(state, None));
+        pieces.show_placed(view, state);
         Ok(pieces)
     }
 
-    /// Places `placement` on the spot under `point` when the rules allow it, and returns
-    /// the placement's events, or `None` when nothing was placed.
-    pub(super) fn place_at(
-        &mut self,
-        view: &mut BoardView<'_>,
-        state: &mut GameState,
-        placement: Placement,
-        point: PlanePoint,
-    ) -> Option<Vec<Event>> {
-        let action = placement
-            .pick(state.grid(), point)
-            .and_then(|spot| placement.action(state, spot))?;
-        let events = state.apply(&action).ok()?;
-        self.show(view, state.grid(), &events);
-        Some(events)
+    fn show_placed(&mut self, view: &mut BoardView<'_>, state: &GameState) {
+        let grid = state.grid();
+        for corner in grid.corners() {
+            if let Some(building) = state.building(corner) {
+                self.show_building(view, grid, corner, building);
+            }
+        }
+        for edge in grid.edges() {
+            if let Some(player) = state.road(edge) {
+                self.show_road(view, grid, player, edge);
+            }
+        }
+        self.animate(view.scene, f32::INFINITY);
     }
 
     /// Adds the pieces `events` placed to the board, each dropping into place; a city
     /// replaces its settlement.
-    fn show(&mut self, view: &mut BoardView<'_>, grid: &HexGrid, events: &[Event]) {
+    pub(super) fn show(&mut self, view: &mut BoardView<'_>, grid: &HexGrid, events: &[Event]) {
         for event in events {
             match *event {
                 Event::SettlementPlaced { player, corner } => {
-                    self.show_building(view, grid, player, corner, false);
+                    let kind = BuildingKind::Settlement;
+                    let building = Building {
+                        owner: player,
+                        kind,
+                    };
+                    self.show_building(view, grid, corner, building);
                 }
                 Event::CityPlaced { player, corner } => {
-                    self.show_building(view, grid, player, corner, true);
-                }
-                Event::RoadPlaced { player, edge } => {
-                    let piece = Piece {
-                        mesh: self.road.clone(),
-                        name: format!("Road {}", edge.index() + 1),
-                        rest: Spot::Edge(edge).piece_transform(grid, 1.0),
-                        material: self.materials[player.index()].piece.clone(),
+                    let kind = BuildingKind::City;
+                    let building = Building {
+                        owner: player,
+                        kind,
                     };
-                    self.drop_in(view, piece);
+                    self.show_building(view, grid, corner, building);
                 }
+                Event::RoadPlaced { player, edge } => self.show_road(view, grid, player, edge),
                 _ => {}
             }
         }
+    }
+
+    fn show_road(
+        &mut self,
+        view: &mut BoardView<'_>,
+        grid: &HexGrid,
+        player: PlayerId,
+        edge: EdgeId,
+    ) {
+        let piece = Piece {
+            mesh: self.road.clone(),
+            name: format!("Road {}", edge.index() + 1),
+            rest: Spot::Edge(edge).piece_transform(grid, 1.0),
+            material: self.materials[player.index()].piece.clone(),
+        };
+        self.drop_in(view, piece);
     }
 
     fn show_building(
         &mut self,
         view: &mut BoardView<'_>,
         grid: &HexGrid,
-        player: PlayerId,
         corner: CornerId,
-        city: bool,
+        building: Building,
     ) {
         if let Some(previous) = self.buildings.remove(&corner) {
             self.drops.retain(|dropping| dropping.object != previous);
             view.scene.delete(previous);
         }
-        let (mesh, kind, scale) = if city {
-            (&self.city, "City", CITY_SCALE)
-        } else {
-            (&self.settlement, "Settlement", SETTLEMENT_SCALE)
+        let (mesh, kind, scale) = match building.kind {
+            BuildingKind::City => (&self.city, "City", CITY_SCALE),
+            BuildingKind::Settlement => (&self.settlement, "Settlement", SETTLEMENT_SCALE),
         };
         let piece = Piece {
             mesh: mesh.clone(),
             name: format!("{kind} {}", corner.index() + 1),
             rest: Spot::Corner(corner).piece_transform(grid, scale),
-            material: self.materials[player.index()].piece.clone(),
+            material: self.materials[building.owner.index()].piece.clone(),
         };
         let object = self.drop_in(view, piece);
         self.buildings.insert(corner, object);

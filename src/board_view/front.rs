@@ -9,9 +9,9 @@ use super::screens::Screen;
 mod setup;
 pub(super) use setup::Setup;
 
-const MENU_WIDTH: f32 = 220.0;
-const MENU_PADDING: f32 = 16.0;
-const ENTRY_HEIGHT: f32 = 42.0;
+const MENU_WIDTH: f32 = 200.0;
+const MENU_PADDING: f32 = 12.0;
+const ENTRY_HEIGHT: f32 = 36.0;
 const ENTRY_GAP: f32 = 8.0;
 
 /// What the player sees before a game starts.
@@ -69,14 +69,19 @@ impl FrontScreen {
     }
 
     /// Opens the local setup, which keeps the names and colours of the last game.
-    pub(super) fn open_setup(&mut self) {
+    fn open_setup(&mut self) {
         self.page = Page::Setup;
-        self.setup.start_failed = false;
+        self.clear_failure();
     }
 
     /// Shows in the setup that the game did not start.
     pub(super) fn start_failed(&mut self) {
         self.setup.start_failed = true;
+    }
+
+    /// Forgets that the last game did not start.
+    pub(super) fn clear_failure(&mut self) {
+        self.setup.start_failed = false;
     }
 
     pub(super) fn update(&mut self, input: &Input) -> Option<FrontCommand> {
@@ -117,7 +122,7 @@ impl FrontScreen {
 fn menu(ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
     let entries = MenuEntry::ALL.len() as f32;
     let height = 2.0 * MENU_PADDING + entries * (ENTRY_HEIGHT + ENTRY_GAP) - ENTRY_GAP;
-    let mut screen = Screen::beside_table(ui, viewport, MENU_WIDTH, height);
+    let mut screen = Screen::beside_board(ui, viewport, MENU_WIDTH, height);
     screen.frame(MENU_WIDTH, height);
     for (line, entry) in MenuEntry::ALL.into_iter().enumerate() {
         let y = MENU_PADDING + (ENTRY_HEIGHT + ENTRY_GAP) * line as f32;

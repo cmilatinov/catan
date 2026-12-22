@@ -99,12 +99,33 @@ Start-Process target\release\catan-game.exe -WorkingDirectory $engineRoot
 
 With the `[patch]` override, `$engineRoot` is the local checkout instead.
 
-It opens the project's `startup_scene`. Right-drag orbits the camera around the
+It opens the project's `startup_scene` on the main menu, where Local game leads to the
+setup of a game on one screen and Quit closes the player. Right-drag orbits the camera around the
 table, and the scroll wheel zooms.
 
 Each new game draws a fresh random board. To replay a board, for tests or
 screenshots, set `CATAN_SEED` to a whole number before starting the player, such
 as `$env:CATAN_SEED = "7"`.
+
+#### Online game
+
+Until the menu has its own screens, these variables start an online game over UDP, one
+player per machine:
+
+| Variable | Meaning |
+| --- | --- |
+| `CATAN_HOST` | `1` hosts on port 7878, a number on that port, and an address such as `127.0.0.1:7878` on that one interface |
+| `CATAN_JOIN` | The host's address, `ip` or `ip:port` |
+| `CATAN_NAME` | The player's name, which must differ from everyone else's |
+| `CATAN_START` | On the host, starts the game once this many players are in: 3 or 4 |
+
+A game of three on one machine takes three players, each started from its own terminal:
+
+```
+$env:CATAN_HOST = "127.0.0.1:7878"; $env:CATAN_START = "3"; $env:CATAN_NAME = "Ann"   # first
+$env:CATAN_JOIN = "127.0.0.1:7878"; $env:CATAN_NAME = "Bob"                          # second
+$env:CATAN_JOIN = "127.0.0.1:7878"; $env:CATAN_NAME = "Cleo"                         # third
+```
 
 ## Table and lamp models
 

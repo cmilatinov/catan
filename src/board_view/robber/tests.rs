@@ -5,6 +5,25 @@ use crate::board_view::hand::{self, CardFace, HandLayout};
 use crate::board_view::test_games::{after_setup, play_out_robber, play_until};
 use crate::rules::ResourceCounts;
 
+const HOT_SEAT: LocalSeat = LocalSeat::HotSeat;
+
+impl RobberDialog {
+    /// Clicks at a shared screen and applies the action the click asks for, as the session
+    /// does.
+    fn handle(&mut self, state: &mut GameState, click: RobberClick) {
+        self.handle_at(state, HOT_SEAT, click);
+    }
+
+    fn handle_at(&mut self, state: &mut GameState, seat: LocalSeat, click: RobberClick) {
+        let Some(action) = self.clicked(state, seat, click) else {
+            return;
+        };
+        if let Ok(events) = state.apply(&action) {
+            self.applied(state, seat, &events);
+        }
+    }
+}
+
 /// A game just after a 7, waiting on a discard from a player other than the roller.
 fn discarding_game() -> GameState {
     (0..)
@@ -92,7 +111,7 @@ fn viewport() -> UiRect {
 
 /// The discarding hand as the dialog lays it out, with no card under the pointer.
 fn discard_layout(dialog: &RobberDialog, state: &GameState) -> HandLayout {
-    match dialog.followed(state) {
+    match dialog.followed(state, HOT_SEAT) {
         RobberDialog::Discarding(hand) => hand.layout(state, viewport()),
         other => panic!("expected the discard dialog, found {other:?}"),
     }
@@ -126,7 +145,7 @@ fn faces(cards: &[CardId]) -> ResourceCounts {
 
 /// Whether the discard dialog's confirm button takes clicks.
 fn confirm_enabled(dialog: &RobberDialog, state: &GameState) -> bool {
-    match dialog.followed(state) {
+    match dialog.followed(state, HOT_SEAT) {
         RobberDialog::Discarding(hand) => hand.can_confirm(state),
         other => panic!("expected the discard dialog, found {other:?}"),
     }
@@ -137,11 +156,14 @@ fn confirm_enabled(dialog: &RobberDialog, state: &GameState) -> bool {
 fn discard_all(state: &mut GameState, dialog: &mut RobberDialog) {
     while let Some(player) = discarding_player(state) {
         if player != state.active_player() {
-            assert_eq!(dialog.followed(state), RobberDialog::PassTo { player });
-            assert_eq!(dialog.shown_hand(state), None);
+            assert_eq!(
+                dialog.followed(state, HOT_SEAT),
+                RobberDialog::PassTo { player }
+            );
+            assert_eq!(dialog.shown_hand(state, HOT_SEAT), None);
             dialog.handle(state, RobberClick::Reveal);
         }
-        assert_eq!(dialog.shown_hand(state), Some(player));
+        assert_eq!(dialog.shown_hand(state, HOT_SEAT), Some(player));
         for index in 0..state.cards_to_discard(player) as usize {
             click_card(dialog, state, index);
         }
@@ -174,14 +196,14 @@ fn each_discarder_takes_the_screen_in_turn_and_hands_it_back() {
     assert_eq!(dialog, RobberDialog::PassBack);
     dialog.handle(&mut state, RobberClick::Continue);
     assert_eq!(dialog, RobberDialog::Closed);
-    assert!(dialog.holds_screen(&state));
+    assert!(dialog.holds_screen(&state, HOT_SEAT));
 }
 
 #[test]
 fn a_discard_made_elsewhere_drops_that_player_from_the_hand_overs() {
     let mut state = two_discarders_game();
     let mut dialog = RobberDialog::Closed;
-    dialog.follow(&state);
+    dialog.follow(&state, HOT_SEAT);
     let players = state.discarding_players();
     let first = players[0];
     let last = *players.last().unwrap();
@@ -195,7 +217,7 @@ fn a_discard_made_elsewhere_drops_that_player_from_the_hand_overs() {
         owed -= take;
     }
     state.apply(&Action::discard(last, cards)).unwrap();
-    dialog.follow(&state);
+    dialog.follow(&state, HOT_SEAT);
     assert_eq!(dialog.discarder(), Some(first));
     assert!(!state.discarding_players().contains(&last));
     discard_all(&mut state, &mut dialog);
@@ -314,9 +336,9 @@ fn a_tile_with_nobody_to_rob_skips_the_steal() {
         })
         .expect("a tile with nobody to rob");
     assert_eq!(state.phase(), Phase::Main);
-    assert!(dialog.holds_screen(&state));
+    assert!(dialog.holds_screen(&state, HOT_SEAT));
     dialog.handle(&mut state, RobberClick::Continue);
-    assert!(!dialog.holds_screen(&state));
+    assert!(!dialog.holds_screen(&state, HOT_SEAT));
 }
 
 #[test]
@@ -346,8 +368,8 @@ fn a_knight_goes_straight_to_the_move() {
     let state = knight_game();
     let dialog = RobberDialog::Closed;
     assert_eq!(state.phase(), Phase::Robber(RobberStep::Move));
-    assert_eq!(dialog.followed(&state), RobberDialog::Closed);
-    assert!(dialog.holds_screen(&state));
+    assert_eq!(dialog.followed(&state, HOT_SEAT), RobberDialog::Closed);
+    assert!(dialog.holds_screen(&state, HOT_SEAT));
 }
 
 #[test]
@@ -375,7 +397,7 @@ fn the_discard_dialog_sits_between_the_scoreboard_and_the_hand() {
     // The HUD at 1920x1080 is 1536x864 points on a 125% display.
     for size in [UiSize::new(1920.0, 1080.0), UiSize::new(1536.0, 864.0)] {
         let viewport = UiRect::from_min_size(UiPoint::ZERO, size);
-        let area = discard::dialog_area(viewport, &state);
+        let area = screens::above_hand(viewport, &state);
         let centre = (area.min.x + area.max.x) * 0.5;
         assert_eq!(
             centre,
@@ -389,12 +411,65 @@ fn the_discard_dialog_sits_between_the_scoreboard_and_the_hand() {
         UiSize::new(1280.0, 720.0),
     ] {
         let viewport = UiRect::from_min_size(UiPoint::ZERO, size);
-        let area = discard::dialog_area(viewport, &state);
+        let area = screens::above_hand(viewport, &state);
         let scoreboard = screens::scoreboard_rect(viewport, &state);
         let clear_of_scoreboard = area.min.y >= scoreboard.max.y || area.min.x >= scoreboard.max.x;
         assert!(clear_of_scoreboard, "{area:?} overlaps {scoreboard:?}");
         assert!(area.max.y <= hand::reach(viewport));
-        let scale = Screen::fit_scale(area, 520.0, 300.0);
-        assert!(scale >= 0.9, "the dialog shrinks to {scale} at {size:?}");
+        let scale = Screen::fit_scale(viewport, area, 312.0, 206.0);
+        let full = size.height / 1080.0;
+        assert!(
+            scale >= 0.9 * full,
+            "the dialog shrinks to {scale} at {size:?}"
+        );
     }
+}
+
+#[test]
+fn every_own_screen_discards_at_once_without_a_hand_over() {
+    let mut state = two_discarders_game();
+    let discarders = state.discarding_players();
+    let mut screens: Vec<RobberDialog> = vec![RobberDialog::Closed; state.players().len()];
+    for (index, dialog) in screens.iter_mut().enumerate() {
+        let player = PlayerId::from_index(index);
+        let shown = discarders.contains(&player).then_some(player);
+        let seat = LocalSeat::Fixed(player);
+        assert_eq!(dialog.shown_hand(&state, seat), shown);
+        assert!(dialog.holds_screen(&state, seat));
+    }
+    // The last player discards first, while the others still pick.
+    for &player in discarders.iter().rev() {
+        let seat = LocalSeat::Fixed(player);
+        let dialog = &mut screens[player.index()];
+        for card in hand::hand_cards(&state.player(player).hand, &[]) {
+            dialog.handle_at(&mut state, seat, RobberClick::Card(card));
+        }
+        dialog.handle_at(&mut state, seat, RobberClick::Confirm);
+        assert_eq!(*dialog, RobberDialog::Closed);
+    }
+    assert_eq!(state.phase(), Phase::Robber(RobberStep::Move));
+}
+
+#[test]
+fn only_the_active_players_own_screen_moves_the_robber_and_sees_the_steal() {
+    let mut state = stealing_game();
+    let thief = state.active_player();
+    let victim = state.legal_steal_targets()[0];
+    let watching = LocalSeat::Fixed(victim);
+    let mut watcher = RobberDialog::Closed;
+    let click = RobberClick::Victim(victim);
+    assert_eq!(watcher.clicked(&state, watching, click), None);
+
+    let acting = LocalSeat::Fixed(thief);
+    let mut dialog = RobberDialog::Closed;
+    let steal = dialog.clicked(&state, acting, click);
+    assert_eq!(steal, Some(Action::steal(thief, victim)));
+    let events = state.apply(&steal.unwrap()).unwrap();
+    dialog.applied(&state, acting, &events);
+    watcher.applied(&state, watching, &events);
+    assert!(matches!(
+        dialog,
+        RobberDialog::Outcome(RobberOutcome::Stole { .. })
+    ));
+    assert_eq!(watcher, RobberDialog::Closed);
 }
