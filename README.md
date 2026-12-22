@@ -128,6 +128,11 @@ $env:CATAN_JOIN = "127.0.0.1:7878"; $env:CATAN_NAME = "Bob"                     
 $env:CATAN_JOIN = "127.0.0.1:7878"; $env:CATAN_NAME = "Cleo"                         # third
 ```
 
+A player who drops pauses the game for everyone. Starting their player again with the same
+`CATAN_JOIN` and `CATAN_NAME` takes their seat back. After a crash the host needs up to 15
+seconds to notice, and refuses the name until then. When the host leaves, the game ends for
+everyone.
+
 ## Table and lamp models
 
 `assets/models/table.glb` and `assets/models/lamp.glb` are generated, not modelled

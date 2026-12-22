@@ -40,8 +40,14 @@ pub(super) struct OnlineForm {
     address: String,
     /// Where hosting opens its lobby.
     host_on: SocketAddr,
-    /// Why the last attempt did not open or join a lobby.
-    problem: Option<String>,
+    problem: Option<Problem>,
+}
+
+/// Why the form did not lead to a lobby.
+struct Problem {
+    line: String,
+    /// Whether the same attempt may work later, so the form offers it again.
+    retry: bool,
 }
 
 impl Default for OnlineForm {
@@ -65,13 +71,14 @@ impl OnlineForm {
         }
     }
 
-    pub(super) fn show_problem(&mut self, problem: String) {
-        self.problem = Some(problem);
+    /// Shows why the attempt failed, and offers it again.
+    pub(super) fn show_failure(&mut self, line: String) {
+        self.problem = Some(Problem { line, retry: true });
     }
 
     #[cfg(test)]
     pub(super) fn problem(&self) -> Option<&str> {
-        self.problem.as_deref()
+        self.problem.as_ref().map(|problem| problem.line.as_str())
     }
 
     pub(super) fn clear_problem(&mut self) {
@@ -95,7 +102,10 @@ impl OnlineForm {
                 Some(launch)
             }
             Err(problem) => {
-                self.show_problem(problem.to_owned());
+                self.problem = Some(Problem {
+                    line: problem.to_owned(),
+                    retry: false,
+                });
                 None
             }
         }
@@ -172,6 +182,7 @@ impl OnlineForm {
             BUTTON_HEIGHT,
         ];
         let label = match kind {
+            _ if self.problem.as_ref().is_some_and(|problem| problem.retry) => "Try again",
             FormKind::Host => "Open lobby",
             FormKind::Join => "Join",
         };
@@ -182,7 +193,7 @@ impl OnlineForm {
     /// What went wrong, or what the form does.
     fn note(&self, screen: &mut Screen<'_>, rect: [f32; 4], kind: FormKind) {
         match (&self.problem, kind) {
-            (Some(problem), _) => screen.text(rect, problem.as_str(), NOTE.coloured(INK)),
+            (Some(problem), _) => screen.text(rect, problem.line.as_str(), NOTE.coloured(INK)),
             (None, FormKind::Host) => {
                 let line = format!("Opens a lobby on port {}.", self.host_on.port());
                 screen.text(rect, line, NOTE);

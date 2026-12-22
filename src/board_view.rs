@@ -62,7 +62,7 @@ use front::{FrontCommand, FrontScreen, LobbyCommand};
 use hand::{CardFace, CardId};
 use local_seat::LocalSeat;
 use moves::{report_refusal, Move};
-use online_game::OnlineGame;
+use online_game::{OnlineGame, Stop};
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
 use robber::RobberFlow;
@@ -426,10 +426,11 @@ impl ComponentHud for BoardController {
         viewport: UiRect,
     ) -> Option<UiNodeHandle> {
         this.read(ctx.scene, |controller| {
-            if let Some(note) = controller.online_note() {
-                return screens::online_note(ui, viewport, &note);
+            let note = controller.online_note();
+            if let Some(note) = note.as_ref().filter(|note| note.stop != Stop::Paused) {
+                return screens::online_note(ui, viewport, note);
             }
-            match &controller.session {
+            let screen = match &controller.session {
                 None => match controller.online.lobby() {
                     Some(lobby) => lobby.hud(ui, viewport),
                     None => controller.front.hud(ui, viewport),
@@ -440,6 +441,10 @@ impl ComponentHud for BoardController {
                     }
                     _ => session.play_screen(ui, viewport, ctx.scene),
                 },
+            };
+            match note {
+                Some(note) => screens::paused(ui, viewport, screen, &note),
+                None => screen,
             }
         })
     }
@@ -517,7 +522,9 @@ impl BoardController {
         match clicked {
             Some(LobbyCommand::ChooseColour { colour }) => self.online.choose_colour(colour),
             Some(LobbyCommand::Start) => self.online.start(),
-            Some(LobbyCommand::Leave) => self.online.leave(&mut resources.network),
+            Some(LobbyCommand::Leave) => {
+                self.online.leave(&mut resources.network);
+            }
             None => {}
         }
     }
@@ -656,7 +663,9 @@ impl BoardController {
     /// Ends the game on this machine and returns to the screen it started from: the
     /// setup for a local game, the menu for an online one.
     fn close_game(&mut self, ctx: &mut ComponentEventContext<'_>, network: &mut Network) {
-        self.online.leave(network);
+        if self.online.leave(network) {
+            self.front.open_menu();
+        }
         self.front.clear_failure();
         self.delete_session(ctx);
     }

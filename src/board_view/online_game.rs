@@ -10,7 +10,7 @@ use calyx_engine::net::Network;
 use crate::online_session::{
     shared_address, Ending, Launch, OnlineEvent, OnlineSession, OpenError, Opening,
 };
-use crate::rules::{GameState, PlayerColour};
+use crate::rules::{GameState, PlayerColour, PlayerId};
 
 use super::front::LobbyView;
 use super::moves::Move;
@@ -37,14 +37,34 @@ pub(super) struct JoinFailure {
     pub(super) problem: String,
 }
 
-/// A note that covers the play screen while an online game cannot go on.
+/// Why an online game cannot go on now, for the player to read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct OnlineNote {
     pub(super) title: &'static str,
     pub(super) line: String,
+    pub(super) stop: Stop,
+}
+
+/// Whether a stopped online game can go on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stop {
+    /// The game goes on once the dropped players are back.
+    Paused,
+    /// The game is over on this machine, or never began.
+    Over,
 }
 
 impl OnlineGame {
+    /// The game over `session`, instead of one from the environment.
+    #[cfg(test)]
+    pub(super) fn over(session: OnlineSession) -> Self {
+        Self {
+            session: Some(session),
+            launched: true,
+            ..Self::default()
+        }
+    }
+
     /// The game the environment asks for, on the first call only.
     pub(super) fn environment_launch(&mut self) -> Option<Launch> {
         if std::mem::replace(&mut self.launched, true) {
@@ -154,14 +174,16 @@ impl OnlineGame {
         }
     }
 
-    /// Leaves the online game, if there is one.
-    pub(super) fn leave(&mut self, network: &mut Network) {
-        if let Some(session) = self.session.take() {
-            session.leave(network);
-        }
+    /// Leaves the online game, and returns whether there was one.
+    pub(super) fn leave(&mut self, network: &mut Network) -> bool {
         self.address = None;
         self.start_at = None;
-        self.problem = None;
+        let failed = self.problem.take().is_some();
+        let Some(session) = self.session.take() else {
+            return failed;
+        };
+        session.leave(network);
+        true
     }
 
     /// What keeps the game shown as `game` from going on, if anything.
@@ -170,6 +192,7 @@ impl OnlineGame {
             return Some(OnlineNote {
                 title: "Online game failed",
                 line: problem.clone(),
+                stop: Stop::Over,
             });
         }
         let session = self.session.as_ref()?;
@@ -177,20 +200,25 @@ impl OnlineGame {
             return Some(OnlineNote {
                 title: "Online game over",
                 line: ending.to_string(),
+                stop: Stop::Over,
             });
         }
-        dropped_note(session, game?)
+        paused_note(game?, &session.dropped())
     }
 }
 
-fn dropped_note(session: &OnlineSession, game: &GameState) -> Option<OnlineNote> {
-    let names: Vec<&str> = session
-        .dropped()
-        .into_iter()
-        .map(|player| game.player(player).name.as_str())
+/// Names the `dropped` players the game waits for, if any.
+fn paused_note(game: &GameState, dropped: &[PlayerId]) -> Option<OnlineNote> {
+    let names: Vec<&str> = dropped
+        .iter()
+        .map(|&player| game.player(player).name.as_str())
         .collect();
     (!names.is_empty()).then(|| OnlineNote {
         title: "Game paused",
-        line: format!("Waiting for {} to rejoin.", names.join(", ")),
+        line: format!("Waiting for {} to rejoin", names.join(", ")),
+        stop: Stop::Paused,
     })
 }
+
+#[cfg(test)]
+mod tests;

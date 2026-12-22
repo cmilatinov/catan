@@ -94,6 +94,11 @@ impl FrontScreen {
         &self.setup
     }
 
+    /// Opens the main menu, wherever the player was before.
+    pub(super) fn open_menu(&mut self) {
+        self.page = Page::Menu;
+    }
+
     /// Opens the local setup, which keeps the names and colours of the last game.
     fn open_setup(&mut self) {
         self.page = Page::Setup;
@@ -119,7 +124,7 @@ impl FrontScreen {
     /// game is over.
     pub(super) fn opening_online(&mut self, launch: &Launch) {
         self.online.fill(launch);
-        self.page = Page::Menu;
+        self.open_menu();
     }
 
     /// Returns to the form of `opening` with the `problem` that kept it from a lobby.
@@ -128,7 +133,7 @@ impl FrontScreen {
             Opening::Host { .. } => FormKind::Host,
             Opening::Join { .. } => FormKind::Join,
         });
-        self.online.show_problem(problem);
+        self.online.show_failure(problem);
     }
 
     /// What the online form says went wrong.
@@ -146,7 +151,7 @@ impl FrontScreen {
             Page::Setup => {
                 self.setup.update(input);
                 if input.hud_clicked(setup::BACK) {
-                    self.page = Page::Menu;
+                    self.open_menu();
                 }
                 let start = input.hud_clicked(setup::START);
                 start.then_some(FrontCommand::StartLocal)

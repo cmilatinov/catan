@@ -212,6 +212,32 @@ fn a_player_who_rejoins_takes_over_the_game_so_far() {
     assert_eq!(seat, PlayerId(2));
     assert_eq!(taken_over, game(&machines[0]));
     assert!(machines[2].applied().is_empty());
+
+    // The game goes on, with the player who came back in it.
+    update_until(&mut machines, |machines| {
+        let resumed = |machine: &Machine| machine.session.dropped().is_empty();
+        machines.iter().all(resumed)
+    });
+    let next = placement(game(&machines[0]));
+    machines[0].session.request(next, None);
+    update_until(&mut machines, |machines| machines[2].applied() == [next]);
+}
+
+#[test]
+fn a_rejoin_before_the_host_noticed_the_drop_is_told_to_try_again() {
+    let mut machines = started();
+    machines.push(Machine::join(&machines[0], "Cleo"));
+    update_until(&mut machines, |machines| {
+        machines[3].session.ending().is_some()
+    });
+    let ending = machines[3].session.ending().unwrap();
+    assert_eq!(
+        ending,
+        Ending::Refused {
+            refusal: JoinRefusal::SeatHeld,
+        }
+    );
+    assert!(ending.to_string().ends_with("Try again in 15 seconds."));
 }
 
 #[test]
@@ -230,10 +256,14 @@ fn a_session_says_why_it_ended() {
     );
 
     machines.remove(0).leave();
-    update_until(&mut machines, |machines| {
-        machines[0].session.ending().is_some()
+    let clients = &mut machines[..2];
+    update_until(clients, |clients| {
+        let over = |client: &Machine| client.session.ending().is_some();
+        clients.iter().all(over)
     });
-    assert_eq!(machines[0].session.ending(), Some(Ending::HostLeft));
+    for client in clients {
+        assert_eq!(client.session.ending(), Some(Ending::HostLeft));
+    }
 }
 
 #[test]
