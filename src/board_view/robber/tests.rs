@@ -34,7 +34,7 @@ impl RobberDialog {
 }
 
 /// A game just after a 7, waiting on a discard from a player other than the roller.
-fn discarding_game() -> GameState {
+pub(super) fn discarding_game() -> GameState {
     (0..)
         .find_map(|seed| {
             play_until(after_setup(seed), |state| {
@@ -45,7 +45,7 @@ fn discarding_game() -> GameState {
 }
 
 /// A game just after a 7 that two or more players must discard on.
-fn two_discarders_game() -> GameState {
+pub(super) fn two_discarders_game() -> GameState {
     (0..)
         .find_map(|seed| {
             play_until(after_setup(seed), |state| {
@@ -152,15 +152,15 @@ fn faces(cards: &[CardId]) -> ResourceCounts {
     counts
 }
 
-/// Whether the discard dialog's confirm button takes clicks.
+/// Whether the button that discards the picked cards takes clicks.
 fn confirm_enabled(dialog: &RobberDialog, state: &GameState) -> bool {
-    match dialog.followed(state, HOT_SEAT) {
-        RobberDialog::Discarding(hand) => hand.can_confirm(state),
-        other => panic!("expected the discard dialog, found {other:?}"),
-    }
+    let owed = dialog.owed_discard(state, HOT_SEAT);
+    owed.expect("a hand is open to discard from")
+        .confirm
+        .is_some()
 }
 
-/// Plays every discard through the dialog by clicking the first cards owed, checking each
+/// Plays every discard by clicking the first cards owed, checking each
 /// hand-over on the way.
 fn discard_all(state: &mut GameState, dialog: &mut RobberDialog) {
     while let Some(player) = discarding_player(state) {
@@ -282,28 +282,6 @@ fn a_short_discard_keeps_confirm_disabled_and_is_refused() {
 }
 
 #[test]
-fn the_picked_row_picks_held_cards_up_to_the_count_owed() {
-    let (mut state, mut dialog, player) = revealed();
-    let owed = state.cards_to_discard(player);
-    let resource = Resource::ALL
-        .into_iter()
-        .max_by_key(|&resource| state.player(player).hand.get(resource))
-        .unwrap();
-    let held = state.player(player).hand.get(resource);
-    for _ in 0..held + 2 {
-        dialog.handle(&mut state, RobberClick::Pick(resource));
-    }
-    let picked: Vec<CardId> = discard_layout(&dialog, &state)
-        .cards
-        .iter()
-        .filter(|card| card.selected)
-        .map(|card| card.id)
-        .collect();
-    assert_eq!(faces(&picked).get(resource), held.min(owed));
-    assert_eq!(picked.len() as u32, held.min(owed));
-}
-
-#[test]
 fn the_discarding_hand_starts_with_none_raised_and_dims_development_cards() {
     let (mut state, dialog, player) = revealed();
     state.deal_development_card(player, crate::rules::DevelopmentCard::Knight, 0);
@@ -400,40 +378,6 @@ fn every_button_has_its_own_id() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), ids.len());
-}
-
-#[test]
-fn the_discard_dialog_sits_between_the_scoreboard_and_the_hand() {
-    let (state, _, _) = revealed();
-    // The HUD at 1920x1080 is 1536x864 points on a 125% display.
-    for size in [UiSize::new(1920.0, 1080.0), UiSize::new(1536.0, 864.0)] {
-        let viewport = UiRect::from_min_size(UiPoint::ZERO, size);
-        let area = screens::above_hand(viewport, &state);
-        let centre = (area.min.x + area.max.x) * 0.5;
-        assert_eq!(
-            centre,
-            size.width * 0.5,
-            "centred over the hand at {size:?}"
-        );
-    }
-    for size in [
-        UiSize::new(1920.0, 1080.0),
-        UiSize::new(1536.0, 864.0),
-        UiSize::new(1280.0, 720.0),
-    ] {
-        let viewport = UiRect::from_min_size(UiPoint::ZERO, size);
-        let area = screens::above_hand(viewport, &state);
-        let scoreboard = screens::scoreboard_rect(viewport, &state);
-        let clear_of_scoreboard = area.min.y >= scoreboard.max.y || area.min.x >= scoreboard.max.x;
-        assert!(clear_of_scoreboard, "{area:?} overlaps {scoreboard:?}");
-        assert!(area.max.y <= hand::reach(viewport));
-        let scale = Screen::fit_scale(viewport, area, 312.0, 206.0);
-        let full = size.height / 1080.0;
-        assert!(
-            scale >= 0.9 * full,
-            "the dialog shrinks to {scale} at {size:?}"
-        );
-    }
 }
 
 #[test]

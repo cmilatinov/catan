@@ -4,6 +4,8 @@ use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
 use super::front::LobbyView;
+use super::screens::CLOSE_GAME;
+use super::test_games::won_game;
 use super::test_table::Table;
 use crate::online_session::{Launch, Opening};
 use crate::rules::PlayerColor;
@@ -124,6 +126,41 @@ fn two_players_start_a_game_from_the_lobby() {
     });
     let game = tables[1].game().expect("checked above");
     assert_eq!(game.players().len(), 2);
+}
+
+#[test]
+fn continue_on_the_win_screen_leads_host_and_client_to_the_menu() {
+    let mut tables = [Table::with_models(), Table::with_models()];
+    let address = host(&mut tables[0]).to_string();
+    join(&mut tables[1], "Bob", &address);
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| lobby_names(table).len() == 2)
+    });
+    tables[0].click("lobby-start");
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| table.game().is_some())
+    });
+    for table in &mut tables {
+        table.write(|board| board.session.as_mut().expect("checked above").state = won_game());
+        table.step();
+        assert!(table.texts().contains(&"Continue".to_owned()));
+        assert!(!table.texts().contains(&"New game".to_owned()));
+    }
+    // The host leaves first, and the client still reads who won until it goes on.
+    tables[0].click(CLOSE_GAME);
+    for _ in 0..50 {
+        tables[0].step();
+        tables[1].step();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(tables[1].centre_of(CLOSE_GAME).is_some());
+    tables[1].click(CLOSE_GAME);
+    for table in &mut tables {
+        assert!(table.centre_of("menu-host-online").is_some());
+        assert!(table.game().is_none());
+        assert!(lobby(table).is_none());
+        assert!(table.network().host_addr().is_none());
+    }
 }
 
 #[test]

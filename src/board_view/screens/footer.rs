@@ -1,9 +1,9 @@
 //! The bottom of a dialog: what the mouse does at the left, and the dialog's actions at the
-//! right with the main one last.
+//! right with the main one last. Hints for the play screen itself go in a box of their own.
 
 use calyx_engine::ui::{UiPoint, UiRect, UiSize};
 
-use super::super::style::{HINT, LABEL, MUTED_FOREGROUND, PRIMARY};
+use super::super::style::{BACKGROUND, BORDER, HINT, LABEL, MUTED_FOREGROUND, PRIMARY};
 use super::button::ButtonRole;
 use super::{corners, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
 
@@ -18,6 +18,8 @@ const HINT_ICON: UiSize = UiSize {
 /// The space between a hint's icon and its text.
 const HINT_ICON_GAP: f32 = 5.0;
 const HINT_GAP: f32 = 14.0;
+/// The space between the sides of a box of hints and the hints.
+const HINT_PADDING: f32 = 12.0;
 
 /// The mouse button a hint explains.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,7 +38,7 @@ impl MouseButton {
     }
 }
 
-/// What a mouse button does in a dialog, in two or three words.
+/// What a mouse button does, in two or three words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in super::super) struct Hint {
     pub(in super::super) button: MouseButton,
@@ -107,15 +109,15 @@ fn action_rects(width: f32, top: f32, labels: &[f32]) -> Vec<UiRect> {
         .collect()
 }
 
-/// Where each hint goes, icon and text together, given how wide their `texts` are: from the
-/// left padding, level with the middle of the actions from `top`.
-fn hint_rects(top: f32, texts: &[f32]) -> Vec<UiRect> {
-    let mut left = DIALOG_PADDING;
+/// Where each hint goes, icon and text together, given how wide their `texts` are: rightwards
+/// from `at`, as high as a button.
+fn hint_rects(at: UiPoint, texts: &[f32]) -> Vec<UiRect> {
+    let mut left = at.x;
     texts
         .iter()
         .map(|text| {
             let size = UiSize::new(HINT_ICON.width + HINT_ICON_GAP + text, BUTTON_HEIGHT);
-            let rect = UiRect::from_min_size(UiPoint::new(left, top), size);
+            let rect = UiRect::from_min_size(UiPoint::new(left, at.y), size);
             left = rect.max.x + HINT_GAP;
             rect
         })
@@ -131,21 +133,37 @@ impl Screen<'_> {
         hints: &[Hint],
         actions: &[FooterAction],
     ) {
-        let measure = |text: &str, style| self.text_width(text, style);
-        let texts: Vec<f32> = hints
-            .iter()
-            .map(|hint| measure(hint.action, HINT))
-            .collect();
         let labels: Vec<f32> = actions
             .iter()
-            .map(|action| measure(&action.label, LABEL))
+            .map(|action| self.text_width(&action.label, LABEL))
             .collect();
-        for (hint, rect) in hints.iter().zip(hint_rects(top, &texts)) {
+        let at = UiPoint::new(DIALOG_PADDING, top);
+        for (hint, rect) in hints.iter().zip(self.hint_places(at, hints)) {
             self.hint(*hint, rect);
         }
         for (action, rect) in actions.iter().zip(action_rects(width, top, &labels)) {
             let id = action.id.as_deref();
             self.button(corners(rect), &action.label, id, action.role);
+        }
+    }
+
+    fn hint_places(&self, at: UiPoint, hints: &[Hint]) -> Vec<UiRect> {
+        let width = |hint: &Hint| self.text_width(hint.action, HINT);
+        let texts: Vec<f32> = hints.iter().map(width).collect();
+        hint_rects(at, &texts)
+    }
+
+    /// The hints of a screen without a dialog, in a box whose bottom left is `corner`.
+    pub(super) fn hint_box(&mut self, corner: UiPoint, hints: &[Hint]) {
+        let top = corner.y - BUTTON_HEIGHT;
+        let rects = self.hint_places(UiPoint::new(corner.x + HINT_PADDING, top), hints);
+        let right = rects.last().map_or(corner.x, |last| last.max.x);
+        let width = right + HINT_PADDING - corner.x;
+        let frame = [corner.x, top, width, BUTTON_HEIGHT];
+        self.panel(frame, BACKGROUND);
+        self.outline(frame, BORDER);
+        for (hint, rect) in hints.iter().zip(rects) {
+            self.hint(*hint, rect);
         }
     }
 
@@ -192,7 +210,7 @@ mod tests {
     #[test]
     fn the_hints_start_at_the_bottom_left_and_keep_clear_of_the_actions() {
         let hints = widths(&["Raise count", "Lower count"], HINT);
-        let rects = hint_rects(TOP, &hints);
+        let rects = hint_rects(UiPoint::new(DIALOG_PADDING, TOP), &hints);
         assert_eq!(rects[0].min.x, DIALOG_PADDING);
         assert!(rects[0].max.x < rects[1].min.x);
         assert!(rects[1].max.x < action_rects(WIDTH, TOP, &offer())[0].min.x);

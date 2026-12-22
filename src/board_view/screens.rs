@@ -40,7 +40,8 @@ pub(super) use resource_row::{ResourceRow, RowCards};
 pub(super) use scoreboard::scoreboard_rect;
 pub(super) use tooltip::HudSpot;
 pub(super) use turn::{
-    hand_area, hand_layout, play_hand, resource_name, HudPointer, TurnCommand, TurnView,
+    hand_area, hand_layout, play_hand, resource_name, HudPointer, OwedDiscard, TurnCommand,
+    TurnView,
 };
 
 /// The dialogs that can open during play.
@@ -52,9 +53,12 @@ pub(super) struct Dialogs<'a> {
     pub(super) robber: &'a RobberDialog,
 }
 
-pub(super) const NEW_GAME: &str = "catan-new-game";
+/// The button that leaves the win screen.
+pub(super) const CLOSE_GAME: &str = "catan-close-game";
 /// The button that leaves an online game.
 pub(super) const LEAVE_ONLINE: &str = "catan-leave-online";
+/// The label of the button from an ended online game to the main menu.
+const CONTINUE: &str = "Continue";
 
 pub(super) use super::style::color_swatch;
 
@@ -62,7 +66,8 @@ pub(super) use super::style::color_swatch;
 /// prompt line, an open cards, robber, trade or bank dialog, and the hand on the screen in
 /// `turn`, which is empty while a dialog passes the screen to another player. While a dialog
 /// is open, or others choose in an online game, the buttons outside the dialog take no
-/// clicks.
+/// clicks. A player who owes a discard picks it from the hand, and the phase button submits
+/// it.
 pub(super) fn play(
     ui: &mut UiArena,
     viewport: UiRect,
@@ -78,7 +83,8 @@ pub(super) fn play(
         .or_else(|| dialogs.trade.hud(ui, viewport, state, turn.seat))
         .or_else(|| dialogs.bank.hud(ui, viewport, state));
     let waits = turn.seat.waits(state);
-    let enabled = dialog.is_none() && !waits;
+    let discard = dialogs.robber.owed_discard(state, turn.seat);
+    let enabled = dialog.is_none() && discard.is_none() && !waits;
     let hand = hand_view::hand(ui, viewport, &turn.hand.drawn());
     let screen = ui
         .stack()
@@ -87,7 +93,10 @@ pub(super) fn play(
         .pointer_events(ui, PointerEvents::None);
     let scores = scoreboard::scoreboard(ui, viewport, state, turn, flights.flights);
     let column = action_column::column(ui, viewport, state, turn.build, enabled);
-    let controls = turn::controls(ui, viewport, state, turn, enabled);
+    let controls = match discard {
+        Some(discard) => turn::discard_controls(ui, viewport, &discard),
+        None => turn::controls(ui, viewport, state, turn, enabled),
+    };
     let flying = flights_view::layer(ui, viewport, state, turn.hand, flights);
     let tooltip = turn.spot.map(|spot| {
         let player = turn.seat.player(state);
@@ -175,10 +184,13 @@ pub(super) fn above_hand(viewport: UiRect, state: &GameState) -> UiRect {
     }
 }
 
+/// Who won, with a button to the setup of another local game, or on from an online game to
+/// the main menu.
 pub(super) fn win(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
+    seat: LocalSeat,
     winner: PlayerId,
 ) -> UiNodeHandle {
     let color = state.player(winner).color;
@@ -204,12 +216,12 @@ pub(super) fn win(
         victory_point_cards_note(state, winner),
         LABEL.colored(PRIMARY),
     );
-    screen.footer(
-        450.0,
-        158.0,
-        &[],
-        &[FooterAction::primary("New game", Some(NEW_GAME))],
-    );
+    let label = match seat {
+        LocalSeat::HotSeat => "New game",
+        LocalSeat::Fixed(_) => CONTINUE,
+    };
+    let close = FooterAction::primary(label, Some(CLOSE_GAME));
+    screen.footer(450.0, 158.0, &[], &[close]);
     screen.root
 }
 
@@ -303,7 +315,7 @@ pub(super) fn online_note(ui: &mut UiArena, viewport: UiRect, note: &OnlineNote)
         note.line.as_str(),
         NOTE,
     );
-    let leave = FooterAction::primary("Main menu", Some(LEAVE_ONLINE));
+    let leave = FooterAction::primary(CONTINUE, Some(LEAVE_ONLINE));
     screen.footer(width, 84.0, &[], &[leave]);
     screen.root
 }
@@ -394,18 +406,7 @@ impl<'a> Screen<'a> {
     }
 
     pub(super) fn centered(ui: &'a mut UiArena, viewport: UiRect, width: f32, height: f32) -> Self {
-        Self::centered_in(ui, viewport, viewport, width, height)
-    }
-
-    /// A screen of `width` by `height` centred in `area`, a part of `viewport`.
-    pub(super) fn centered_in(
-        ui: &'a mut UiArena,
-        viewport: UiRect,
-        area: UiRect,
-        width: f32,
-        height: f32,
-    ) -> Self {
-        let place = DialogPlace::centred(viewport, area, UiSize::new(width, height), 1.0);
+        let place = DialogPlace::centred(viewport, viewport, UiSize::new(width, height), 1.0);
         Self::at(ui, viewport, place)
     }
 
@@ -421,7 +422,7 @@ impl<'a> Screen<'a> {
         width: f32,
         height: f32,
     ) -> Self {
-        let scale = Self::fit_scale(viewport, viewport, width, height);
+        let scale = Self::fit_scale(viewport, width, height);
         let centred = (viewport.width() - width * scale) * 0.5;
         let origin = (
             centred.min(BESIDE_BOARD_LEFT * scale),
@@ -430,11 +431,11 @@ impl<'a> Screen<'a> {
         Self::new(ui, viewport, origin, scale)
     }
 
-    /// The scale a screen of `width` by `height` centred in `area` is drawn at: the HUD's
-    /// scale in `viewport`, or smaller where that does not fit with a margin.
-    pub(super) fn fit_scale(viewport: UiRect, area: UiRect, width: f32, height: f32) -> f32 {
-        (area.width() / (width + MARGIN))
-            .min(area.height() / (height + MARGIN))
+    /// The scale a screen of `width` by `height` is drawn at: the HUD's scale in `viewport`,
+    /// or smaller where that does not fit with a margin.
+    fn fit_scale(viewport: UiRect, width: f32, height: f32) -> f32 {
+        (viewport.width() / (width + MARGIN))
+            .min(viewport.height() / (height + MARGIN))
             .min(hud_scale(viewport))
     }
 
