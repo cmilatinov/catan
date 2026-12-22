@@ -1,4 +1,5 @@
-//! The flat meshes of the marks: polygons and the bands round them, facing up.
+//! The flat meshes of the marks: polygons and the bands round them, facing up, each
+//! [`MARK_DEPTH`] above its origin.
 
 use std::f32::consts::TAU;
 
@@ -9,7 +10,7 @@ use nalgebra_glm::{vec3, Vec3};
 use crate::board_view::{BoardView, ViewResult, TILE_RADIUS};
 use crate::rules::PlanePoint;
 
-use super::{Layers, MarkShape};
+use super::{Layers, MarkShape, MARK_DEPTH};
 
 const CIRCLE_CORNERS: u32 = 48;
 const HEXAGON_CORNERS: u32 = 6;
@@ -137,7 +138,7 @@ fn outlined(outer: &[PlanePoint], inner: &[PlanePoint]) -> Layers<Mesh> {
 }
 
 fn flat_mesh<'a>(corners: impl Iterator<Item = &'a PlanePoint>, indices: Vec<u32>) -> Mesh {
-    let vertices: Vec<Vec3> = corners.map(|at| vec3(at.x, 0.0, at.z)).collect();
+    let vertices: Vec<Vec3> = corners.map(|at| vec3(at.x, MARK_DEPTH, at.z)).collect();
     Mesh {
         normals: vec![vec3(0.0, 1.0, 0.0); vertices.len()],
         vertices,

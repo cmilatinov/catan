@@ -3,8 +3,9 @@
 //! card into where each card belongs, so it is tested without rendering. The cards on the
 //! screen spring towards those places; see `hand_motion`.
 //!
-//! A dialog that asks for cards, such as the discard on a 7, holds a [`Selection`]: the
-//! player clicks cards to raise them as selected and clicks again to drop them.
+//! A step that asks for cards, such as the discard on a 7 or a trade, holds a
+//! [`Selection`]: the player clicks cards to raise them as selected and clicks again to
+//! drop them.
 
 use calyx_engine::ui::{UiPoint, UiRect, UiSize};
 

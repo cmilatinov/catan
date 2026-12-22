@@ -1,8 +1,8 @@
 //! Games played through the rules to the states the view tests need.
 
 use crate::rules::{
-    Action, Dice, GameState, Phase, PlayerColor, PlayerId, Resource, ResourceCounts, Rng,
-    RobberStep, Seed, HIGHEST_FACE, LOWEST_FACE,
+    Action, DevelopmentCard, Dice, GameState, Phase, PlayerColor, PlayerId, Resource,
+    ResourceCounts, Rng, RobberStep, Seed, HIGHEST_FACE, LOWEST_FACE,
 };
 
 /// A three-player game on `seed` with setup done on the first legal spots, waiting for
@@ -18,6 +18,20 @@ pub(super) fn after_setup(seed: u64) -> GameState {
         };
         state.apply(&action).expect("a legal setup placement");
     }
+    state
+}
+
+/// A game whose active player just won it with victory point cards.
+pub(super) fn won_game() -> GameState {
+    let mut state = after_setup(7);
+    let winner = state.active_player();
+    for _ in 0..10 {
+        state.deal_development_card(winner, DevelopmentCard::VictoryPoint, 0);
+    }
+    let dice = seeded_dice(&state);
+    let roll = Action::roll(winner, dice);
+    state.apply(&roll).expect("a legal roll");
+    assert_eq!(state.phase(), Phase::GameOver { winner });
     state
 }
 
