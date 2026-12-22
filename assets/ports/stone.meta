@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "aa1be297-4b95-2334-f89f-8320f670db0f",
+    "name": "ports/stone",
+    "display_name": "stone",
+    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+  },
+  "inner": []
+}

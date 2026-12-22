@@ -1,4 +1,4 @@
-"""Mesh parts and noise shared by the board art scenes."""
+"""Mesh parts and noise shared by the number token scenes."""
 
 import math
 from dataclasses import dataclass, field
@@ -147,24 +147,6 @@ def grid(low, high, columns, rows):
     return x.ravel(), y.ravel(), triangles(quads)
 
 
-def lathe(radii, heights, sides, wobble=None):
-    """Rings of `radii` at `heights`, open at both ends; `wobble` scales each side's radius."""
-    angles = np.arange(sides) * math.tau / sides
-    wobble = np.ones(sides) if wobble is None else wobble
-    rings = [
-        np.column_stack(
-            [r * wobble * np.cos(angles), r * wobble * np.sin(angles), np.full(sides, z)]
-        )
-        for r, z in zip(radii, heights)
-    ]
-    side, after = np.arange(sides), (np.arange(sides) + 1) % sides
-    quads = [
-        np.column_stack([side, after, after + sides, side + sides]) + ring * sides
-        for ring in range(len(radii) - 1)
-    ]
-    return np.concatenate(rings), triangles(np.concatenate(quads))
-
-
 @lru_cache(maxsize=None)
 def ball(subdivisions=2):
     shape = bmesh.new()
@@ -173,10 +155,3 @@ def ball(subdivisions=2):
     faces = np.array([[vertex.index for vertex in face.verts] for face in shape.faces])
     shape.free()
     return points, faces
-
-
-def lumpy_ball(rng, subdivisions=3, roughness=0.25, scale=1.6):
-    points, faces = ball(subdivisions)
-    seed = int(rng.integers(1 << 30))
-    offset = fbm(points[:, 0] + points[:, 2] * 1.7, points[:, 1] - points[:, 2], seed, scale)
-    return points * (1.0 + roughness * offset)[:, None], faces

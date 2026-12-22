@@ -151,17 +151,21 @@ names of the meshes and materials: `table.cxscene` finds them by name.
 
 ## Token and port art
 
-The pictures in `assets/tokens` and `assets/ports`, their normal and roughness maps and
-`assets/models/port.obj` are rendered from 3D scenes that `tools/art/board` builds in
-Blender 5.2. To change them, edit the scripts and run, from this directory:
+The pictures in `assets/tokens` and their normal and roughness maps are rendered from 3D
+scenes that `tools/art/board/render.py` builds in Blender 5.2. To change them, edit the
+scripts and run, from this directory:
 
 ```
 blender --background --factory-startup --python-exit-code 1 --python tools/art/board/render.py
 ```
 
-`-- --only tokens/06,ports` renders some of them, and `-- --scale 0.5 --samples 16
---out <directory>` makes quick previews elsewhere. The scenes use fixed seeds, so a rerun
-draws the same pictures.
+`-- --only 06,08` renders some of them, and `-- --scale 0.5 --samples 16 --out <directory>`
+makes quick previews elsewhere. The scenes use fixed seeds, so a rerun draws the same
+pictures.
+
+The port signs in `assets/ports` are flat drawings in the style of the HUD's icons and
+colors. `tools/art/board/ports.py` draws them and writes `assets/models/port.obj`; run it
+the same way.
 
 ## Piece models
 
