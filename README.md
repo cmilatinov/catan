@@ -200,3 +200,24 @@ those, and add `--samples 16 --out <folder>` for a quick look in another folder.
 The game only reads the pictures. To use a picture of your own for one of these cards,
 save it over the card's file, 1024 pixels square and framed like `assets/card_knight.png`,
 and remove the card from `cards.py` and its scene from `scenes.py`.
+
+## Fireplace room sky
+
+`assets/sky/fireplace_room.hdr`, the room round the table, is rendered from a scene that
+`tools/art/room/room.py` models from scratch. It needs Blender 5.2 and downloads nothing.
+To change the room, edit the script and run, from this directory:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/room/room.py
+```
+
+A rerun gives the same room: two runs differed in fewer than 1 of 1,000 pixels, by one
+step of the file format. The 4096 x 2048 picture takes 10 to 20 minutes on an RTX 2070.
+For a quick look, write a small one somewhere else:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/room/room.py -- --width 1024 --samples 48 --out preview.hdr
+```
+
+The room is in metres. One unit of the table scene is 4 cm, so the table measures 1.0 m by
+0.84 m there. The picture is taken over the table's centre, 1.9 m above the floor.
