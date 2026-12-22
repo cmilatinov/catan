@@ -3,9 +3,9 @@
 //! A knight hands over to the robber move and road building to free road placement on the
 //! board, which the turn panel and `pieces` already handle. Year of plenty and monopoly
 //! open a dialog first, where the player clicks resource cards in a row: two for year of
-//! plenty, the same one twice if they like, and one for monopoly. Every play goes through
-//! [`GameState::apply`], so only what the rules accept is played. Other players only ever
-//! see a card count, on the scoreboard.
+//! plenty, the same one twice if they like, and one for monopoly. Every play is an action
+//! the session sends to the game, so only what the rules accept is played. Other players
+//! only ever see a card count, on the scoreboard.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
@@ -49,6 +49,17 @@ enum DialogView {
     Monopoly,
     /// Monopoly took `count` cards of `resource` from the other players.
     MonopolyTaken { resource: Resource, count: u32 },
+}
+
+/// What dragging a card out of the hand leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CardPlay {
+    /// The card cannot be played now.
+    Refused,
+    /// The card's dialog opened, which asks what it takes first.
+    Dialog,
+    /// The card plays at once.
+    Act(Action),
 }
 
 /// A click in the dialog.
@@ -107,44 +118,45 @@ impl DevelopmentDialog {
         self.view != DialogView::Closed
     }
 
-    /// Applies the dialog click of this frame, if any.
-    pub(super) fn update(&mut self, state: &mut GameState, input: &Input) {
-        if let Some(click) = DevelopmentClick::clicked(input) {
-            self.handle(state, click);
-        }
+    /// Carries out the dialog click of this frame and returns the action it asks the game
+    /// for, if any.
+    pub(super) fn update(&mut self, state: &GameState, input: &Input) -> Option<Action> {
+        let click = DevelopmentClick::clicked(input)?;
+        self.clicked(state, click)
     }
 
-    /// Plays `card`, dragged out of the hand, and returns whether the rules took it. A
-    /// knight and road building play at once and continue on the board; year of plenty
-    /// and monopoly open their dialog. A victory point is never played.
-    pub(super) fn play(&mut self, state: &mut GameState, card: DevelopmentCard) -> bool {
+    /// Starts playing `card`, dragged out of the hand. A knight and road building play at
+    /// once and continue on the board; year of plenty and monopoly open their dialog. A
+    /// victory point is never played.
+    pub(super) fn start(&mut self, state: &GameState, card: DevelopmentCard) -> CardPlay {
         self.follow(state);
         if self.is_open() || !state.playable_development_cards().contains(&card) {
-            return false;
+            return CardPlay::Refused;
         }
         let player = state.active_player();
         self.opened_on_turn = state.turn_number();
         match card {
-            DevelopmentCard::Knight => apply(state, &Action::play_knight(player)).is_some(),
-            DevelopmentCard::RoadBuilding => {
-                apply(state, &Action::play_road_building(player)).is_some()
-            }
+            DevelopmentCard::Knight => CardPlay::Act(Action::play_knight(player)),
+            DevelopmentCard::RoadBuilding => CardPlay::Act(Action::play_road_building(player)),
             DevelopmentCard::YearOfPlenty => {
                 self.view = DialogView::YearOfPlenty {
                     picked: ResourceCounts::default(),
                 };
-                true
+                CardPlay::Dialog
             }
             DevelopmentCard::Monopoly => {
                 self.view = DialogView::Monopoly;
-                true
+                CardPlay::Dialog
             }
-            DevelopmentCard::VictoryPoint => false,
+            DevelopmentCard::VictoryPoint => CardPlay::Refused,
         }
     }
 
-    fn handle(&mut self, state: &mut GameState, click: DevelopmentClick) {
+    /// Carries out `click` and returns the action it asks the game for, if any. The dialog
+    /// moves on once the game applied the action; see [`Self::applied`].
+    fn clicked(&mut self, state: &GameState, click: DevelopmentClick) -> Option<Action> {
         self.follow(state);
+        let player = state.active_player();
         self.view = match (self.view, click) {
             (DialogView::YearOfPlenty { picked }, DevelopmentClick::Pick(resource)) => {
                 DialogView::YearOfPlenty {
@@ -157,13 +169,11 @@ impl DevelopmentDialog {
                 }
             }
             (DialogView::YearOfPlenty { picked }, DevelopmentClick::Button(DialogButton::Take)) => {
-                let action = Action::play_year_of_plenty(state.active_player(), picked);
-                match apply(state, &action) {
-                    Some(_) => DialogView::Closed,
-                    None => self.view,
-                }
+                return Some(Action::play_year_of_plenty(player, picked));
             }
-            (DialogView::Monopoly, DevelopmentClick::Pick(resource)) => monopoly(state, resource),
+            (DialogView::Monopoly, DevelopmentClick::Pick(resource)) => {
+                return Some(Action::play_monopoly(player, resource));
+            }
             (
                 DialogView::YearOfPlenty { .. } | DialogView::Monopoly,
                 DevelopmentClick::Button(DialogButton::Back),
@@ -173,6 +183,26 @@ impl DevelopmentDialog {
             }
             (view, _) => view,
         };
+        None
+    }
+
+    /// Follows an action the game applied with `events`: a card played from the dialog
+    /// closes it, and monopoly shows what it took.
+    pub(super) fn applied(&mut self, events: &[Event]) {
+        for event in events {
+            self.view = match (self.view, *event) {
+                (DialogView::YearOfPlenty { .. }, Event::YearOfPlentyPlayed { .. }) => {
+                    DialogView::Closed
+                }
+                (DialogView::Monopoly, Event::MonopolyPlayed { resource, .. }) => {
+                    DialogView::MonopolyTaken {
+                        resource,
+                        count: monopoly_count(events),
+                    }
+                }
+                (view, _) => view,
+            };
+        }
     }
 
     /// Closes the dialog once its turn is over or the game left the phases cards are
@@ -221,11 +251,6 @@ pub(super) fn can_play(state: &GameState, card: CardId) -> bool {
         && state.playable_development_cards().contains(&kind)
 }
 
-/// Applies `action`, returning its events, or `None` when the rules refuse it.
-fn apply(state: &mut GameState, action: &Action) -> Option<Vec<Event>> {
-    state.apply(action).ok()
-}
-
 /// Whether year of plenty may take one more `resource`: fewer than the cards it takes are
 /// picked and the bank holds another.
 fn can_pick(state: &GameState, picked: ResourceCounts, resource: Resource) -> bool {
@@ -240,19 +265,15 @@ fn pick_more(state: &GameState, mut picked: ResourceCounts, resource: Resource) 
     picked
 }
 
-fn monopoly(state: &mut GameState, resource: Resource) -> DialogView {
-    let action = Action::play_monopoly(state.active_player(), resource);
-    let Some(events) = apply(state, &action) else {
-        return DialogView::Monopoly;
-    };
-    let count = events
+/// How many cards monopoly took from the other players.
+fn monopoly_count(events: &[Event]) -> u32 {
+    events
         .iter()
         .map(|event| match *event {
             Event::MonopolyCardsTaken { count, .. } => count,
             _ => 0,
         })
-        .sum();
-    DialogView::MonopolyTaken { resource, count }
+        .sum()
 }
 
 /// The left edge of a resource row centred in the dialog.

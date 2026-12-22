@@ -1,5 +1,6 @@
-//! The two dice on the table: the Roll button throws them in the physics, the board plays
-//! the throw's recording back, and the roll goes to the rules once they rest.
+//! The two dice on the table: the Roll button throws them in the physics, and the board
+//! plays a throw's recording back before the roll applies, on the machine that rolled and on
+//! every other machine of an online game alike.
 
 use calyx_engine::assets::material::{Material, MaterialTexture, ShaderVariableValue};
 use calyx_engine::assets::mesh::Mesh;
@@ -10,15 +11,18 @@ use calyx_engine::math::Transform;
 use calyx_engine::scene::{GameObject, Scene};
 use nalgebra_glm::Vec3;
 
-use crate::dice::{throw_dice, DiceThrow, DiceTray, DiePose, TrayPoint, DIE_HALF_EXTENT};
-use crate::rules::{Dice, ThrowSeed};
+use crate::dice::{
+    throw_dice, DiceRecording, DiceThrow, DiceTray, DiePose, TrayPoint, DIE_HALF_EXTENT,
+};
+use crate::online::Recording;
+use crate::rules::ThrowSeed;
 
 use super::{BoardView, ViewResult};
 
 /// Dice are polished: glossier than the board's card and wood.
 const DIE_ROUGHNESS: f32 = 0.26;
 
-/// The dice models, and the throw they play back while they tumble.
+/// The dice models, and the recording they play back while they tumble.
 pub(super) struct DiceView {
     tray: DiceTray,
     first: GameObject,
@@ -26,9 +30,9 @@ pub(super) struct DiceView {
     tumble: Option<Tumble>,
 }
 
-/// A throw being played back, and how far into it the board is.
+/// A recorded throw being played back, and how far into it the board is.
 struct Tumble {
-    throw: DiceThrow,
+    recording: DiceRecording,
     elapsed: f32,
 }
 
@@ -70,29 +74,41 @@ impl DiceView {
         self.tumble.is_some()
     }
 
-    /// Throws the dice from `seed`; the board plays the throw back from the next frame.
-    pub(super) fn throw(&mut self, view: &BoardView<'_>, seed: ThrowSeed) {
-        let throw = throw_dice(view.registries, &self.tray, seed);
-        self.tumble = Some(Tumble {
-            throw,
-            elapsed: 0.0,
-        });
+    /// Throws the dice from `seed` in the physics, without showing anything yet.
+    pub(super) fn throw(&self, view: &BoardView<'_>, seed: ThrowSeed) -> DiceThrow {
+        throw_dice(view.registries, &self.tray, seed)
     }
 
-    /// Moves the dice `seconds` further through the throw, and returns the faces up on the
-    /// frame they come to rest.
-    pub(super) fn advance(&mut self, scene: &mut Scene, seconds: f32) -> Option<Dice> {
-        let tumble = self.tumble.as_mut()?;
+    /// Plays `recording` back from the next frame. Returns whether it could be read.
+    pub(super) fn play(&mut self, recording: &Recording) -> bool {
+        match DiceRecording::try_from(recording) {
+            Ok(recording) => {
+                self.tumble = Some(Tumble {
+                    recording,
+                    elapsed: 0.0,
+                });
+                true
+            }
+            Err(error) => {
+                eprintln!("Catan skipped a dice tumble: {error}");
+                false
+            }
+        }
+    }
+
+    /// Moves the dice `seconds` further through the throw they play back, if any.
+    pub(super) fn advance(&mut self, scene: &mut Scene, seconds: f32) {
+        let Some(tumble) = self.tumble.as_mut() else {
+            return;
+        };
         tumble.elapsed += seconds;
-        let recording = &tumble.throw.recording;
-        if let Some(frame) = recording.frame_at(tumble.elapsed) {
+        if let Some(frame) = tumble.recording.frame_at(tumble.elapsed) {
             place(scene, self.first, &frame.first);
             place(scene, self.second, &frame.second);
         }
-        if tumble.elapsed < recording.duration() {
-            return None;
+        if tumble.elapsed >= tumble.recording.duration() {
+            self.tumble = None;
         }
-        self.tumble.take().map(|tumble| tumble.throw.dice)
     }
 }
 

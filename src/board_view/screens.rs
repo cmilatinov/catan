@@ -12,7 +12,8 @@ use super::animation::Flights;
 use super::bank_trade::BankDialog;
 use super::development::DevelopmentDialog;
 use super::hand;
-
+use super::local_seat::LocalSeat;
+use super::online_game::OnlineNote;
 use super::player_trade::TradeDialog;
 use super::robber::RobberDialog;
 use super::style::{
@@ -27,6 +28,7 @@ mod flights_view;
 mod hand_view;
 mod resource_row;
 mod turn;
+mod waiting;
 pub(super) use flights_view::FlightView;
 pub(super) use hand_view::hand;
 pub(super) use resource_row::{ResourceRow, RowCards};
@@ -42,6 +44,8 @@ pub(super) struct Dialogs<'a> {
 }
 
 pub(super) const NEW_GAME: &str = "catan-new-game";
+/// The button that leaves an online game.
+pub(super) const LEAVE_ONLINE: &str = "catan-leave-online";
 const THREE_PLAYERS: &str = "catan-three-players";
 const FOUR_PLAYERS: &str = "catan-four-players";
 
@@ -188,11 +192,12 @@ pub(super) fn play(
     let dialog = dialogs
         .development
         .hud(ui, viewport, state)
-        .or_else(|| dialogs.robber.hud(ui, viewport, state))
-        .or_else(|| dialogs.trade.hud(ui, viewport, state))
+        .or_else(|| dialogs.robber.hud(ui, viewport, state, turn.seat))
+        .or_else(|| dialogs.trade.hud(ui, viewport, state, turn.seat))
         .or_else(|| dialogs.bank.hud(ui, viewport, state));
     let front = match dialog {
         Some(dialog) => Some(dialog),
+        None if turn.seat.waits(state) => Some(waiting::panel(ui, viewport, state, turn)),
         None if matches!(state.phase(), Phase::TradeResponse { .. }) => None,
         None => Some(turn::panel(ui, viewport, state, turn)),
     };
@@ -206,14 +211,14 @@ pub(super) fn play(
         Some(front) => screen.child(ui, front),
         None => screen,
     };
-    let flying = flights_view::layer(ui, viewport, state, flights);
+    let flying = flights_view::layer(ui, viewport, state, turn.seat, flights);
     screen.child(ui, flying)
 }
 
 /// Whether the pointer is over a play-screen panel that takes clicks, or over a card of
-/// the active player's hand.
-pub(super) fn pointer_on_hud(input: &Input, state: &GameState) -> bool {
-    turn::pointer_on_panel(input) || turn::pointer_on_hand(input, state)
+/// the hand on the screen at `seat`.
+pub(super) fn pointer_on_hud(input: &Input, state: &GameState, seat: LocalSeat) -> bool {
+    turn::pointer_on_panel(input) || turn::pointer_on_hand(input, state, seat)
 }
 
 /// The scoreboard's scale in a viewport.
@@ -411,6 +416,18 @@ fn victory_point_cards_note(state: &GameState, winner: PlayerId) -> String {
         1 => "Including 1 victory point card".to_owned(),
         _ => format!("Including {cards} victory point cards"),
     }
+}
+
+/// A note that covers the screen while an online game cannot go on, with a button to leave
+/// it.
+pub(super) fn online_note(ui: &mut UiArena, viewport: UiRect, note: &OnlineNote) -> UiNodeHandle {
+    let mut screen = Screen::centered(ui, viewport, 560.0, 196.0);
+    screen.frame(560.0, 196.0);
+    screen.text([25.0, 22.0, 510.0, 38.0], note.title, TITLE);
+    screen.text([25.0, 76.0, 510.0, 26.0], note.line.as_str(), NOTE);
+    let leave = Some(LEAVE_ONLINE);
+    screen.button([25.0, 128.0, 510.0, 42.0], "Leave", leave, false);
+    screen.root
 }
 
 /// A dialog that hides every hand until `player` takes the screen and clicks `id`.

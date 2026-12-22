@@ -5,6 +5,18 @@ use crate::board_view::hand::CardFace;
 use crate::board_view::screens::HudPointer;
 use crate::board_view::test_games::{after_setup, play_until};
 
+impl BankDialog {
+    /// Clicks and applies the action the click asks for, as the session does.
+    fn handle(&mut self, state: &mut GameState, click: BankClick) {
+        let Some(action) = self.clicked(state, LocalSeat::HotSeat, click) else {
+            return;
+        };
+        if let Ok(events) = state.apply(&action) {
+            self.applied(&events);
+        }
+    }
+}
+
 /// The resource the active player holds enough of to trade at their ratio, if any.
 fn tradeable(state: &GameState) -> Option<Resource> {
     let player = state.active_player();

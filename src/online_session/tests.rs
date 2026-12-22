@@ -1,0 +1,235 @@
+//! Sessions over the engine's network on localhost, driven through their public calls.
+
+use std::time::{Duration, Instant};
+
+use calyx_engine::context::GameContext;
+use calyx_engine::test_support::test_game_context;
+
+use crate::rules::{Rejection, SetupStep};
+
+use super::*;
+
+/// How long a test waits for the machines to reach a state before it fails.
+const PATIENCE: Duration = Duration::from_secs(10);
+const SEED: Seed = Seed(7);
+
+/// One machine: its engine context, its session and the events it reported.
+struct Machine {
+    context: GameContext,
+    session: OnlineSession,
+    events: Vec<OnlineEvent>,
+}
+
+impl Machine {
+    fn open(
+        open: impl FnOnce(&mut Network) -> Result<OnlineSession, OpenError>,
+    ) -> Result<Self, OpenError> {
+        let mut context = test_game_context();
+        Ok(Self {
+            session: open(&mut context.resources.network)?,
+            context,
+            events: Vec::new(),
+        })
+    }
+
+    fn host() -> Self {
+        let address = "127.0.0.1:0".parse().unwrap();
+        Self::open(|network| OnlineSession::host(network, address, "Ann".to_owned()))
+            .expect("the host binds a localhost socket")
+    }
+
+    fn join(host: &Self, name: &str) -> Self {
+        let network = &host.context.resources.network;
+        let address = network.host_addr().expect("the host is hosting");
+        Self::open(|network| OnlineSession::join(network, address, name.to_owned()))
+            .expect("the client binds a socket")
+    }
+
+    fn update(&mut self) {
+        self.context.update();
+        let events = self.session.update(&mut self.context.resources.network);
+        self.events.extend(events);
+    }
+
+    fn leave(self) {
+        let mut context = self.context;
+        self.session.leave(&mut context.resources.network);
+    }
+
+    /// The game and seat the machine took over with.
+    fn began(&self) -> Option<(&GameState, PlayerId)> {
+        self.events.iter().find_map(|event| match event {
+            OnlineEvent::Began { game, seat } => Some((&**game, *seat)),
+            _ => None,
+        })
+    }
+
+    fn applied(&self) -> Vec<Action> {
+        self.events
+            .iter()
+            .filter_map(|event| match event {
+                OnlineEvent::Applied { action, .. } => Some(*action),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Updates every machine until `done` holds, failing the test past [`PATIENCE`].
+fn update_until(machines: &mut [Machine], done: impl Fn(&[Machine]) -> bool) {
+    let start = Instant::now();
+    while !done(machines) {
+        assert!(start.elapsed() < PATIENCE, "the machines never got there");
+        machines.iter_mut().for_each(Machine::update);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn lobby_size(machine: &Machine) -> usize {
+    machine.session.lobby().map_or(0, |players| players.len())
+}
+
+/// Ann hosting with Bob and Cleo, seated in that order, with the match started.
+fn started() -> Vec<Machine> {
+    let mut machines = vec![Machine::host()];
+    for name in ["Bob", "Cleo"] {
+        let size = machines.len() + 1;
+        machines.push(Machine::join(&machines[0], name));
+        update_until(&mut machines, |machines| {
+            machines.iter().all(|machine| lobby_size(machine) == size)
+        });
+    }
+    machines[0].session.start(SEED).expect("three players");
+    update_until(&mut machines, |machines| {
+        machines.iter().all(|machine| machine.began().is_some())
+    });
+    machines
+}
+
+/// The active player's next setup placement in `game`, with the first legal pick.
+fn placement(game: &GameState) -> Action {
+    let player = game.active_player();
+    match game.phase().setup_step().expect("setup goes on") {
+        SetupStep::Settlement => Action::place_settlement(player, game.legal_corners()[0]),
+        SetupStep::Road { .. } => Action::place_road(player, game.legal_edges()[0]),
+    }
+}
+
+fn game(machine: &Machine) -> &GameState {
+    machine.session.match_state().expect("a match").game()
+}
+
+#[test]
+fn every_machine_begins_with_its_own_seat_and_the_players_names() {
+    let machines = started();
+    for (index, machine) in machines.iter().enumerate() {
+        let (game, seat) = machine.began().unwrap();
+        assert_eq!(seat, PlayerId::from_index(index));
+        assert_eq!(machine.session.seat(), Some(seat));
+        let names: Vec<&str> = game.players().iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Ann", "Bob", "Cleo"]);
+    }
+    assert!(machines[0].session.is_host());
+}
+
+#[test]
+fn a_requested_action_comes_back_on_every_machine_with_its_recording() {
+    let mut machines = started();
+    let action = placement(game(&machines[0]));
+    let recording = Some(Recording {
+        bytes: vec![7; 20_000],
+    });
+    machines[0].session.request(action, recording.clone());
+    // A double click before the answer asks for nothing more.
+    machines[0].session.request(action, None);
+    update_until(&mut machines, |machines| {
+        machines.iter().all(|machine| !machine.applied().is_empty())
+    });
+    for machine in &machines {
+        assert_eq!(machine.applied(), [action]);
+        assert_eq!(
+            machine.events.last(),
+            Some(&OnlineEvent::Applied {
+                action,
+                recording: recording.clone(),
+            })
+        );
+    }
+}
+
+#[test]
+fn a_refusal_comes_back_and_frees_the_next_request() {
+    let mut machines = started();
+    let bob = PlayerId(1);
+    let corner = game(&machines[0]).legal_corners()[0];
+    let early = Action::place_settlement(bob, corner);
+    for refusals in 1..=2 {
+        machines[1].session.request(early, None);
+        update_until(&mut machines, |machines| {
+            let refused = |event: &&OnlineEvent| matches!(event, OnlineEvent::Refused { .. });
+            machines[1].events.iter().filter(refused).count() == refusals
+        });
+    }
+    assert_eq!(
+        machines[1].events.last(),
+        Some(&OnlineEvent::Refused {
+            action: early,
+            refusal: ActionRefusal::Rules(Rejection::NotYourTurn {
+                active: PlayerId(0),
+            }),
+        })
+    );
+    assert!(machines[2].applied().is_empty());
+}
+
+#[test]
+fn a_player_who_rejoins_takes_over_the_game_so_far() {
+    let mut machines = started();
+    let action = placement(game(&machines[0]));
+    machines[0].session.request(action, None);
+    update_until(&mut machines, |machines| !machines[2].applied().is_empty());
+    machines.pop().unwrap().leave();
+    update_until(&mut machines, |machines| {
+        machines
+            .iter()
+            .all(|machine| machine.session.dropped() == [PlayerId(2)])
+    });
+
+    machines.push(Machine::join(&machines[0], "Cleo"));
+    update_until(&mut machines, |machines| machines[2].began().is_some());
+    let (taken_over, seat) = machines[2].began().unwrap();
+    assert_eq!(seat, PlayerId(2));
+    assert_eq!(taken_over, game(&machines[0]));
+    assert!(machines[2].applied().is_empty());
+}
+
+#[test]
+fn a_session_says_why_it_ended() {
+    let mut machines = started();
+    let late = Machine::join(&machines[0], "Dana");
+    machines.push(late);
+    update_until(&mut machines, |machines| {
+        machines[3].session.ending().is_some()
+    });
+    assert_eq!(
+        machines[3].session.ending(),
+        Some(Ending::Refused {
+            refusal: JoinRefusal::GameStarted,
+        })
+    );
+
+    machines.remove(0).leave();
+    update_until(&mut machines, |machines| {
+        machines[0].session.ending().is_some()
+    });
+    assert_eq!(machines[0].session.ending(), Some(Ending::HostLeft));
+}
+
+#[test]
+fn an_address_already_taken_cannot_host() {
+    let host = Machine::host();
+    let taken = host.context.resources.network.host_addr().unwrap();
+    let opened = Machine::open(|network| OnlineSession::host(network, taken, "Ann".to_owned()));
+    let error = opened.err().expect("the address is taken").to_string();
+    assert!(error.contains(&taken.to_string()), "{error}");
+}

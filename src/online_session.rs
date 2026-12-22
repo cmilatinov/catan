@@ -1,0 +1,326 @@
+//! One machine's part in an online game: the engine's network, the match running over it
+//! and the seat this machine plays.
+//!
+//! [`OnlineSession::host`] and [`OnlineSession::join`] open a session; the game then calls
+//! [`OnlineSession::update`] once a frame and carries out the [`OnlineEvent`]s it returns.
+//! Actions go out through [`OnlineSession::request`] and come back as events on every
+//! machine, this one included. [`Launch`] opens a session from environment variables.
+
+use std::fmt;
+use std::net::SocketAddr;
+
+use calyx_engine::net::Network;
+
+use crate::online::{
+    ActionRefusal, Client, EndReason, EngineTransport, Host, JoinRefusal, LobbyPlayer, MatchState,
+    Notice, Recording, StartRefusal, MAX_LOBBY_PLAYERS,
+};
+use crate::rules::{Action, GameState, PlayerColour, PlayerId, Seed};
+
+mod launch;
+
+pub use launch::{parse_address, Launch, LaunchError, Opening, DEFAULT_PORT};
+
+/// A hosted or joined session, from its lobby until it ends or this machine leaves.
+pub struct OnlineSession {
+    machine: Machine,
+    /// Whether this machine was ever in the lobby or the match, so losing the connection
+    /// means the host left rather than that it was never reached.
+    joined: bool,
+    /// Whether the host still has to answer this machine's last request.
+    awaiting: bool,
+    ending: Option<Ending>,
+}
+
+enum Machine {
+    Host(Host<EngineTransport>),
+    Client {
+        client: Client<EngineTransport>,
+        address: SocketAddr,
+    },
+}
+
+/// What happened in the session since the last update, for the game to carry out in order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OnlineEvent {
+    /// The match began for this machine, which plays `seat`. `game` is where it takes over:
+    /// a new game, or the game so far for a player who rejoined.
+    Began {
+        game: Box<GameState>,
+        seat: PlayerId,
+    },
+    /// The next action of the match, with the dice tumble that decided it for a roll.
+    Applied {
+        action: Action,
+        recording: Option<Recording>,
+    },
+    /// The host refused this machine's request.
+    Refused {
+        action: Action,
+        refusal: ActionRefusal,
+    },
+    /// Another player already has the colour this machine asked for.
+    ColourTaken { colour: PlayerColour },
+}
+
+/// Why a session is over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    /// Nothing answered as a host at `address`.
+    Unreachable { address: SocketAddr },
+    /// The host refused the join.
+    Refused { refusal: JoinRefusal },
+    /// The host quit or could no longer be reached.
+    HostLeft,
+    /// This machine's game could not follow the host's.
+    OutOfSync,
+}
+
+impl fmt::Display for Ending {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreachable { address } => write!(f, "Could not reach a host at {address}."),
+            Self::Refused { refusal } => match refusal {
+                JoinRefusal::EmptyName => write!(f, "The host needs a name to join."),
+                JoinRefusal::NameTaken => write!(f, "Someone in the lobby already has that name."),
+                JoinRefusal::LobbyFull => {
+                    write!(f, "The lobby is full: a game takes {MAX_LOBBY_PLAYERS}.")
+                }
+                JoinRefusal::GameStarted => write!(f, "The game has already started."),
+            },
+            Self::HostLeft => write!(f, "The host left, so the game is over."),
+            Self::OutOfSync => write!(f, "This game no longer matches the host's."),
+        }
+    }
+}
+
+/// Why a session could not be opened: the socket could not be bound.
+#[derive(Debug)]
+pub struct OpenError {
+    address: SocketAddr,
+    cause: Box<dyn std::error::Error + Send + Sync>,
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Could not open a connection for {}: {}",
+            self.address, self.cause
+        )
+    }
+}
+
+impl std::error::Error for OpenError {}
+
+impl OnlineSession {
+    /// Opens a lobby on `address` with this machine in it as `name`, replacing any earlier
+    /// session of `network`.
+    pub fn host(
+        network: &mut Network,
+        address: SocketAddr,
+        name: String,
+    ) -> Result<Self, OpenError> {
+        *network = Network::default();
+        network
+            .host(address)
+            .map_err(|cause| OpenError { address, cause })?;
+        Ok(Self::new(Machine::Host(Host::open(
+            EngineTransport::new(),
+            name,
+        ))))
+    }
+
+    /// Asks the host at `address` to join as `name`, or to rejoin the dropped seat with
+    /// that name, replacing any earlier session of `network`. A host that never answers
+    /// shows up as [`Ending::Unreachable`].
+    pub fn join(
+        network: &mut Network,
+        address: SocketAddr,
+        name: String,
+    ) -> Result<Self, OpenError> {
+        *network = Network::default();
+        network
+            .connect(address)
+            .map_err(|cause| OpenError { address, cause })?;
+        let client = Client::join(EngineTransport::new(), name);
+        Ok(Self::new(Machine::Client { client, address }))
+    }
+
+    fn new(machine: Machine) -> Self {
+        Self {
+            machine,
+            joined: false,
+            awaiting: false,
+            ending: None,
+        }
+    }
+
+    /// Moves messages between the match and `network`, and returns what happened. Call it
+    /// once a frame.
+    pub fn update(&mut self, network: &mut Network) -> Vec<OnlineEvent> {
+        let notices = match &mut self.machine {
+            Machine::Host(host) => {
+                host.transport_mut().exchange(network);
+                host.update()
+            }
+            Machine::Client { client, .. } => {
+                client.transport_mut().exchange(network);
+                client.update()
+            }
+        };
+        let mut applied_later = notices
+            .iter()
+            .filter(|notice| matches!(notice, Notice::Applied { .. }))
+            .count();
+        let mut events = Vec::new();
+        for notice in notices {
+            if matches!(notice, Notice::Applied { .. }) {
+                applied_later -= 1;
+            }
+            events.extend(self.event(notice, applied_later));
+        }
+        events
+    }
+
+    /// `notice` as an event for the game, with `applied_later` actions applied after it in
+    /// the same update.
+    fn event(&mut self, notice: Notice, applied_later: usize) -> Option<OnlineEvent> {
+        match notice {
+            Notice::Lobby { .. } => {
+                self.joined = true;
+                None
+            }
+            Notice::Started { .. } | Notice::CaughtUp { .. } => {
+                self.joined = true;
+                self.began(applied_later)
+            }
+            Notice::Applied { action, .. } => {
+                if Some(action.action.player) == self.seat() {
+                    self.awaiting = false;
+                }
+                Some(OnlineEvent::Applied {
+                    action: action.action,
+                    recording: action.recording,
+                })
+            }
+            Notice::Refused { action, refusal } => {
+                self.awaiting = false;
+                Some(OnlineEvent::Refused { action, refusal })
+            }
+            Notice::ColourTaken { colour } => Some(OnlineEvent::ColourTaken { colour }),
+            Notice::JoinRefused { refusal } => {
+                self.ending = Some(Ending::Refused { refusal });
+                None
+            }
+            Notice::Ended { reason } => {
+                self.ending = Some(self.ending_for(reason));
+                None
+            }
+            Notice::Paused { .. } | Notice::Resumed => None,
+        }
+    }
+
+    /// The match as it stood before its last `applied_later` actions, which the game gets
+    /// as events of their own.
+    fn began(&self, applied_later: usize) -> Option<OnlineEvent> {
+        let state = self.match_state()?;
+        let mut log = state.log().to_vec();
+        log.truncate(log.len() - applied_later);
+        let before = MatchState::replay(state.seed(), state.seats().to_vec(), log).ok()?;
+        Some(OnlineEvent::Began {
+            game: Box::new(before.game().clone()),
+            seat: self.seat()?,
+        })
+    }
+
+    fn ending_for(&self, reason: EndReason) -> Ending {
+        match (reason, &self.machine) {
+            (EndReason::HostLeft, Machine::Client { address, .. }) if !self.joined => {
+                Ending::Unreachable { address: *address }
+            }
+            (EndReason::HostLeft, _) => Ending::HostLeft,
+            (EndReason::OutOfSync, _) => Ending::OutOfSync,
+        }
+    }
+
+    /// The lobby's players in join order, while this machine is in the lobby.
+    pub fn lobby(&self) -> Option<Vec<LobbyPlayer>> {
+        match &self.machine {
+            Machine::Host(host) => host.lobby(),
+            Machine::Client { client, .. } => client.lobby().map(<[_]>::to_vec),
+        }
+    }
+
+    /// The match, from its start until it ends.
+    pub fn match_state(&self) -> Option<&MatchState> {
+        match &self.machine {
+            Machine::Host(host) => host.match_state(),
+            Machine::Client { client, .. } => client.match_state(),
+        }
+    }
+
+    /// The seat this machine plays in the started match.
+    pub fn seat(&self) -> Option<PlayerId> {
+        match &self.machine {
+            Machine::Host(host) => host.seat(),
+            Machine::Client { client, .. } => client.seat(),
+        }
+    }
+
+    /// The seats that dropped: the host refuses actions until they return.
+    pub fn dropped(&self) -> Vec<PlayerId> {
+        match &self.machine {
+            Machine::Host(host) => host.dropped(),
+            Machine::Client { client, .. } => client.dropped().to_vec(),
+        }
+    }
+
+    /// Why the session is over, once it is.
+    pub fn ending(&self) -> Option<Ending> {
+        self.ending
+    }
+
+    pub fn is_host(&self) -> bool {
+        matches!(self.machine, Machine::Host(_))
+    }
+
+    /// Asks for `colour` in the lobby.
+    pub fn choose_colour(&mut self, colour: PlayerColour) {
+        match &mut self.machine {
+            Machine::Host(host) => host.choose_colour(colour),
+            Machine::Client { client, .. } => client.choose_colour(colour),
+        }
+    }
+
+    /// Starts the match from `seed`. Only the host is in a lobby it can start.
+    pub fn start(&mut self, seed: Seed) -> Result<(), StartRefusal> {
+        match &mut self.machine {
+            Machine::Host(host) => host.start(seed),
+            Machine::Client { .. } => Err(StartRefusal::NotInLobby),
+        }
+    }
+
+    /// Asks the host for `action`, with the dice tumble that decided it for a roll. The
+    /// answer comes back as an event; until then further requests are dropped, so a
+    /// double click asks once.
+    pub fn request(&mut self, action: Action, recording: Option<Recording>) {
+        if self.awaiting || self.ending.is_some() {
+            return;
+        }
+        self.awaiting = true;
+        match &mut self.machine {
+            Machine::Host(host) => host.request_action(action, recording),
+            Machine::Client { client, .. } => client.request_action(action, recording),
+        }
+    }
+
+    /// Leaves the lobby or the match and closes the connection: a host ends it for
+    /// everyone, and a client's seat drops until someone rejoins it.
+    pub fn leave(self, network: &mut Network) {
+        *network = Network::default();
+    }
+}
+
+#[cfg(test)]
+mod tests;
