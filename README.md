@@ -149,6 +149,21 @@ Add `-- table` or `-- lamp` to build one of them, and `--maps <folder>` after it
 keep the maps as JPEGs too. The bakes use an NVIDIA GPU when there is one. Keep the
 names of the meshes and materials: `table.cxscene` finds them by name.
 
+## Tile, token and port art
+
+The pictures in `assets/tiles`, `assets/tokens` and `assets/ports`, their normal and
+roughness maps and `assets/models/port.obj` are rendered from 3D scenes that
+`tools/art/board` builds in Blender 5.2. To change them, edit the scripts and run, from
+this directory:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/board/render.py
+```
+
+`-- --only tiles/forest,tokens` renders some of them, and `-- --scale 0.5 --samples 16
+--out <directory>` makes quick previews elsewhere. The scenes use fixed seeds, so a rerun
+draws the same pictures.
+
 ## Piece models
 
 Blender builds the settlement, city, road, robber, dice, number token and tile

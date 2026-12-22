@@ -167,6 +167,9 @@ fn game_assets() -> &'static Path {
         for folder in ["models", "textures"] {
             copy_files(&source.join(folder), &target.join(folder));
         }
+        for folder in ["tiles", "tokens", "ports"] {
+            copy_names(&source.join(folder), &target.join(folder));
+        }
         target
     })
 }
@@ -179,6 +182,21 @@ fn copy_files(source: &Path, target: &Path) {
         if path.is_file() {
             let name = path.file_name().expect("a file has a name");
             fs::copy(&path, target.join(name)).expect("the asset's copy");
+        }
+    }
+}
+
+/// A small picture that stands in for the board's art, which is slow to read in a debug build.
+const STAND_IN: &str = "assets/ports/any_roughness.jpg";
+
+/// Writes the stand-in picture under the name of every picture in `source`.
+fn copy_names(source: &Path, target: &Path) {
+    copy_files(source, target);
+    let stand_in = Path::new(env!("CARGO_MANIFEST_DIR")).join(STAND_IN);
+    for entry in fs::read_dir(target).expect("the copied art") {
+        let path = entry.expect("a picture").path();
+        if path.extension().is_some_and(|extension| extension == "jpg") {
+            fs::copy(&stand_in, path).expect("the stand-in's copy");
         }
     }
 }

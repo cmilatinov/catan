@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "2ec9c563-4c55-6836-bb35-6001e9a2cde6",
+    "name": "tiles/wheat_normal",
+    "display_name": "wheat_normal",
+    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+  },
+  "inner": []
+}
