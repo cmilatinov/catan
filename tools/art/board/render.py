@@ -18,6 +18,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import markers  # noqa: E402
+import ports  # noqa: E402
 from shapes import Stage  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[3]
@@ -30,7 +31,7 @@ def main():
         if wanted is None or any(name.startswith(entry) for entry in wanted):
             picture(options, options.out / name)
     if wanted is None or "ports" in wanted:
-        markers.write_port_model(options.out / "models" / "port.obj")
+        ports.write_port_model(options.out / "models" / "port.obj")
 
 
 def arguments():
@@ -46,8 +47,8 @@ def pictures():
     result = {}
     for number in markers.TOKEN_NUMBERS:
         result[f"tokens/{number:02}"] = marker_picture(markers.token(number))
-    for port in markers.PORTS:
-        result[f"ports/{port.name}"] = marker_picture(markers.port(port))
+    for port in ports.PORTS:
+        result[f"ports/{port.name}"] = marker_picture(ports.port(port))
     return result
 
 

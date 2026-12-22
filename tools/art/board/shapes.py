@@ -147,24 +147,6 @@ def grid(low, high, columns, rows):
     return x.ravel(), y.ravel(), triangles(quads)
 
 
-def lathe(radii, heights, sides, wobble=None):
-    """Rings of `radii` at `heights`, open at both ends; `wobble` scales each side's radius."""
-    angles = np.arange(sides) * math.tau / sides
-    wobble = np.ones(sides) if wobble is None else wobble
-    rings = [
-        np.column_stack(
-            [r * wobble * np.cos(angles), r * wobble * np.sin(angles), np.full(sides, z)]
-        )
-        for r, z in zip(radii, heights)
-    ]
-    side, after = np.arange(sides), (np.arange(sides) + 1) % sides
-    quads = [
-        np.column_stack([side, after, after + sides, side + sides]) + ring * sides
-        for ring in range(len(radii) - 1)
-    ]
-    return np.concatenate(rings), triangles(np.concatenate(quads))
-
-
 @lru_cache(maxsize=None)
 def ball(subdivisions=2):
     shape = bmesh.new()
