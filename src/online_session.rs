@@ -375,15 +375,16 @@ impl OnlineSession {
     /// Asks the host for `action`, with the dice tumble that decided it for a roll. The
     /// answer comes back as an event; until then further requests are dropped, so a
     /// double click asks once.
-    pub fn request(&mut self, action: Action, recording: Option<Recording>) {
+    pub fn request(&mut self, action: Action, recording: Option<Recording>) -> bool {
         if self.awaiting || self.ending.is_some() {
-            return;
+            return false;
         }
         self.awaiting = true;
         match &mut self.machine {
             Machine::Host(host) => host.request_action(action, recording),
             Machine::Client { client, .. } => client.request_action(action, recording),
         }
+        true
     }
 
     /// Leaves the lobby or the match and closes the connection: a host ends it for
