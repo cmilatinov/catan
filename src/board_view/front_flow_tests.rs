@@ -9,7 +9,7 @@ use super::online_game::OnlineGame;
 use super::screens::LEAVE_ONLINE;
 use super::test_table::Table;
 use crate::online_session::{Ending, OnlineSession};
-use crate::rules::{Phase, SetupStep};
+use crate::rules::{Action, Phase, PlayerId, SetupStep};
 
 #[test]
 fn names_typed_in_the_setup_reach_the_players() {
@@ -87,10 +87,31 @@ fn a_local_game_starts_with_the_players_of_the_setup() {
     table.click("setup-name-0");
     table.type_text("Alice");
     table.click("setup-start");
+    assert!(table.centre_of("setup-start").is_none());
+    assert!(table.centre_of("menu-quit").is_none());
+    table.step_until_the_game();
     let game = table.game().expect("the game started");
     let names: Vec<&str> = game.players().iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["Alice", "Player 2", "Player 3"]);
     assert_eq!(game.phase(), Phase::SetupForward(SetupStep::Settlement));
     table.step();
     assert!(!table.camera_drifts());
+}
+
+#[test]
+fn a_move_that_arrives_while_the_board_loads_is_played_on_it() {
+    let mut table = Table::with_models();
+    table.click("menu-local-game");
+    table.click("setup-start");
+    table.write(|board| {
+        let upcoming = board.upcoming.as_mut().expect("the board still loads");
+        let player = upcoming.state.active_player();
+        let corner = upcoming.state.legal_corners()[0];
+        let action = Action::place_settlement(player, corner);
+        upcoming.arrived.push_back(action.into());
+    });
+    table.step_until_the_game();
+    table.step();
+    let game = table.game().unwrap();
+    assert_eq!(game.victory_points(PlayerId(0)), 1);
 }
