@@ -1,9 +1,19 @@
-//! What the two trade dialogs share: their width and columns, and the Players and Bank tabs
-//! that switch between them.
+//! What the two trade dialogs share: their place, width and columns, the right click that
+//! lowers a count, and the Players and Bank tabs that switch between them.
+
+use calyx_engine::input::Input;
+use calyx_engine::ui::{UiArena, UiPoint, UiRect, UiSize};
+
+use crate::rules::{GameState, Resource};
 
 use super::bank_trade::BANK_OPEN;
 use super::player_trade::TRADE_OPEN;
-use super::screens::{Screen, DIALOG_PADDING};
+use super::screens::{above_hand, DialogPlace, HudPointer, ResourceRow, Screen, DIALOG_PADDING};
+
+/// The input action that lowers the count on the card under the pointer.
+const LOWER_ACTION: &str = "lower_count";
+/// How much bigger than other dialogs a trade dialog is drawn.
+const ZOOM: f32 = 1.3;
 
 /// The width of a trade dialog, in HUD units.
 pub(super) const WIDTH: f32 = 620.0;
@@ -15,6 +25,39 @@ pub(super) const BUTTON_WIDTH: f32 = 110.0;
 const TAB_WIDTH: f32 = 84.0;
 const TAB_HEIGHT: f32 = 28.0;
 const TAB_TOP: f32 = 14.0;
+
+/// Where a trade dialog `height` high is drawn: centred above the hand.
+pub(super) fn dialog_place(viewport: UiRect, state: &GameState, height: f32) -> DialogPlace {
+    let area = above_hand(viewport, state);
+    DialogPlace::centred(viewport, area, UiSize::new(WIDTH, height), ZOOM)
+}
+
+/// The framed screen of a trade dialog `height` high.
+pub(super) fn trade_screen<'a>(
+    ui: &'a mut UiArena,
+    viewport: UiRect,
+    state: &GameState,
+    height: f32,
+) -> Screen<'a> {
+    let mut screen = Screen::at(ui, viewport, dialog_place(viewport, state, height));
+    screen.frame(WIDTH, height);
+    screen
+}
+
+/// Where the pointer is in the units of a trade dialog `height` high, on the frame the
+/// player presses to lower a count.
+pub(super) fn lowering_at(state: &GameState, input: &Input, height: f32) -> Option<UiPoint> {
+    if !input.action(LOWER_ACTION).just_pressed() {
+        return None;
+    }
+    let pointer = HudPointer::of(input)?;
+    Some(dialog_place(pointer.viewport, state, height).units(pointer.at))
+}
+
+/// The resource whose card of the row at `at` is under `point`, both in dialog units.
+pub(super) fn row_card_at(at: UiPoint, point: UiPoint) -> Option<Resource> {
+    ResourceRow::card_at(at, CARD_WIDTH, point)
+}
 
 /// Whom the active player trades with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

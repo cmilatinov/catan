@@ -131,6 +131,36 @@ fn scaled(rect: UiRect, scale: f32) -> UiRect {
     }
 }
 
+/// Where a dialog is drawn: its top left, and how many points one of its units takes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct DialogPlace {
+    origin: UiPoint,
+    scale: f32,
+}
+
+impl DialogPlace {
+    /// A dialog of `size` centred in `area`, a part of `viewport`, at `zoom` times the
+    /// HUD's scale or smaller where that does not fit with a margin.
+    pub(super) fn centred(viewport: UiRect, area: UiRect, size: UiSize, zoom: f32) -> Self {
+        let scale = (area.width() / (size.width + MARGIN))
+            .min(area.height() / (size.height + MARGIN))
+            .min(hud_scale(viewport) * zoom);
+        let origin = UiPoint::new(
+            area.min.x + (area.width() - size.width * scale) * 0.5,
+            area.min.y + (area.height() - size.height * scale) * 0.5,
+        );
+        Self { origin, scale }
+    }
+
+    /// `point` of the viewport in the dialog's units.
+    pub(super) fn units(self, point: UiPoint) -> UiPoint {
+        UiPoint::new(
+            (point.x - self.origin.x) / self.scale,
+            (point.y - self.origin.y) / self.scale,
+        )
+    }
+}
+
 /// Where a dialog that picks from the hand is centred: over the hand, clear of the highest
 /// a card of it reaches and of the scoreboard on the left.
 pub(super) fn above_hand(viewport: UiRect, state: &GameState) -> UiRect {
@@ -355,12 +385,13 @@ impl<'a> Screen<'a> {
         width: f32,
         height: f32,
     ) -> Self {
-        let scale = Self::fit_scale(viewport, area, width, height);
-        let origin = (
-            area.min.x + (area.width() - width * scale) * 0.5,
-            area.min.y + (area.height() - height * scale) * 0.5,
-        );
-        Self::new(ui, viewport, origin, scale)
+        let place = DialogPlace::centred(viewport, area, UiSize::new(width, height), 1.0);
+        Self::at(ui, viewport, place)
+    }
+
+    /// A screen drawn at `place` in `viewport`.
+    pub(super) fn at(ui: &'a mut UiArena, viewport: UiRect, place: DialogPlace) -> Self {
+        Self::new(ui, viewport, (place.origin.x, place.origin.y), place.scale)
     }
 
     /// A screen of `width` by `height` at the left of `viewport`, beside the board.

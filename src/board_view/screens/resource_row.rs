@@ -47,10 +47,16 @@ impl ResourceRow {
             .find(|&resource| input.hud_clicked(&self.card_id(resource)))
     }
 
-    /// The HUD id of the count badge on `resource`'s card, in a row whose badges take
-    /// clicks.
-    pub(in super::super) fn badge_id(self, resource: Resource) -> String {
-        format!("catan-{}-{resource:?}-badge", self.name)
+    /// The resource whose card is under `point` in a row drawn at `at` with cards
+    /// `card_width` wide, in dialog units.
+    pub(in super::super) fn card_at(
+        at: UiPoint,
+        card_width: f32,
+        point: UiPoint,
+    ) -> Option<Resource> {
+        Resource::ALL
+            .into_iter()
+            .find(|&resource| Self::card_rect(at, card_width, resource).contains(point))
     }
 
     /// Where `resource`'s card sits in a row drawn at `at` with cards `card_width` wide,
@@ -91,25 +97,6 @@ impl Screen<'_> {
         }
     }
 
-    /// Makes the count badges of `row`, drawn at `at` with cards `card_width` wide and
-    /// showing `counts`, take clicks as [`ResourceRow::badge_id`]. Draw it after the row,
-    /// so a badge takes the clicks on it rather than the card under it.
-    pub(in super::super) fn badge_buttons(
-        &mut self,
-        row: ResourceRow,
-        at: UiPoint,
-        card_width: f32,
-        counts: ResourceCounts,
-    ) {
-        let counted = Resource::ALL
-            .into_iter()
-            .filter(|&resource| counts.get(resource) > 0);
-        for resource in counted {
-            let badge = badge_rect(ResourceRow::card_rect(at, card_width, resource));
-            self.card_button(&row.badge_id(resource), badge);
-        }
-    }
-
     /// The cards of `counts` side by side from `at`, `card_width` wide: one card for each
     /// resource it counts, with the count on it. They show an offer and take no clicks.
     pub(in super::super) fn offer_cards(
@@ -134,11 +121,12 @@ impl Screen<'_> {
         if !takes {
             self.panel(corners(rect), CARD_VEIL);
         }
-        if let Some(count) = cards.counts.map(|counts| counts.get(resource)) {
-            self.count_badge(rect, count);
-        }
         if takes {
             self.card_button(&row.card_id(resource), rect);
+        }
+        // Over the button, whose hover border would cut through the count.
+        if let Some(count) = cards.counts.map(|counts| counts.get(resource)) {
+            self.count_badge(rect, count);
         }
     }
 
