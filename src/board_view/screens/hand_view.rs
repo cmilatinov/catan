@@ -115,9 +115,8 @@ pub(super) fn resource_art(resource: Resource) -> &'static str {
     }
 }
 
-/// The art of a development card. Every card but the knight has a placeholder face on
-/// the knight card's frame, written by the `card_faces` example, until real art replaces
-/// the file.
+/// The art of a development card. The faces are plain pictures in `assets`,
+/// whether supplied or rendered by `tools/art/cards`.
 fn development_art(card: DevelopmentCard) -> &'static str {
     match card {
         DevelopmentCard::Knight => "card_knight",
