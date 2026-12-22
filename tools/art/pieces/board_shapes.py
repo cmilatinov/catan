@@ -28,7 +28,7 @@ class PlanUv:
     unit_v: float
 
 
-TILE_UV = PlanUv(middle_u=0.499136, middle_v=0.499928, unit_u=0.495219, unit_v=-0.495219)
+TILE_UV = PlanUv(middle_u=0.499136, middle_v=0.499928, unit_u=0.495219, unit_v=0.495219)
 TOKEN_UV = PlanUv(middle_u=0.5, middle_v=0.503099, unit_u=0.330288, unit_v=0.330288)
 
 
