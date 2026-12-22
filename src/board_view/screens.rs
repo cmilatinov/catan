@@ -6,7 +6,7 @@ use calyx_engine::ui::{
     UiPoint, UiRect, UiSize,
 };
 
-use crate::rules::{DevelopmentCard, GameState, Phase, PlayerColour, PlayerId};
+use crate::rules::{DevelopmentCard, GameState, PlayerColour, PlayerId};
 
 use super::bank_trade::BankDialog;
 use super::development::DevelopmentDialog;
@@ -31,12 +31,13 @@ mod tooltip;
 mod turn;
 mod waiting;
 pub(super) use flights_view::FlightView;
-pub(super) use hand_view::hand;
 use line::{Align, Line};
 pub(super) use resource_row::{ResourceRow, RowCards};
 pub(super) use scoreboard::scoreboard_rect;
 pub(super) use tooltip::HudSpot;
-pub(super) use turn::{hand_area, hand_layout, resource_name, HudPointer, TurnCommand, TurnView};
+pub(super) use turn::{
+    hand_area, hand_layout, play_hand, resource_name, HudPointer, TurnCommand, TurnView,
+};
 
 /// The dialogs that can open during play.
 #[derive(Clone, Copy)]
@@ -184,15 +185,15 @@ pub(super) fn start(ui: &mut UiArena, viewport: UiRect, lobby: &Lobby) -> UiNode
 }
 
 /// The screen during play: the scoreboard, the action column, the phase button and the
-/// prompt line, and either an open cards, robber, trade or bank dialog or the hand
-/// of the player at the screen, so a dialog never shows one player's hand or cards to
-/// another. While a dialog is open, or others choose in an online game, the buttons outside
-/// the dialog take no clicks.
+/// prompt line, an open cards, robber, trade or bank dialog, and the hand on the screen in
+/// `turn`, which is empty while a dialog passes the screen to another player. While a dialog
+/// is open, or others choose in an online game, the buttons outside the dialog take no
+/// clicks.
 pub(super) fn play(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
-    turn: TurnView,
+    turn: TurnView<'_>,
     dialogs: Dialogs<'_>,
     flights: FlightView<'_>,
 ) -> UiNodeHandle {
@@ -204,11 +205,7 @@ pub(super) fn play(
         .or_else(|| dialogs.bank.hud(ui, viewport, state));
     let waits = turn.seat.waits(state);
     let enabled = dialog.is_none() && !waits;
-    let front = match dialog {
-        Some(dialog) => Some(dialog),
-        None if !waits && matches!(state.phase(), Phase::TradeResponse { .. }) => None,
-        None => Some(turn::hand_at_screen(ui, viewport, state, turn)),
-    };
+    let hand = hand_view::hand(ui, viewport, &turn.hand.drawn());
     let screen = ui
         .stack()
         .width(ui, UiLength::Px(viewport.width()))
@@ -217,13 +214,13 @@ pub(super) fn play(
     let scores = scoreboard::scoreboard(ui, viewport, state, flights.flights);
     let column = action_column::column(ui, viewport, state, turn.build, enabled);
     let controls = turn::controls(ui, viewport, state, turn, enabled);
-    let flying = flights_view::layer(ui, viewport, state, turn.seat, flights);
+    let flying = flights_view::layer(ui, viewport, state, turn.hand, flights);
     let tooltip = turn.spot.map(|spot| {
         let player = turn.seat.player(state);
         tooltip::view(ui, viewport, state, player, spot)
     });
-    let layers = [scores, column, controls].into_iter().chain(front);
-    let layers = layers.chain([flying]).chain(tooltip);
+    let layers = [scores, column, controls].into_iter().chain(dialog);
+    let layers = layers.chain([hand, flying]).chain(tooltip);
     screen.children(ui, layers)
 }
 

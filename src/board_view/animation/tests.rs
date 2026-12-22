@@ -95,15 +95,6 @@ fn each_granted_card_flies_one_after_the_other_and_lands() {
 }
 
 #[test]
-fn a_flight_goes_to_the_hand_of_the_player_at_the_screen_and_the_scoreboard_otherwise() {
-    let mut flights = Flights::default();
-    flights.start(&[granted(2, Resource::Sheep, 1)]);
-    let flight = *flights.airborne().next().unwrap();
-    assert_eq!(flight.destination(PlayerId(2)), Destination::Hand);
-    assert_eq!(flight.destination(PlayerId(0)), Destination::Scoreboard);
-}
-
-#[test]
 fn arriving_cards_take_the_last_copies_of_their_resource_in_take_off_order() {
     let mut flights = Flights::default();
     flights.start(&[granted(0, Resource::Wheat, 2)]);

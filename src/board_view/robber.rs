@@ -23,6 +23,7 @@ use crate::rules::{
 };
 
 use super::hand::CardId;
+use super::hand_motion::DialogHand;
 use super::local_seat::LocalSeat;
 use super::pieces::{pick_pointer, PLACE_ACTION};
 use super::screens::{
@@ -248,13 +249,18 @@ impl RobberDialog {
         self.clone().following(state, seat)
     }
 
-    /// The only hand the dialog shows: the discarding player's, and none while the screen
-    /// changes hands.
-    #[cfg(test)]
-    fn shown_hand(&self, state: &GameState, seat: LocalSeat) -> Option<PlayerId> {
+    /// The only hand an open dialog shows: the discarding player's, and none while the
+    /// screen changes hands.
+    pub(super) fn hand(
+        &self,
+        state: &GameState,
+        seat: LocalSeat,
+        viewport: UiRect,
+    ) -> Option<DialogHand> {
         match self.followed(state, seat) {
-            Self::Discarding(hand) => Some(hand.player),
-            Self::Closed | Self::PassTo { .. } | Self::PassBack | Self::Outcome(_) => None,
+            Self::Discarding(hand) => Some(DialogHand::Shown(hand.shown(state, viewport))),
+            Self::PassTo { .. } | Self::PassBack => Some(DialogHand::Covered),
+            Self::Closed | Self::Outcome(_) => None,
         }
     }
 

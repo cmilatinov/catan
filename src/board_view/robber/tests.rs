@@ -8,6 +8,15 @@ use crate::rules::ResourceCounts;
 const HOT_SEAT: LocalSeat = LocalSeat::HotSeat;
 
 impl RobberDialog {
+    /// The only hand the dialog shows, if any.
+    fn shown_hand(&self, state: &GameState, seat: LocalSeat) -> Option<PlayerId> {
+        let viewport = viewport();
+        match self.hand(state, seat, viewport) {
+            Some(DialogHand::Shown(shown)) => Some(shown.player),
+            Some(DialogHand::Covered) | None => None,
+        }
+    }
+
     /// Clicks at a shared screen and applies the action the click asks for, as the session
     /// does.
     fn handle(&mut self, state: &mut GameState, click: RobberClick) {

@@ -1,5 +1,5 @@
-//! Draws the hand's layout: each card with its art, tilted and stacked as the layout
-//! places it, and dimmed while it cannot be played.
+//! Draws the hand's cards: each with its art, tilted and stacked, dimmed while it cannot be
+//! played and see-through as it leaves for the table.
 
 use calyx_engine::ui::{
     Border, EdgeInsets, PointerEvents, StylePatch, UiArena, UiColor, UiLength, UiNodeHandle,
@@ -8,7 +8,7 @@ use calyx_engine::ui::{
 
 use crate::rules::{DevelopmentCard, Resource};
 
-use super::super::hand::{CardFace, CardPlacement, HandLayout};
+use super::super::hand::{CardFace, DrawnCard};
 use super::super::style::{
     CARD_ART_TINT, CARD_DIMMED_TINT, CARD_FRAME, CARD_SELECTED, CARD_SELECTED_WIDTH, EDGE,
     EDGE_WIDTH,
@@ -23,14 +23,14 @@ const ART_CARD_HEIGHT: f32 = 993.0 / 1024.0;
 pub(in super::super) fn hand(
     ui: &mut UiArena,
     viewport: UiRect,
-    layout: &HandLayout,
+    cards: &[DrawnCard],
 ) -> UiNodeHandle {
     let root = ui
         .stack()
         .width(ui, UiLength::Px(viewport.width()))
         .height(ui, UiLength::Px(viewport.height()))
         .pointer_events(ui, PointerEvents::None);
-    for card in layout.paint_order() {
+    for card in cards {
         let nodes = [
             card_back(ui, card),
             card_node(ui, card),
@@ -46,11 +46,11 @@ pub(in super::super) fn hand(
 }
 
 /// The outline around a card selected for a dialog, tilted with the card.
-fn selected_outline(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
-    let scale = card.rect.height() / card.slot.height();
-    let width = CARD_SELECTED_WIDTH * scale;
-    let size = UiSize::new(card.rect.width() + width, card.rect.height() + width);
-    tilted(ui, centred(card.rect, size), card.rotation).style(
+fn selected_outline(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
+    let width = CARD_SELECTED_WIDTH * card.scale;
+    let rect = card.pose.rect;
+    let size = UiSize::new(rect.width() + width, rect.height() + width);
+    tilted(ui, card, centred(rect, size)).style(
         ui,
         StylePatch {
             border: Some(Border::solid(CARD_SELECTED, width)),
@@ -60,13 +60,13 @@ fn selected_outline(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
 }
 
 /// The card's square of frame colour, which fills the rounded corners of its art.
-fn card_back(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
+fn card_back(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
     let background = Some(if card.dimmed {
         dimmed(CARD_FRAME)
     } else {
         CARD_FRAME
     });
-    tilted(ui, card.rect, card.rotation).style(
+    tilted(ui, card, card.pose.rect).style(
         ui,
         StylePatch {
             background,
@@ -76,8 +76,8 @@ fn card_back(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
 }
 
 /// The thin border around a card.
-fn card_edge(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
-    tilted(ui, card.rect, card.rotation).style(
+fn card_edge(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
+    tilted(ui, card, card.pose.rect).style(
         ui,
         StylePatch {
             border: Some(Border::solid(EDGE, EDGE_WIDTH)),
@@ -129,23 +129,24 @@ fn development_art(card: DevelopmentCard) -> &'static str {
 }
 
 /// A card drawn from its art texture, which reaches past the card on every side.
-fn card_node(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
-    let texture_rect = art_rect(card.rect);
+fn card_node(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
+    let texture_rect = art_rect(card.pose.rect);
     let size = texture_rect.size();
-    let node = tilted(ui, texture_rect, card.rotation);
+    let node = tilted(ui, card, texture_rect);
     let tint = if card.dimmed {
         CARD_DIMMED_TINT
     } else {
         CARD_ART_TINT
     };
     let image = ui
-        .image(art(card.id.face))
+        .image(art(card.face))
         .width(ui, UiLength::Px(size.width))
         .height(ui, UiLength::Px(size.height))
         .style(
             ui,
             StylePatch {
                 text_color: Some(tint),
+                opacity: Some(card.opacity),
                 pointer_events: Some(PointerEvents::None),
                 ..Default::default()
             },
@@ -153,16 +154,17 @@ fn card_node(ui: &mut UiArena, card: &CardPlacement) -> UiNodeHandle {
     node.child(ui, image)
 }
 
-/// A stack over `rect`, tilted clockwise by `rotation` radians about its centre.
-fn tilted(ui: &mut UiArena, rect: UiRect, rotation: f32) -> UiNodeHandle {
+/// A stack over `rect`, a part of `card`, with the card's tilt and opacity.
+fn tilted(ui: &mut UiArena, card: &DrawnCard, rect: UiRect) -> UiNodeHandle {
     let node = ui.stack();
     placed(ui, node, rect).style(
         ui,
         StylePatch {
             transform: Some(UiTransform {
-                rotate_z: rotation,
+                rotate_z: card.pose.rotation,
                 ..UiTransform::default()
             }),
+            opacity: Some(card.opacity),
             ..Default::default()
         },
     )
