@@ -1,6 +1,6 @@
 use super::*;
 
-/// The part of a 1920x1080 viewport left of a 640-pixel turn panel.
+/// A 1280-point wide part of a 1080-point high viewport.
 fn area() -> UiRect {
     UiRect::from_min_size(UiPoint::ZERO, UiSize::new(1280.0, 1080.0))
 }

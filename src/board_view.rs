@@ -33,6 +33,7 @@ mod style;
 #[cfg(test)]
 mod test_games;
 mod trade_hand;
+mod trade_tabs;
 use animation::Flights;
 use bank_trade::BankDialog;
 use card_drag::CardDrag;
@@ -42,7 +43,7 @@ use hand::{CardFace, CardId};
 use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use player_trade::TradeDialog;
 use robber::RobberFlow;
-use screens::{Dialogs, Lobby, TurnCommand, NEW_GAME};
+use screens::{Dialogs, HudPointer, HudSpot, Lobby, TurnCommand, NEW_GAME};
 
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
@@ -76,6 +77,8 @@ struct BoardSession {
     build: Option<Placement>,
     /// The card of the active player's hand under the pointer.
     hovered: Option<CardId>,
+    /// The part of the HUD under the pointer, whose tooltip shows.
+    spot: Option<HudSpot>,
     /// The produced cards on their way to their receivers.
     flights: Flights,
     /// The development card being dragged out of the hand or falling back into it.
@@ -92,6 +95,7 @@ impl BoardSession {
         self.pieces.animate(view.scene, seconds);
         self.drag.advance(seconds);
         self.hovered = self.hover(input);
+        self.spot = HudPointer::of(input).and_then(|pointer| HudSpot::at(&self.state, &pointer));
         if let Some(dice) = self.dice.advance(view.scene, seconds) {
             self.apply(&Action::roll(self.state.active_player(), dice));
             self.refresh_hints(view);
@@ -144,7 +148,7 @@ impl BoardSession {
     /// whether it took it: a press on a development card picks it up, and the card follows
     /// the pointer until it is let go.
     fn update_drag(&mut self, view: &mut BoardView<'_>, input: &Input) -> bool {
-        let Some(pointer) = screens::HudPointer::of(input) else {
+        let Some(pointer) = HudPointer::of(input) else {
             return self.drag.holding();
         };
         let button = input.action(PLACE_ACTION);
@@ -164,7 +168,7 @@ impl BoardSession {
     }
 
     /// Picks up the development card under `pointer`, if any.
-    fn grab(&mut self, pointer: &screens::HudPointer) -> bool {
+    fn grab(&mut self, pointer: &HudPointer) -> bool {
         let layout = screens::hand_layout(&self.state, pointer.viewport, self.hovered);
         match layout.card_at(pointer.at) {
             Some(card) if matches!(card.face, CardFace::Development(_)) => {
@@ -198,7 +202,7 @@ impl BoardSession {
         if let Some(card) = self.drag.card() {
             return Some(card);
         }
-        let pointer = screens::HudPointer::of(input)?;
+        let pointer = HudPointer::of(input)?;
         screens::hand_layout(&self.state, pointer.viewport, self.hovered).card_at(pointer.at)
     }
 
@@ -213,6 +217,7 @@ impl BoardSession {
             build: self.build,
             tumbling: self.dice.tumbling(),
             hovered: self.hovered,
+            spot: self.spot,
             arriving: self.flights.arriving(self.state.active_player()),
             drag: self.drag,
         };
@@ -363,6 +368,7 @@ impl BoardController {
             root,
             build: None,
             hovered: None,
+            spot: None,
             flights: Flights::default(),
             drag: CardDrag::default(),
         })

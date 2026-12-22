@@ -324,12 +324,16 @@ fn the_dialogs_sit_between_the_scoreboard_and_the_hand_at_nearly_full_size() {
     let (state, _, _) = tradeable_game();
     for size in [UiSize::new(1920.0, 1080.0), UiSize::new(1536.0, 864.0)] {
         let viewport = UiRect::from_min_size(UiPoint::ZERO, size);
-        let area = screens::above_hand(viewport, &state, WIDTH, HEIGHT);
+        let area = screens::above_hand(viewport, &state);
         let scoreboard = screens::scoreboard_rect(viewport, &state);
         assert!(area.min.y >= scoreboard.max.y || area.min.x >= scoreboard.max.x);
         assert!(area.max.y <= crate::board_view::hand::reach(viewport));
-        let scale = Screen::fit_scale(area, WIDTH, HEIGHT);
-        assert!(scale >= 0.9, "the dialog shrinks to {scale} at {size:?}");
+        let scale = Screen::fit_scale(viewport, area, WIDTH, HEIGHT);
+        let full = size.height / 1080.0;
+        assert!(
+            scale >= 0.9 * full,
+            "the dialog shrinks to {scale} at {size:?}"
+        );
     }
 }
 
@@ -342,4 +346,14 @@ fn the_hand_back_names_every_player_who_accepted() {
     assert_eq!(accepted_note(&state), "Player 2 accepted.");
     respond(&mut dialog, &mut state, SECOND, TradeClick::Accept);
     assert_eq!(accepted_note(&state), "Player 2 and Player 3 accepted.");
+}
+
+#[test]
+fn the_bank_tab_leaves_the_offer_for_the_bank_trade() {
+    let (mut state, _, _) = tradeable_game();
+    let mut dialog = TradeDialog::Closed;
+    dialog.handle(&mut state, TradeClick::Open);
+    dialog.handle(&mut state, TradeClick::Bank);
+    assert_eq!(dialog, TradeDialog::Closed);
+    assert_eq!(TradeClick::Bank.id(), BANK_OPEN);
 }

@@ -375,7 +375,7 @@ fn the_discard_dialog_sits_between_the_scoreboard_and_the_hand() {
     // The HUD at 1920x1080 is 1536x864 points on a 125% display.
     for size in [UiSize::new(1920.0, 1080.0), UiSize::new(1536.0, 864.0)] {
         let viewport = UiRect::from_min_size(UiPoint::ZERO, size);
-        let area = discard::dialog_area(viewport, &state);
+        let area = screens::above_hand(viewport, &state);
         let centre = (area.min.x + area.max.x) * 0.5;
         assert_eq!(
             centre,
@@ -389,12 +389,16 @@ fn the_discard_dialog_sits_between_the_scoreboard_and_the_hand() {
         UiSize::new(1280.0, 720.0),
     ] {
         let viewport = UiRect::from_min_size(UiPoint::ZERO, size);
-        let area = discard::dialog_area(viewport, &state);
+        let area = screens::above_hand(viewport, &state);
         let scoreboard = screens::scoreboard_rect(viewport, &state);
         let clear_of_scoreboard = area.min.y >= scoreboard.max.y || area.min.x >= scoreboard.max.x;
         assert!(clear_of_scoreboard, "{area:?} overlaps {scoreboard:?}");
         assert!(area.max.y <= hand::reach(viewport));
-        let scale = Screen::fit_scale(area, 520.0, 300.0);
-        assert!(scale >= 0.9, "the dialog shrinks to {scale} at {size:?}");
+        let scale = Screen::fit_scale(viewport, area, 312.0, 206.0);
+        let full = size.height / 1080.0;
+        assert!(
+            scale >= 0.9 * full,
+            "the dialog shrinks to {scale} at {size:?}"
+        );
     }
 }

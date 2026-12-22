@@ -1,7 +1,7 @@
 //! Playing the active player's development cards, which they drag up out of their hand.
 //!
 //! A knight hands over to the robber move and road building to free road placement on the
-//! board, which the turn panel and `pieces` already handle. Year of plenty and monopoly
+//! board, which the prompt line and `pieces` already handle. Year of plenty and monopoly
 //! open a dialog first, where the player clicks resource cards in a row: two for year of
 //! plenty, the same one twice if they like, and one for monopoly. Every play goes through
 //! [`GameState::apply`], so only what the rules accept is played. Other players only ever
@@ -13,14 +13,20 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 use crate::rules::{Action, DevelopmentCard, Event, GameState, Phase, Resource, ResourceCounts};
 
 use super::hand::{CardFace, CardId};
-use super::screens::{dialog_title, resource_name, ResourceRow, RowCards, Screen};
-use super::style::{GOLD, LABEL, MUTED, NOTE, STATUS};
+use super::screens::{
+    dialog_title, resource_name, ResourceRow, RowCards, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
+};
+use super::style::{TextStyle, LABEL, NOTE};
 
-const WIDTH: f32 = 520.0;
-const ROW_TOP: f32 = 104.0;
-const ROW_CARD_WIDTH: f32 = 86.0;
-const BUTTON_HEIGHT: f32 = 42.0;
-const BUTTON_WIDTH: f32 = 150.0;
+const WIDTH: f32 = 372.0;
+const NOTE_TOP: f32 = 46.0;
+const ROW_TOP: f32 = 82.0;
+const ROW_CARD_WIDTH: f32 = 60.0;
+/// The top of the buttons under the resource row.
+const BUTTON_TOP: f32 = 170.0;
+const HEIGHT: f32 = BUTTON_TOP + BUTTON_HEIGHT + DIALOG_PADDING;
+const BUTTON_WIDTH: f32 = 104.0;
+const RESULT_HEIGHT: f32 = 140.0;
 
 /// The row year of plenty picks its cards from.
 const PLENTY_ROW: ResourceRow = ResourceRow {
@@ -255,14 +261,10 @@ fn monopoly(state: &mut GameState, resource: Resource) -> DialogView {
     DialogView::MonopolyTaken { resource, count }
 }
 
-/// The left edge of a resource row centred in the dialog.
-fn row_left() -> f32 {
-    (WIDTH - ResourceRow::width(ROW_CARD_WIDTH)) * 0.5
-}
-
-/// The top of the line under the resource row.
-fn below_row() -> f32 {
-    ROW_TOP + ResourceRow::height(ROW_CARD_WIDTH) + 16.0
+/// The line of text under the title.
+fn note(screen: &mut Screen<'_>, text: impl Into<String>, style: TextStyle) {
+    let width = WIDTH - 2.0 * DIALOG_PADDING;
+    screen.text([DIALOG_PADDING, NOTE_TOP, width, 24.0], text, style);
 }
 
 fn year_of_plenty_view(
@@ -271,66 +273,49 @@ fn year_of_plenty_view(
     state: &GameState,
     picked: ResourceCounts,
 ) -> UiNodeHandle {
-    let counter_top = below_row();
-    let buttons = counter_top + 38.0;
-    let height = buttons + BUTTON_HEIGHT + 24.0;
-    let mut screen = Screen::centered(ui, viewport, WIDTH, height);
-    screen.frame(WIDTH, height);
+    let mut screen = Screen::centered(ui, viewport, WIDTH, HEIGHT);
+    screen.frame(WIDTH, HEIGHT);
     dialog_title(&mut screen, state, state.active_player(), "Year of plenty");
     let count = state.year_of_plenty_count();
-    let note =
-        format!("Click {count} cards to take from the bank, the same one twice if you like.");
-    screen.text([25.0, 66.0, WIDTH - 50.0, 24.0], note, NOTE);
+    let text = format!(
+        "Take {count} cards from the bank · {} picked",
+        picked.total()
+    );
+    note(&mut screen, text, NOTE);
     let takes = |resource| can_pick(state, picked, resource);
     let row = RowCards {
         counts: Some(picked),
         takes: &takes,
     };
-    let at = UiPoint::new(row_left(), ROW_TOP);
+    let at = UiPoint::new(DIALOG_PADDING, ROW_TOP);
     screen.resource_row(PLENTY_ROW, at, ROW_CARD_WIDTH, row);
-    let complete = picked.total() == count;
-    screen.text(
-        [25.0, counter_top, WIDTH - 50.0, 24.0],
-        format!("Picked {} of {count}", picked.total()),
-        STATUS.coloured(if complete { GOLD } else { MUTED }),
-    );
-    back_button(&mut screen, buttons);
+    back_button(&mut screen);
     let clear = (picked.total() > 0).then(|| DialogButton::Clear.id());
     let middle = (WIDTH - BUTTON_WIDTH) * 0.5;
-    let clear_rect = [middle, buttons, BUTTON_WIDTH, BUTTON_HEIGHT];
+    let clear_rect = [middle, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT];
     screen.button(clear_rect, "Clear", clear.as_deref(), false);
     let action = Action::play_year_of_plenty(state.active_player(), picked);
     let take = state.check(&action).is_ok();
     let id = take.then(|| DialogButton::Take.id());
-    let take_rect = [
-        WIDTH - 25.0 - BUTTON_WIDTH,
-        buttons,
-        BUTTON_WIDTH,
-        BUTTON_HEIGHT,
-    ];
-    screen.button(take_rect, "Take cards", id.as_deref(), take);
+    let right = WIDTH - DIALOG_PADDING - BUTTON_WIDTH;
+    let take_rect = [right, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT];
+    screen.button(take_rect, "Take", id.as_deref(), take);
     screen.root
 }
 
 fn monopoly_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
-    let buttons = below_row();
-    let height = buttons + BUTTON_HEIGHT + 24.0;
-    let mut screen = Screen::centered(ui, viewport, WIDTH, height);
-    screen.frame(WIDTH, height);
+    let mut screen = Screen::centered(ui, viewport, WIDTH, HEIGHT);
+    screen.frame(WIDTH, HEIGHT);
     dialog_title(&mut screen, state, state.active_player(), "Monopoly");
-    screen.text(
-        [25.0, 66.0, WIDTH - 50.0, 24.0],
-        "Click a resource: every other player gives you all of theirs.",
-        NOTE,
-    );
+    note(&mut screen, "Take every card of one resource", NOTE);
     let takes = |_| true;
     let row = RowCards {
         counts: None,
         takes: &takes,
     };
-    let at = UiPoint::new(row_left(), ROW_TOP);
+    let at = UiPoint::new(DIALOG_PADDING, ROW_TOP);
     screen.resource_row(MONOPOLY_ROW, at, ROW_CARD_WIDTH, row);
-    back_button(&mut screen, buttons);
+    back_button(&mut screen);
     screen.root
 }
 
@@ -341,36 +326,23 @@ fn monopoly_taken_view(
     resource: Resource,
     count: u32,
 ) -> UiNodeHandle {
-    let height = 190.0;
-    let mut screen = Screen::centered(ui, viewport, WIDTH, height);
-    screen.frame(WIDTH, height);
+    let mut screen = Screen::centered(ui, viewport, WIDTH, RESULT_HEIGHT);
+    screen.frame(WIDTH, RESULT_HEIGHT);
     dialog_title(&mut screen, state, state.active_player(), "Monopoly");
     let cards = if count == 1 { "card" } else { "cards" };
-    screen.text(
-        [25.0, 70.0, WIDTH - 50.0, 26.0],
-        format!(
-            "Took {count} {} {cards} from the other players.",
-            resource_name(resource).to_lowercase()
-        ),
-        LABEL,
-    );
-    screen.button(
-        [25.0, height - 62.0, WIDTH - 50.0, BUTTON_HEIGHT],
-        "Done",
-        Some(&DialogButton::Close.id()),
-        true,
-    );
+    let resource = resource_name(resource).to_lowercase();
+    let text = format!("Took {count} {resource} {cards} from the other players");
+    note(&mut screen, text, LABEL);
+    let width = WIDTH - 2.0 * DIALOG_PADDING;
+    let rect = [DIALOG_PADDING, 84.0, width, BUTTON_HEIGHT];
+    screen.button(rect, "Done", Some(&DialogButton::Close.id()), true);
     screen.root
 }
 
 /// Leaves the dialog, keeping the card in the hand.
-fn back_button(screen: &mut Screen<'_>, y: f32) {
-    screen.button(
-        [25.0, y, BUTTON_WIDTH, BUTTON_HEIGHT],
-        "Back",
-        Some(&DialogButton::Back.id()),
-        false,
-    );
+fn back_button(screen: &mut Screen<'_>) {
+    let rect = [DIALOG_PADDING, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT];
+    screen.button(rect, "Back", Some(&DialogButton::Back.id()), false);
 }
 
 #[cfg(test)]

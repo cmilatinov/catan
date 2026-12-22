@@ -8,7 +8,8 @@ use crate::rules::{GameState, TileId};
 
 use super::super::animation::{flight_pose, CardPose, Destination, Flight, Flights};
 use super::super::hand::{CardFace, CardId, CardPlacement, HandLayout};
-use super::{hand_layout, hand_view, scoreboard_card};
+use super::scoreboard::landing_card;
+use super::{hand_layout, hand_view};
 
 /// The cards in the air and where their tiles are on screen.
 #[derive(Clone, Copy)]
@@ -66,7 +67,7 @@ fn landing(
             rotation: placed.rotation,
         },
         None => CardPose {
-            rect: scoreboard_card(viewport, flight.receiver),
+            rect: landing_card(viewport, flight.receiver),
             rotation: 0.0,
         },
     }

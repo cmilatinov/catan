@@ -2,13 +2,6 @@ use super::*;
 use crate::board_view::test_games::{after_setup, play_until};
 
 #[test]
-fn each_die_face_shows_its_number_of_pips() {
-    for face in 1..=6 {
-        assert_eq!(pips(face).len(), face as usize);
-    }
-}
-
-#[test]
 fn dice_show_only_once_the_active_player_rolled() {
     let state = after_setup(7);
     assert_eq!(rolled_this_turn(&state), None);
@@ -22,7 +15,7 @@ fn status_names_the_next_step() {
     let state = after_setup(7);
     assert_eq!(status(&state, idle(None)), "Roll the dice");
     let main = play_until(state, |state| state.phase() == Phase::Main).unwrap();
-    assert!(status(&main, idle(Some(Placement::City))).ends_with("spot for the city"));
+    assert!(status(&main, idle(Some(Placement::City))).ends_with(" · Place the city"));
 }
 
 #[test]
@@ -31,53 +24,92 @@ fn the_robber_move_asks_for_a_tile() {
         state.phase() == Phase::Robber(RobberStep::Move)
     })
     .expect("a 7 within 500 turns");
-    assert_eq!(
-        status(&moving, idle(None)),
-        "Move the robber to a highlighted tile"
-    );
+    assert_eq!(status(&moving, idle(None)), "Move the robber");
+}
+
+fn viewport(width: f32, height: f32) -> UiRect {
+    UiRect::from_min_size(UiPoint::ZERO, UiSize::new(width, height))
+}
+
+/// Whether the two rects share any space.
+fn overlap(one: UiRect, other: UiRect) -> bool {
+    one.min.x < other.max.x
+        && other.min.x < one.max.x
+        && one.min.y < other.max.y
+        && other.min.y < one.max.y
 }
 
 #[test]
-fn the_panel_sits_at_the_bottom_right_and_shrinks_to_fit() {
-    let frame = PanelFrame::new(1920.0, 1080.0);
-    assert_eq!(frame.scale, 1.0);
-    let middle_y = 1080.0 - MARGIN - HEIGHT * 0.5;
-    assert!(frame.contains(1920.0 - MARGIN - WIDTH * 0.5, middle_y));
-    assert!(!frame.contains(960.0, middle_y));
-    assert!(!frame.contains(1900.0, 500.0));
-
-    let narrow = PanelFrame::new(640.0, 360.0);
-    assert!(narrow.scale < 1.0);
-    assert!(narrow.origin.0 >= 320.0);
-    assert!(narrow.origin.1 + HEIGHT * narrow.scale <= 360.0);
+fn the_phase_button_is_alone_in_the_bottom_right() {
+    let phase = phase_rect(viewport(1920.0, 1080.0));
+    assert_eq!(phase.max, UiPoint::new(1920.0 - MARGIN, 1080.0 - MARGIN));
+    assert_eq!(phase.size(), UiSize::new(PHASE_WIDTH, PHASE_HEIGHT));
 }
 
 #[test]
-fn the_hand_fills_the_bottom_left_of_the_panel() {
-    let viewport = UiRect {
-        min: UiPoint::ZERO,
-        max: UiPoint::new(1920.0, 1080.0),
-    };
-    let frame = PanelFrame::new(1920.0, 1080.0);
-    let area = hand_area(viewport);
-    assert!(area.max.x < frame.origin.0);
-    assert_eq!(area.max.y, 1080.0);
+fn the_hud_parts_and_the_hand_keep_clear_of_each_other() {
     let state = after_setup(7);
-    let hand = hand_layout(&state, viewport, None);
-    let held = state.player(state.active_player()).hand.total();
-    assert_eq!(hand.cards.len(), held as usize);
-    assert!(hand
-        .cards
-        .iter()
-        .all(|card| card.rect.max.x < frame.origin.0));
+    let sizes = [viewport(1920.0, 1080.0), viewport(1280.0, 720.0)];
+    for viewport in sizes {
+        let scale = hud_scale(viewport);
+        let prompt = scaled(prompt_area(viewport), scale);
+        let trade = action_column::item_rect(viewport, ColumnItem::Trade);
+        assert!(trade.max.y < prompt.min.y);
+        assert!(!overlap(prompt, scaled(phase_rect(viewport), scale)));
+        let hand = hand_layout(&state, viewport, None);
+        let held = state.player(state.active_player()).hand.total();
+        assert_eq!(hand.cards.len(), held as usize);
+        assert!(hand.cards.iter().all(|card| !overlap(card.rect, prompt)));
+    }
 }
 
-/// The panel with no dice tumbling and `build` picked.
+#[test]
+fn a_click_on_any_hud_part_is_not_a_board_pick() {
+    let state = after_setup(7);
+    let viewport = viewport(1920.0, 1080.0);
+    let parts = [
+        scoreboard_rect(viewport, &state),
+        action_column::item_rect(viewport, ColumnItem::Trade),
+        phase_rect(viewport),
+        prompt_area(viewport),
+        hand_layout(&state, viewport, None).cards[0].rect,
+    ];
+    for part in parts {
+        let middle = UiPoint::new(
+            (part.min.x + part.max.x) * 0.5,
+            (part.min.y + part.max.y) * 0.5,
+        );
+        assert!(
+            on_hud(viewport, &state, middle),
+            "{part:?} lets clicks through"
+        );
+    }
+    assert!(!on_hud(viewport, &state, UiPoint::new(960.0, 540.0)));
+}
+
+#[test]
+fn the_prompt_box_follows_its_text_and_ends_with_the_phase_button() {
+    let viewport = viewport(1920.0, 1080.0);
+    let phase = phase_rect(viewport);
+    let short = prompt_rect(viewport, "Rolled 8");
+    assert_eq!(short.width(), phase.width());
+    let long = prompt_rect(viewport, "Rolled 7 · Players 2, 3, 4 discard");
+    assert!(long.width() > short.width() && long.width() < PROMPT_MAX_WIDTH);
+    let longest = prompt_rect(viewport, &"a".repeat(200));
+    assert_eq!(longest.width(), PROMPT_MAX_WIDTH);
+    for rect in [short, long, longest] {
+        assert_eq!(rect.max.x, phase.max.x);
+        assert!(rect.max.y < phase.min.y);
+    }
+}
+
+/// The view with no dice tumbling and `build` picked.
 fn idle(build: Option<Placement>) -> TurnView {
     TurnView {
         build,
         tumbling: false,
         hovered: None,
+        spot: None,
         arriving: ResourceCounts::default(),
         drag: CardDrag::default(),
     }
@@ -90,6 +122,7 @@ fn the_roll_waits_while_the_dice_tumble() {
         build: None,
         tumbling: true,
         hovered: None,
+        spot: None,
         arriving: ResourceCounts::default(),
         drag: CardDrag::default(),
     };

@@ -56,6 +56,7 @@ fn play_layout(
         build: None,
         tumbling: false,
         hovered: None,
+        spot: None,
         arriving: ResourceCounts::default(),
         drag: crate::board_view::card_drag::CardDrag::default(),
     };
@@ -138,6 +139,6 @@ fn a_card_flying_to_another_player_lands_on_their_scoreboard_row() {
     let flight = *flights.airborne().next().unwrap();
     let hand = hand_layout(&state, viewport(), None);
     let pose = landing(viewport(), &state, &flights, &hand, &flight);
-    assert_eq!(pose.rect, scoreboard_card(viewport(), other));
+    assert_eq!(pose.rect, landing_card(viewport(), other));
     assert_eq!(pose.rotation, 0.0);
 }
