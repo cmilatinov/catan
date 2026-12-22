@@ -49,7 +49,8 @@ EYE_HEIGHT = 1.9
 # The widest texture Calyx loads. At 1920 x 1080 the game shows about one pixel of it per
 # screen pixel.
 WIDTH = 8192
-# Where the fire stands in the game: degrees to the right of what the default camera faces.
+# Where the fire stands in the game: degrees from the scene's +Z axis towards +X. The table
+# scene turns its table and camera by the same angle, so they face the fire.
 FIRE_BEARING = 30.0
 
 
@@ -61,7 +62,7 @@ def main():
     panorama.set_up_cycles(options.width, options.samples)
     pixels = panorama.render()
     # The picture's centre column shows the fire. A Calyx sky's faces the scene's +X axis,
-    # 90 degrees right of the default view.
+    # 90 degrees from +Z.
     panorama.write_hdr(panorama.turned(pixels, 90.0 - FIRE_BEARING), options.out)
 
 

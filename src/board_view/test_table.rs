@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use calyx_engine::component::ComponentCamera;
+use calyx_engine::component::{ComponentCamera, ComponentTransform};
 use calyx_engine::net::Network;
 use calyx_engine::registries::Registries;
 use calyx_engine::runtime::HostCommand;
@@ -15,6 +15,7 @@ use calyx_engine::test_support::{
 };
 use calyx_engine::ui::{Theme, UiArena, UiInput, UiPoint, UiRect, UiRuntime, UiSize};
 use egui::{Event, PointerButton, Pos2};
+use nalgebra::UnitQuaternion;
 use nalgebra_glm::Vec3;
 
 use super::animation::screen_point;
@@ -116,15 +117,28 @@ impl Table {
         ))
     }
 
+    /// Turns the board about the vertical axis, as the table scene does.
+    pub(super) fn turn_board(&mut self, degrees: f32) {
+        let scene = self.runner.scene_mut();
+        scene.write_component::<ComponentTransform, _>(self.board, |component| {
+            component.transform.rotation =
+                UnitQuaternion::from_euler_angles(0.0, degrees.to_radians(), 0.0);
+        });
+        self.step();
+    }
+
     /// Where the runner's screen shows `point` of the board's top.
     pub(super) fn on_screen(&self, point: PlanePoint) -> Pos2 {
         let scene = self.runner.scene();
         let (object, camera) = scene.main_camera().expect("the table's camera");
         let size = UiSize::new(1280.0, 720.0);
+        let world = scene
+            .world_transform(self.board)
+            .transform_position(&Vec3::new(point.x, TILE_TOP, point.z));
         let at = screen_point(
             &camera.camera(size.width / size.height),
             &scene.world_transform(object),
-            Vec3::new(point.x, TILE_TOP, point.z),
+            world,
             size,
         )
         .expect("a point before the camera");
