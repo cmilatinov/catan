@@ -110,7 +110,7 @@ as `$env:CATAN_SEED = "7"`.
 #### Online game
 
 Host online on the main menu opens a lobby on UDP port 7878 and shows the address the
-others type under Join online. The host starts the game once 3 or 4 players are in, one
+others type under Join online. The host starts the game once 2 to 4 players are in, one
 per machine. These variables do the same without clicks:
 
 | Variable | Meaning |
@@ -118,7 +118,7 @@ per machine. These variables do the same without clicks:
 | `CATAN_HOST` | `1` hosts on port 7878, a number on that port, and an address such as `127.0.0.1:7878` on that one interface |
 | `CATAN_JOIN` | The host's address, `ip` or `ip:port` |
 | `CATAN_NAME` | The player's name, which must differ from everyone else's |
-| `CATAN_START` | On the host, starts the game once this many players are in: 3 or 4 |
+| `CATAN_START` | On the host, starts the game once this many players are in: 2 to 4 |
 
 A game of three on one machine takes three players, each started from its own terminal:
 

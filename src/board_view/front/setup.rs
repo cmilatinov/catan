@@ -1,22 +1,23 @@
-//! The local game's setup: 3 or 4 players, each with a typed name and a colour.
+//! The local game's setup: 2 to 4 players, each with a typed name and a colour.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiPoint, UiRect};
 
+use crate::rules::game::{MAX_PLAYERS, MIN_PLAYERS};
 use crate::rules::{PlayerColour, PlayerId, Seat};
 
 use super::super::screens::{
     colour_name, ButtonRole, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
 };
-use super::super::style::{CAPTION, FOREGROUND, TITLE};
+use super::super::style::{CAPTION, FOREGROUND, NOTE, TITLE};
 use super::colours::{ColourRow, COLOUR_SIDE};
 use super::NAME_MAX_CHARS;
 
 pub(super) const START: &str = "setup-start";
 pub(super) const BACK: &str = "setup-back";
 
-const FEWEST_PLAYERS: usize = 3;
-const MOST_PLAYERS: usize = 4;
+/// How many play until the player picks another number.
+const USUAL_PLAYERS: usize = 3;
 
 const WIDTH: f32 = 420.0;
 const ROWS_TOP: f32 = 68.0;
@@ -24,9 +25,13 @@ const ROW_STEP: f32 = 42.0;
 const ROW_HEIGHT: f32 = COLOUR_SIDE;
 const NAME_WIDTH: f32 = 180.0;
 const COLOURS_LEFT: f32 = 214.0;
+/// The left edge of the first player count button, which ends the row level with the
+/// colours below.
+const COUNTS_LEFT: f32 = 290.0;
+const COUNT_STEP: f32 = 38.0;
 
 /// The players of the next local game. All four seats keep their name and colour while
-/// only three play.
+/// fewer play.
 pub(in super::super) struct Setup {
     seats: Vec<Seat>,
     playing: usize,
@@ -37,7 +42,7 @@ impl Default for Setup {
     fn default() -> Self {
         let seats = PlayerColour::ALL
             .into_iter()
-            .take(MOST_PLAYERS)
+            .take(MAX_PLAYERS)
             .map(|colour| Seat {
                 colour,
                 name: String::new(),
@@ -45,7 +50,7 @@ impl Default for Setup {
             .collect();
         Self {
             seats,
-            playing: FEWEST_PLAYERS,
+            playing: USUAL_PLAYERS,
             start_failed: false,
         }
     }
@@ -105,7 +110,7 @@ impl Setup {
     }
 
     pub(super) fn update(&mut self, input: &Input) {
-        for count in FEWEST_PLAYERS..=MOST_PLAYERS {
+        for count in MIN_PLAYERS..=MAX_PLAYERS {
             if input.hud_clicked(&count_id(count)) {
                 self.set_playing(count);
             }
@@ -128,9 +133,12 @@ impl Setup {
         let mut screen = Screen::beside_board(ui, viewport, WIDTH, height);
         screen.frame(WIDTH, height);
         screen.text([DIALOG_PADDING, 16.0, 180.0, 34.0], "Local game", TITLE);
-        for (index, count) in (FEWEST_PLAYERS..=MOST_PLAYERS).enumerate() {
-            let rect = [COLOURS_LEFT + 95.0 * index as f32, 16.0, 91.0, ROW_HEIGHT];
-            let label = format!("{count} players");
+        let players = [COLOURS_LEFT, 16.0, COUNTS_LEFT - COLOURS_LEFT, ROW_HEIGHT];
+        screen.text(players, "Players", NOTE);
+        for (index, count) in (MIN_PLAYERS..=MAX_PLAYERS).enumerate() {
+            let left = COUNTS_LEFT + COUNT_STEP * index as f32;
+            let rect = [left, 16.0, COLOUR_SIDE, ROW_HEIGHT];
+            let label = count.to_string();
             let selected = count == self.playing;
             let role = ButtonRole::Choice { chosen: selected };
             screen.button(rect, &label, Some(&count_id(count)), role);
@@ -195,6 +203,7 @@ fn colour_id(player: PlayerId, colour: PlayerColour) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::{GameState, Seed};
 
     const FIRST: PlayerId = PlayerId(0);
     const SECOND: PlayerId = PlayerId(1);
@@ -230,6 +239,15 @@ mod tests {
             <= 1));
         setup.set_playing(3);
         assert_eq!(setup.players().len(), 3);
+    }
+
+    #[test]
+    fn two_players_can_start_a_game() {
+        let mut setup = Setup::default();
+        setup.set_playing(2);
+        assert_eq!(names(&setup), ["Player 1", "Player 2"]);
+        let game = GameState::with_seats(&setup.players(), Seed(7));
+        assert_eq!(game.map(|game| game.players().len()), Ok(2));
     }
 
     #[test]

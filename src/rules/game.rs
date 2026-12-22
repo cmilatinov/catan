@@ -29,7 +29,7 @@ use super::hex::{CornerId, EdgeId, HexGrid, TileId};
 use super::rng::{Rng, Seed, ThrowSeed};
 
 /// The fewest players a game takes.
-pub const MIN_PLAYERS: usize = 3;
+pub const MIN_PLAYERS: usize = 2;
 /// The most players a game takes.
 pub const MAX_PLAYERS: usize = 4;
 /// Roads each player starts with.
@@ -919,7 +919,7 @@ impl std::error::Error for Rejection {}
 /// Why a new game could not be created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NewGameError {
-    /// A game takes 3 or 4 players.
+    /// A game takes 2 to 4 players.
     PlayerCount(usize),
     /// Two players picked the same colour.
     DuplicateColour(PlayerColour),
@@ -1474,7 +1474,7 @@ impl GameState {
     }
 }
 
-/// A game takes 3 or 4 players, each with a different colour.
+/// A game takes 2 to 4 players, each with a different colour.
 fn check_colours(colours: &[PlayerColour]) -> Result<(), NewGameError> {
     if !(MIN_PLAYERS..=MAX_PLAYERS).contains(&colours.len()) {
         return Err(NewGameError::PlayerCount(colours.len()));

@@ -204,17 +204,18 @@ mod tests {
     #[test]
     fn the_status_says_what_the_lobby_waits_for() {
         let two = players(&["Ann", "Bob"]);
-        assert_eq!(status_line(&two[..1], true), "Waiting for 2 more players.");
-        assert_eq!(status_line(&two, false), "Waiting for 1 more player.");
+        assert_eq!(status_line(&two[..1], true), "Waiting for 1 more player.");
+        assert_eq!(status_line(&two, true), "Ready to start.");
         let three = players(&["Ann", "Bob", "Cleo"]);
         assert_eq!(status_line(&three, true), "Ready to start.");
         assert_eq!(status_line(&three, false), "Waiting for Ann to start.");
     }
 
     #[test]
-    fn a_game_starts_with_three_or_four_players() {
+    fn a_game_starts_with_two_to_four_players() {
         let four = players(&["Ann", "Bob", "Cleo", "Dan"]);
-        assert!(!can_start(&four[..2]));
+        assert!(!can_start(&four[..1]));
+        assert!(can_start(&four[..2]));
         assert!(can_start(&four[..3]));
         assert!(can_start(&four));
     }
