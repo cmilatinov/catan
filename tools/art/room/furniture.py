@@ -31,6 +31,21 @@ def rug(palette, pattern, frame, size):
     fringe.finish()
 
 
+# The rolled arms of an armchair, as cushions. The left one mirrors this middle.
+ARM = Vector((0.355, 0.01, 0.615))
+ARM_SIZE = Vector((0.19, 0.78, 0.155))
+ARM_ROUNDNESS = 2.6
+
+
+def arm_front(side, angle):
+    """Where a stud of the ring on an arm's rounded front sits on the leather."""
+    across, up = 0.75 * math.cos(angle), 0.75 * math.sin(angle)
+    left = 1 - abs(across) ** ARM_ROUNDNESS - abs(up) ** ARM_ROUNDNESS
+    out = left ** (1 / ARM_ROUNDNESS)
+    half = ARM_SIZE / 2
+    return Vector((side * ARM.x + across * half.x, ARM.y + out * half.y, ARM.z + up * half.z))
+
+
 def armchair(palette, frame, pillow):
     """A leather club chair with rolled arms and a wing back."""
     hide = Builder("armchair", palette.leather, frame, seed=round(frame.translation.x * 10))
@@ -41,19 +56,14 @@ def armchair(palette, frame, pillow):
     hide.cushion((0, -0.235, 0.74), (0.52, 0.15, 0.60), 4, lean, 0.012)
     for side in (-1, 1):
         hide.cushion((side * 0.345, 0.0, 0.42), (0.15, 0.74, 0.40), 7)
-        hide.cushion((side * 0.355, 0.01, 0.615), (0.19, 0.78, 0.155), 2.6)
+        hide.cushion((side * ARM.x, ARM.y, ARM.z), ARM_SIZE, ARM_ROUNDNESS)
         wing = lean @ Matrix.Rotation(math.radians(side * 14), 4, "Z")
         hide.cushion((side * 0.33, -0.27, 0.88), (0.09, 0.28, 0.46), 4, wing)
     hide.finish(smooth=True)
     studs = Builder("armchair studs", palette.brass, frame)
     for side in (-1, 1):
         for step in range(12):
-            angle = math.tau * step / 12
-            studs.ball(
-                (side * 0.355 + 0.075 * math.cos(angle), 0.392, 0.615 + 0.058 * math.sin(angle)),
-                0.006,
-                8,
-            )
+            studs.ball(arm_front(side, math.tau * step / 12), 0.006, 8)
     studs.finish(smooth=True)
     feet = Builder("armchair feet", palette.panel, frame)
     for x in (-0.33, 0.33):

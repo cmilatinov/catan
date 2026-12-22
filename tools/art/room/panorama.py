@@ -88,21 +88,6 @@ def read_hdr(path):
     return values.reshape(height, width, -1)[..., :3].copy()
 
 
-def softened(pixels, degrees):
-    """Blurs by a Gaussian whose deviation is `degrees` everywhere on the sphere."""
-    height, width, _ = pixels.shape
-    deviation = degrees * width / 360.0
-    if deviation < 0.05:
-        return pixels
-    reach = math.ceil(deviation * 3)
-    offsets = numpy.arange(-reach, reach + 1)
-    weights = numpy.exp(-0.5 * (offsets / deviation) ** 2)
-    weights /= weights.sum()
-    padded = numpy.pad(pixels, ((reach, reach), (0, 0), (0, 0)), "edge")
-    down = sum(w * padded[reach + o : reach + o + height] for o, w in zip(offsets, weights))
-    return sum(w * numpy.roll(down, int(o), axis=1) for o, w in zip(offsets, weights))
-
-
 def turned(pixels, degrees):
     """Turns the picture so its centre column shows what lay `degrees` to the right."""
     return numpy.roll(pixels, -round(pixels.shape[1] * degrees / 360.0), axis=1)

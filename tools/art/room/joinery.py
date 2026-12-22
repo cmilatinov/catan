@@ -131,14 +131,17 @@ def window(palette, frame):
 
 def settled_snow(palette, frame, ledges):
     drifts = Builder("window snow", palette.snow, frame)
-    pane = WINDOW_WIDTH / 6
+    bar = WINDOW_WIDTH / 6
+    edge = WINDOW_WIDTH / 2 - 0.07
+    panes = [
+        (-edge, -bar - 0.012), (-bar + 0.012, -0.035), (0.035, bar - 0.012), (bar + 0.012, edge)
+    ]
     for z in ledges:
-        for index in range(-3, 3):
-            left = index * pane + 0.014
+        for left, right in panes:
             depth = drifts.random.uniform(0.012, 0.034)
 
-            def drift(u, v, left=left, z=z, depth=depth):
-                x = left + u * (pane - 0.028)
+            def drift(u, v, left=left, right=right, z=z, depth=depth):
+                x = left + u * (right - left)
                 sag = depth * (0.35 + 0.65 * abs(2 * u - 1) ** 2.0)
                 return Vector((x, -0.125 - 0.012 * math.cos(v * math.pi), z + 0.01 + v * sag))
 
