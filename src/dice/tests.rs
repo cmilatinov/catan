@@ -181,6 +181,20 @@ fn a_recording_replays_to_the_same_faces() {
 }
 
 #[test]
+fn between_two_physics_steps_the_dice_are_part_of_the_way() {
+    let tray = DiceTray::beside_board();
+    let recording = throw_dice(&registries(), &tray, ThrowSeed { value: 11 }).recording;
+    let step = 1.0 / DiceRecording::STEPS_PER_SECOND;
+    let (from, to) = (recording.frames()[10].first, recording.frames()[11].first);
+    let halfway = recording.frame_at(10.5 * step).unwrap().first;
+    let middle = (from.position + to.position) * 0.5;
+    assert!((halfway.position - middle).norm() < 1.0e-3);
+    let turn = from.rotation.angle_to(&to.rotation);
+    assert!((from.rotation.angle_to(&halfway.rotation) - turn * 0.5).abs() < 1.0e-3);
+    assert!((halfway.rotation.angle_to(&to.rotation) - turn * 0.5).abs() < 1.0e-3);
+}
+
+#[test]
 fn bytes_that_are_not_a_recording_are_refused() {
     let recording = DiceRecording::from_bytes(&DiceRecording::default().to_bytes());
     assert_eq!(recording, Ok(DiceRecording::default()));
