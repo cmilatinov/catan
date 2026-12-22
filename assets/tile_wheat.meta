@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "b296f762-e965-5e75-84e1-fe69d9fc583d",
+    "name": "tile_wheat",
+    "display_name": "tile_wheat",
+    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+  },
+  "inner": []
+}

@@ -24,6 +24,8 @@ class Paint:
     grain: str
     relief: float = 1.0
     wear: float = 1.0
+    # How strongly the paint's tone varies with the brush and the grain.
+    variation: float = 1.0
 
 
 WALL = Paint("wall", tone=0.82, roughness=0.50, grain="Z")
@@ -34,6 +36,15 @@ CHIMNEY = Paint("chimney", tone=1.0, roughness=0.50, grain="Z")
 RECESS = Paint("recess", tone=0.17, roughness=0.62, grain="Z", wear=0.0)
 ROAD = Paint("road", tone=0.78, roughness=0.46, grain="X")
 ROBBER = Paint("robber", tone=0.70, roughness=0.33, grain="Z", relief=0.45, wear=0.7)
+PLAIN_WALL = Paint(
+    "plain_wall", tone=0.84, roughness=0.46, grain="Z", relief=0.2, wear=0.5, variation=0.25
+)
+PLAIN_ROOF = Paint(
+    "plain_roof", tone=0.60, roughness=0.42, grain="Y", relief=0.2, wear=0.5, variation=0.25
+)
+PLAIN_CHIMNEY = Paint(
+    "plain_chimney", tone=1.0, roughness=0.46, grain="Z", relief=0.2, wear=0.0, variation=0.25
+)
 
 GRAIN_STRETCH = 0.07
 
@@ -130,9 +141,13 @@ def painted_wood(graph, paint):
     pores = graph.span(fibres, 0.60, 0.72)
     worn = graph.math("MULTIPLY", worn_edges(graph, blotches), paint.wear)
 
-    tone = graph.math("MULTIPLY", paint.tone, graph.span(strokes, 0.3, 0.7, 0.90, 1.06))
-    tone = graph.math("MULTIPLY", tone, graph.span(blotches, 0.3, 0.7, 0.93, 1.04))
-    tone = graph.math("MULTIPLY", tone, graph.span(pores, 0.0, 1.0, 1.0, 0.86))
+    def vary(shade):
+        return 1.0 + (shade - 1.0) * paint.variation
+
+    brushed = graph.span(strokes, 0.3, 0.7, vary(0.90), vary(1.06))
+    tone = graph.math("MULTIPLY", paint.tone, brushed)
+    tone = graph.math("MULTIPLY", tone, graph.span(blotches, 0.3, 0.7, vary(0.93), vary(1.04)))
+    tone = graph.math("MULTIPLY", tone, graph.span(pores, 0.0, 1.0, vary(1.0), vary(0.86)))
     tone = graph.math("MULTIPLY", tone, crevices(graph))
     tone = graph.mix(graph.math("MULTIPLY", worn, 0.75), tone, WORN_TONE)
 

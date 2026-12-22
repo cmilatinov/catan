@@ -9,8 +9,19 @@ import numpy as np
 from mathutils import Vector
 from mathutils.geometry import tessellate_polygon
 
-from shapes import Part, ball, fbm, grid, lathe, lumpy_ball, mix, rgb, smoothstep, triangles
-from terrains import wheat_ear
+from shapes import (
+    Part,
+    ball,
+    fbm,
+    grid,
+    joined,
+    lathe,
+    lumpy_ball,
+    mix,
+    rgb,
+    smoothstep,
+    triangles,
+)
 
 FONT = "Inter.woff2"
 TOKEN_NUMBERS = (2, 3, 4, 5, 6, 8, 9, 10, 11, 12)
@@ -210,6 +221,19 @@ def pine_symbol():
         rise = 0.010 + 0.007 * index
         parts.append(slab(outline, -0.02, rise, 0.006, PALE * (0.86 + 0.07 * index)))
     return parts
+
+
+def wheat_ear():
+    """An ear lying along X: two rows of grains with a bright tip."""
+    parts = []
+    points, faces = ball(1)
+    for step in range(6):
+        for side in (-1, 1):
+            colour = mix(rgb("#d99a1f"), rgb("#f6cf62"), step / 5.0)
+            grain = Part.new(points, faces, colour, 0.7)
+            at = (step * 0.3 - 0.75, side * 0.14, 0.1)
+            parts.append(grain.placed(at, turn=side * 0.45, scale=(0.25, 0.13, 0.13)))
+    return joined(parts)
 
 
 def wheat_symbol():
