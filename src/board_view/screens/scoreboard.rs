@@ -16,7 +16,7 @@ use super::turn::TurnView;
 use super::{color_swatch, corners, hud_scale, scaled, Align, Screen, MARGIN};
 
 /// The board's width and the height of one row, in HUD units.
-const WIDTH: f32 = 220.0;
+pub(super) const WIDTH: f32 = 220.0;
 const ROW_HEIGHT: f32 = 36.0;
 const PADDING: f32 = 12.0;
 const SWATCH_SIZE: f32 = 12.0;

@@ -35,6 +35,7 @@ impl GameState {
     pub(super) fn roll(&mut self, player: PlayerId, dice: Dice) -> Vec<Event> {
         self.rng.throw_seed();
         self.last_roll = Some(dice);
+        self.roll_counts.add(dice);
         let mut events = vec![Event::DiceRolled { player, dice }];
         if dice.total() == ROBBER_ROLL {
             self.start_robber();

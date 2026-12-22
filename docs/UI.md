@@ -15,6 +15,7 @@ role and never a color of its own, so the look changes in one place.
 | `SECONDARY` | Actions that stand back |
 | `MUTED` | A highlighted row or a chosen option; its foreground is for quiet text |
 | `DESTRUCTIVE` | An action that declines or deletes, under the pointer |
+| `CHART_BAR`, `CHART_EXPECTED` | A bar of a chart, and the bar behind it for the count to expect. The one bar that matters now takes `PRIMARY` |
 | `BORDER`, `RING` | The edge of a panel, and the outline of what is chosen or hovered |
 
 `PRIMARY` is a golden yellow, the one warm color on the navy panels. There is no second
