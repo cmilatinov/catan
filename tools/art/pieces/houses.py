@@ -7,6 +7,8 @@ import paint
 from scene import add_mesh, add_modifier, apply_modifiers, join, remove, soften
 
 EDGE = 0.007
+# The settlement's edges are rounder, as on a moulded piece.
+SOFT_EDGE = 0.012
 RECESS_DEPTH = 0.028
 # How far the shingle courses stand off the slope at their lower edge, which slants back as
 # far: a square step would be a dark line too thin to draw cleanly from the game's camera.
@@ -85,6 +87,7 @@ class Opening:
 
 
 def settlement():
+    """A plain moulded house: walls, a smooth roof, one chimney and one door."""
     house = House(
         x=0.0,
         y=0.0,
@@ -94,20 +97,20 @@ def settlement():
         ridge=0.392,
         ridge_axis="Y",
         side_overhang=0.040,
-        gable_overhang=0.032,
-        courses=3,
+        gable_overhang=0.030,
+        courses=1,
     )
-    openings = [
-        Opening("-Y", wall=-0.16, centre=0.0, foot=0.022, width=0.078, height=0.128),
-        Opening("-Y", wall=-0.16, centre=0.0, foot=0.200, width=0.052, height=0.050),
-        *side_windows(house, offsets=(-0.075, 0.075)),
-    ]
-    parts = [
-        *gabled(house, openings),
-        plinth(house),
-        *chimney(Box(x=0.082, y=-0.012, foot=0.20, width=0.086, depth=0.092, height=0.275)),
-    ]
-    return join(parts)
+    door = Opening("-Y", wall=-0.16, centre=0.0, foot=0.0, width=0.090, height=0.130)
+    stack = Box(x=0.080, y=0.010, foot=0.20, width=0.104, depth=0.112, height=0.262)
+    chimney_block = box("chimney", stack, paint.PLAIN_CHIMNEY)
+    soften(chimney_block, SOFT_EDGE, segments=3)
+    return join(
+        [
+            walls(house, [door], paint.PLAIN_WALL, SOFT_EDGE),
+            roof(house, paint.PLAIN_ROOF, SOFT_EDGE),
+            chimney_block,
+        ]
+    )
 
 
 def city():
@@ -163,29 +166,25 @@ def city():
     return join(parts)
 
 
-def side_windows(house, offsets):
-    half = house.width * 0.5
-    return [
-        Opening(facing, wall, centre=offset, foot=0.062, width=0.056, height=0.066)
-        for facing, wall in (("-X", -half), ("+X", half))
-        for offset in offsets
-    ]
-
-
 def gabled(house, openings):
     """The walls with `openings` cut in, their sills, and the roof over them."""
     sills = [sill(opening) for opening in openings if opening.foot > 0.04]
-    return [walls(house, openings), roof(house), ridge_cap(house), *sills]
+    return [
+        walls(house, openings, paint.WALL, EDGE * 0.8, segments=1),
+        roof(house, house.roof_paint(), EDGE * 0.7),
+        ridge_cap(house),
+        *sills,
+    ]
 
 
-def walls(house, openings):
+def walls(house, openings, coat, edge, segments=2):
     half = house.width * 0.5
     # The gable tucks under the roof, which is thicker than this gap.
     peak = house.ridge - ROOF_THICKNESS * 0.8
     eaves = house.eaves - ROOF_THICKNESS * 0.2
     profile = [(-half, 0.0), (half, 0.0), (half, eaves), (0.0, peak), (-half, eaves)]
-    body = extrude("walls", house, profile, house.length, paint.WALL)
-    cutters = [cutter(opening) for opening in openings]
+    body = extrude("walls", house, profile, house.length, coat)
+    cutters = [cutter(opening, coat) for opening in openings]
     body.data.materials.append(paint.material(paint.RECESS))
     for cut in cutters:
         add_modifier(
@@ -199,19 +198,20 @@ def walls(house, openings):
     apply_modifiers(body)
     for cut in cutters:
         remove(cut)
-    soften(body, EDGE * 0.8, segments=1)
+    soften(body, edge, segments)
     return body
 
 
-def cutter(opening):
+def cutter(opening, coat):
     """The box an opening is cut with. Only the wall it leaves at the back is dark: the
     sides stay the wall's tone, so they catch the light."""
     ends = SIDE_ENDS if opening.facing in ("+X", "-X") else FRONT_ENDS
-    return box("opening", opening.box(RECESS_DEPTH), paint.WALL, dark=ends)
+    return box("opening", opening.box(RECESS_DEPTH), coat, dark=ends)
 
 
-def roof(house):
-    """Overlapping courses of shingles down both slopes, as one solid."""
+def roof(house, coat, edge):
+    """Both slopes as one solid: overlapping courses of shingles, or smooth with one course."""
+    lip = COURSE_LIP if house.courses > 1 else 0.0
     run = house.width * 0.5 + house.side_overhang
     pitch = (house.ridge - house.eaves) / (house.width * 0.5)
     drop = run * pitch
@@ -229,7 +229,7 @@ def roof(house):
         end = length * (course + 1) / house.courses
         if course > 0:
             slope.append(on_slope(start + COURSE_LIP, 0.0))
-        slope.append(on_slope(end, COURSE_LIP))
+        slope.append(on_slope(end, lip))
     slope.append(on_slope(length, -ROOF_THICKNESS))
     under_ridge = (0.0, house.ridge - ROOF_THICKNESS / out[1])
     mirrored = [(-across, height) for across, height in reversed(slope)]
@@ -239,9 +239,9 @@ def roof(house):
         house,
         list(reversed(profile)),
         house.length + house.gable_overhang * 2,
-        house.roof_paint(),
+        coat,
     )
-    soften(made, EDGE * 0.7)
+    soften(made, edge)
     return made
 
 
