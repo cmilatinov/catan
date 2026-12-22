@@ -19,6 +19,9 @@ use super::super::style::{
 const ART_CARD_WIDTH: f32 = 848.0 / 1024.0;
 const ART_CARD_HEIGHT: f32 = 993.0 / 1024.0;
 
+/// The exponent that turns a stored colour into linear light.
+const GAMMA: f32 = 2.2;
+
 /// The hand as a full-viewport layer, cards back to front.
 pub(in super::super) fn hand(
     ui: &mut UiArena,
@@ -53,7 +56,7 @@ fn selected_outline(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
     tilted(ui, card, centred(rect, size)).style(
         ui,
         StylePatch {
-            border: Some(Border::solid(CARD_SELECTED, width)),
+            border: Some(Border::solid(faded(CARD_SELECTED, card.opacity), width)),
             ..Default::default()
         },
     )
@@ -61,15 +64,15 @@ fn selected_outline(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
 
 /// The card's square of frame colour, which fills the rounded corners of its art.
 fn card_back(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
-    let background = Some(if card.dimmed {
+    let frame = if card.dimmed {
         dimmed(CARD_FRAME)
     } else {
         CARD_FRAME
-    });
+    };
     tilted(ui, card, card.pose.rect).style(
         ui,
         StylePatch {
-            background,
+            background: Some(faded(frame, card.opacity)),
             ..Default::default()
         },
     )
@@ -80,7 +83,7 @@ fn card_edge(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
     tilted(ui, card, card.pose.rect).style(
         ui,
         StylePatch {
-            border: Some(Border::solid(EDGE, EDGE_WIDTH)),
+            border: Some(Border::solid(faded(EDGE, card.opacity), EDGE_WIDTH)),
             ..Default::default()
         },
     )
@@ -95,6 +98,20 @@ fn dimmed(colour: UiColor) -> UiColor {
         channel(colour.b, CARD_DIMMED_TINT.b),
         colour.a,
     )
+}
+
+/// `colour` made see-through. The HUD scales a see-through colour in linear light but blends
+/// it as stored, which brightens it, so it is darkened here by as much.
+fn faded(colour: UiColor, opacity: f32) -> UiColor {
+    let shade = opacity.powf(1.0 - 1.0 / GAMMA);
+    let channel = |value: u8| (f32::from(value) * shade).round() as u8;
+    UiColor::rgba(
+        channel(colour.r),
+        channel(colour.g),
+        channel(colour.b),
+        colour.a,
+    )
+    .with_alpha(opacity)
 }
 
 /// The texture key of a card's art.
@@ -144,8 +161,7 @@ fn card_node(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
         .style(
             ui,
             StylePatch {
-                text_color: Some(tint),
-                opacity: Some(card.opacity),
+                text_color: Some(faded(tint, card.opacity)),
                 pointer_events: Some(PointerEvents::None),
                 ..Default::default()
             },
@@ -153,7 +169,7 @@ fn card_node(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
     node.child(ui, image)
 }
 
-/// A stack over `rect`, a part of `card`, with the card's tilt and opacity.
+/// A stack over `rect`, a part of `card`, with the card's tilt.
 fn tilted(ui: &mut UiArena, card: &DrawnCard, rect: UiRect) -> UiNodeHandle {
     let node = ui.stack();
     placed(ui, node, rect).style(
@@ -163,7 +179,6 @@ fn tilted(ui: &mut UiArena, card: &DrawnCard, rect: UiRect) -> UiNodeHandle {
                 rotate_z: card.pose.rotation,
                 ..UiTransform::default()
             }),
-            opacity: Some(card.opacity),
             ..Default::default()
         },
     )
@@ -203,3 +218,6 @@ fn centred(rect: UiRect, size: UiSize) -> UiRect {
     );
     UiRect::from_min_size(min, size)
 }
+
+#[cfg(test)]
+mod tests;
