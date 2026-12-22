@@ -16,7 +16,7 @@ use super::randomness;
 pub(super) struct OnlineGame {
     session: Option<OnlineSession>,
     /// Whether the environment's launch was already taken up, so leaving its game leads to
-    /// the start screen.
+    /// the menu.
     launched: bool,
     /// The number of players at which this host starts the match by itself.
     start_at: Option<u32>,
