@@ -868,11 +868,7 @@ impl BoardView<'_> {
             let data = board.tile(tile);
             let texture = tile_picture(data.terrain);
             let center = grid.tile_position(tile, TILE_RADIUS);
-            let maps = Maps {
-                base_color: Some(texture),
-                ..Default::default()
-            };
-            let material = self.material(texture, maps, [1.0; 4])?;
+            let material = self.picture_material(texture)?;
             self.place(
                 tile_model.clone(),
                 format!("{:?} tile {}", data.terrain, tile.index() + 1),
@@ -938,6 +934,15 @@ impl BoardView<'_> {
             },
         );
         object
+    }
+
+    /// A matte material that shows one picture.
+    fn picture_material(&self, picture: &str) -> ViewResult<AssetRef<Material>> {
+        let maps = Maps {
+            base_color: Some(picture),
+            ..Default::default()
+        };
+        self.material(picture, maps, [1.0; 4])
     }
 
     /// The material of one of the pictures `tools/art/board` writes with its maps.
