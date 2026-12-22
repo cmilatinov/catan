@@ -109,8 +109,9 @@ as `$env:CATAN_SEED = "7"`.
 
 #### Online game
 
-Until the menu has its own screens, these variables start an online game over UDP, one
-player per machine:
+Host online on the main menu opens a lobby on UDP port 7878 and shows the address the
+others type under Join online. The host starts the game once 3 or 4 players are in, one
+per machine. These variables do the same without clicks:
 
 | Variable | Meaning |
 | --- | --- |

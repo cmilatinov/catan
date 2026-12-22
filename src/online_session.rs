@@ -7,6 +7,7 @@
 //! machine, this one included. [`Launch`] opens a session from environment variables.
 
 use std::fmt;
+use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -19,8 +20,10 @@ use crate::online::{
 use crate::rules::{Action, GameState, PlayerColour, PlayerId, Seed};
 
 mod launch;
+mod shared_address;
 
 pub use launch::{parse_address, Launch, LaunchError, Opening, DEFAULT_PORT};
+pub use shared_address::shared_address;
 
 /// How long a join waits for a host before it gives up. The network itself takes 15 seconds
 /// or more to give up on one connection.
@@ -115,8 +118,24 @@ pub struct OpenError {
     cause: Box<dyn std::error::Error + Send + Sync>,
 }
 
+impl OpenError {
+    /// Whether another program, such as a second host, already has the port.
+    fn port_in_use(&self) -> bool {
+        // The network boxes a host's socket error once more than a client's.
+        let boxed = self.cause.downcast_ref::<Box<io::Error>>();
+        let error = boxed
+            .map(|error| &**error)
+            .or_else(|| self.cause.downcast_ref());
+        error.is_some_and(|error: &io::Error| error.kind() == io::ErrorKind::AddrInUse)
+    }
+}
+
 impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.port_in_use() {
+            let port = self.address.port();
+            return write!(f, "Port {port} is already in use on this machine.");
+        }
         write!(
             f,
             "Could not open a connection for {}: {}",
@@ -292,6 +311,15 @@ impl OnlineSession {
         match &self.machine {
             Machine::Host(host) => host.lobby(),
             Machine::Client { client, .. } => client.lobby().map(<[_]>::to_vec),
+        }
+    }
+
+    /// This machine's own player, while it is in the lobby.
+    pub fn lobby_player(&self) -> Option<LobbyPlayer> {
+        let mut players = self.lobby()?.into_iter();
+        match &self.machine {
+            Machine::Host(_) => players.next(),
+            Machine::Client { client, .. } => players.find(|player| player.name == client.name()),
         }
     }
 

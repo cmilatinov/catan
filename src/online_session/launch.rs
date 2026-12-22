@@ -1,5 +1,5 @@
-//! Starting an online game from environment variables, for scripted runs and until the
-//! menu has its own screens: `CATAN_HOST` opens a lobby, `CATAN_JOIN` joins one,
+//! What opens an online game: the menu's forms make a [`Launch`], and so do environment
+//! variables, for scripted runs: `CATAN_HOST` opens a lobby, `CATAN_JOIN` joins one,
 //! `CATAN_NAME` names the player, and `CATAN_START` has the host start once that many
 //! players are in.
 
@@ -25,7 +25,7 @@ pub enum Opening {
     Join { address: SocketAddr },
 }
 
-/// An online game to open without any screens.
+/// An online game to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     pub opening: Opening,
