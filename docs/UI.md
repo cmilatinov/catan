@@ -11,7 +11,7 @@ role and never a color of its own, so the look changes in one place.
 | Role | For |
 |---|---|
 | `BACKGROUND`, `FOREGROUND` | Panels and dialogs, and the text on them |
-| `PRIMARY` | The accent: the main action, usable action icons, badges and awards |
+| `PRIMARY` | The accent: the main action, usable action icons, badges, awards and your own name in an online game |
 | `SECONDARY` | Actions that stand back |
 | `MUTED` | A highlighted row or a chosen option; its foreground is for quiet text |
 | `DESTRUCTIVE` | An action that declines or deletes, under the pointer |

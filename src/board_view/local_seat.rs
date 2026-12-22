@@ -23,6 +23,14 @@ impl LocalSeat {
         }
     }
 
+    /// The player whose own screen this is. A shared screen is nobody's own.
+    pub(super) fn owner(self) -> Option<PlayerId> {
+        match self {
+            Self::HotSeat => None,
+            Self::Fixed(player) => Some(player),
+        }
+    }
+
     /// Whether the screen takes the active player's choices.
     pub(super) fn acts(self, state: &GameState) -> bool {
         self.player(state) == state.active_player()
