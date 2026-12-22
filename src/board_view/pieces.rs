@@ -27,7 +27,7 @@ use super::{model_transform, BoardView, Maps, ViewResult, PIECE_SCALE, TILE_RADI
 pub(super) const PLACE_ACTION: &str = "place_piece";
 const PICK_RADIUS: f32 = TILE_RADIUS * 0.25;
 /// The maps every wooden piece shares: they carry the paint's tone, and the material tints it.
-pub(super) const PIECE_MAPS: Maps<'static> = Maps {
+const PIECE_MAPS: Maps<'static> = Maps {
     base_colour: Some("textures/pieces_base"),
     normal: Some("textures/pieces_normal"),
     roughness: Some("textures/pieces_roughness"),
