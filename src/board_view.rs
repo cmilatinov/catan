@@ -79,13 +79,15 @@ use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, LEAVE_ONLINE, NEW_GAME}
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
 const TILE_TOP: f32 = TILE_RADIUS * 0.06951;
+/// The water lies a little below the land, so the two never share a plane.
+const SEA_TOP: f32 = TILE_RADIUS * 0.05;
 /// The pieces and the robber are modelled for a board whose tiles have a radius of 1.
 const PIECE_SCALE: f32 = TILE_RADIUS;
 const TOKEN_SCALE: f32 = TILE_RADIUS * 0.29;
 const TOKEN_Y: f32 = TILE_TOP + TOKEN_SCALE * 0.088366;
-// A port sign's width, and how far its centre lies past the coast, in tile apothems.
+// A port sign's width, and how far its center lies past the coast, in tile apothems.
 const PORT_WIDTH: f32 = TILE_RADIUS * 0.64;
-const PORT_OFFSET: f32 = 0.42;
+const PORT_OFFSET: f32 = 0.6;
 
 #[component(uuid = "aeb54437-9032-4ff8-98b0-d4a674058b31", hooks(Update, Hud))]
 #[derive(Default)]
@@ -861,8 +863,17 @@ impl BoardView<'_> {
         let tile_model: AssetRef<Mesh> = Some(assets.load("models/tile")?).into();
         let token_model: AssetRef<Mesh> = Some(assets.load("models/token")?).into();
         let port_model: AssetRef<Mesh> = Some(assets.load("models/port")?).into();
+        let sea_model: AssetRef<Mesh> = Some(assets.load("models/sea")?).into();
         let grid = state.grid();
         let board = state.board();
+
+        let water = self.picture_material("board")?;
+        self.place(
+            sea_model,
+            "Sea".into(),
+            model_transform(PlanePoint::new(0.0, 0.0), SEA_TOP, TILE_RADIUS),
+            water,
+        );
 
         for tile in grid.tiles() {
             let data = board.tile(tile);
@@ -899,7 +910,7 @@ impl BoardView<'_> {
             self.place(
                 port_model.clone(),
                 format!("{}:1 {kind} port", port.kind.ratio()),
-                model_transform(center, 0.0, PORT_WIDTH),
+                model_transform(center, SEA_TOP, PORT_WIDTH),
                 material,
             );
         }
