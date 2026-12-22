@@ -356,14 +356,17 @@ impl Playing {
         true
     }
 
-    /// Gives `peer` the dropped seat named `name`.
+    /// Gives `peer` the seat named `name`, if its client dropped.
     fn rejoin(&mut self, peer: PeerId, name: &str) -> Result<(), JoinRefusal> {
         let seats = self.state.seats();
         let seat = self
             .holders
             .iter_mut()
-            .find(|h| h.holder == Holder::Dropped && seats[h.player.index()].name == name)
+            .find(|h| seats[h.player.index()].name == name)
             .ok_or(JoinRefusal::GameStarted)?;
+        if seat.holder != Holder::Dropped {
+            return Err(JoinRefusal::SeatHeld);
+        }
         seat.holder = Holder::Peer(peer);
         Ok(())
     }
