@@ -37,7 +37,7 @@ pub enum JoinRefusal {
 /// Why the host could not start the match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartRefusal {
-    /// A game takes 3 or 4 players.
+    /// A game takes 2 to 4 players.
     PlayerCount { count: u32 },
     /// The match has already started or ended.
     NotInLobby,
@@ -140,7 +140,7 @@ impl Lobby {
         self.members.len() != before
     }
 
-    /// The seats in join order, with who holds each, once 3 or 4 players have joined.
+    /// The seats in join order, with who holds each, once 2 to 4 players have joined.
     pub(super) fn seats(&self) -> Result<Vec<SeatedMember>, StartRefusal> {
         let count = self.members.len();
         if !(MIN_PLAYERS..=MAX_PLAYERS).contains(&count) {

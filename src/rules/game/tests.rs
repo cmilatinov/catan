@@ -69,10 +69,10 @@ fn a_new_game_has_one_player_per_colour_in_seat_order() {
 }
 
 #[test]
-fn a_new_game_takes_three_or_four_players_of_distinct_colours() {
+fn a_new_game_takes_two_to_four_players_of_distinct_colours() {
     assert_eq!(
-        GameState::new(&THREE[..2], Seed(0)),
-        Err(NewGameError::PlayerCount(2))
+        GameState::new(&THREE[..1], Seed(0)),
+        Err(NewGameError::PlayerCount(1))
     );
     assert_eq!(
         GameState::new(&PlayerColour::ALL, Seed(0)),
@@ -527,7 +527,12 @@ fn main_phase(seed: u64) -> GameState {
 
 /// A game right after a random legal setup: player 0 to roll.
 fn after_setup(seed: u64) -> GameState {
-    let mut state = game(&THREE, seed);
+    after_setup_of(&THREE, seed)
+}
+
+/// A game of `colours` right after a random legal setup.
+fn after_setup_of(colours: &[PlayerColour], seed: u64) -> GameState {
+    let mut state = game(colours, seed);
     play_setup(&mut state, seed);
     state
 }
@@ -759,8 +764,8 @@ fn seats_follow_the_colour_rules() {
         Err(NewGameError::DuplicateColour(PlayerColour::Red))
     );
     assert_eq!(
-        GameState::with_seats(&seats[..2], Seed(1)),
-        Err(NewGameError::PlayerCount(2))
+        GameState::with_seats(&seats[..1], Seed(1)),
+        Err(NewGameError::PlayerCount(1))
     );
 }
 

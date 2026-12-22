@@ -111,6 +111,22 @@ fn three_players_meet_in_a_lobby_and_the_host_starts_the_game() {
 }
 
 #[test]
+fn two_players_start_a_game_from_the_lobby() {
+    let mut tables = [Table::with_models(), Table::with_models()];
+    let address = host(&mut tables[0]).to_string();
+    join(&mut tables[1], "Bob", &address);
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| lobby_names(table).len() == 2)
+    });
+    tables[0].click("lobby-start");
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| table.game().is_some())
+    });
+    let game = tables[1].game().expect("checked above");
+    assert_eq!(game.players().len(), 2);
+}
+
+#[test]
 fn a_player_leaves_the_lobby_to_the_menu() {
     let mut tables = [Table::new(), Table::new()];
     let address = host(&mut tables[0]).to_string();
