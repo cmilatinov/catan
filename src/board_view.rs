@@ -132,6 +132,9 @@ struct BoardSession {
     arrived: VecDeque<Move>,
     /// The local player's moves for the online host, which answers each one.
     requests: Vec<Move>,
+    /// The tumble of the local player's own throw, which the board shows while the online
+    /// host has yet to answer it.
+    thrown: Option<Recording>,
     pieces: BoardPieces,
     trade: TradeDialog,
     bank: BankDialog,
@@ -166,13 +169,25 @@ impl BoardSession {
         self.show_arrived(view);
     }
 
+    /// Whether a roll is on its way: its dice tumble, or the host has yet to answer the
+    /// local player's own throw.
+    fn throwing(&self) -> bool {
+        self.dice.tumbling() || self.thrown.is_some()
+    }
+
+    /// Shows the local player's own throw as soon as it goes to the host, whose answer
+    /// carries the same tumble. The roll itself counts only once the host answers.
+    fn show_throw(&mut self, recording: Option<Recording>) {
+        self.thrown = recording.filter(|recording| self.dice.play(recording));
+    }
+
     /// Carries out a HUD command or a click on the board. While the dice tumble nothing
     /// takes input. While the cards dialog is open, the robber is out or a trade is open,
     /// only that dialog takes input.
     fn take_input(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input) {
         self.hovered = self.hover(input);
         self.spot = HudPointer::of(input).and_then(|pointer| HudSpot::at(&self.state, &pointer));
-        if self.dice.tumbling() {
+        if self.throwing() {
             return;
         }
         if self.update_development(view, input) {
@@ -235,9 +250,11 @@ impl BoardSession {
             let Some(next) = self.arrived.front_mut() else {
                 return;
             };
-            let tumble = next.recording.take();
-            if tumble.is_some_and(|recording| self.dice.play(&recording)) {
-                return;
+            if let Some(tumble) = next.recording.take() {
+                let shown = self.thrown.take().is_some_and(|thrown| thrown == tumble);
+                if !shown && self.dice.play(&tumble) {
+                    return;
+                }
             }
             let action = next.action;
             self.arrived.pop_front();
@@ -399,7 +416,7 @@ impl BoardSession {
         let turn = screens::TurnView {
             seat: self.seat,
             build: self.build,
-            tumbling: self.dice.tumbling(),
+            tumbling: self.throwing(),
             spot: self.spot,
             hand: &self.hand,
         };
@@ -494,7 +511,7 @@ impl BoardSession {
     /// The choice on the board a click would take now: none while the pointer is over the
     /// HUD or holds a card, a robber dialog is open, or the dice tumble.
     fn pointed_choice(&self, scene: &Scene, board: GameObject, input: &Input) -> Option<Choice> {
-        let blocked = self.dice.tumbling()
+        let blocked = self.throwing()
             || self.drag.holding()
             || *self.robber.dialog() != RobberDialog::Closed
             || screens::pointer_on_hud(input, &self.state, self.seat);
@@ -736,8 +753,11 @@ impl BoardController {
         session.highlights.point_at(view.scene, choice, seconds);
         let ghost = session.highlights.pointed();
         session.pieces.make_way(view.scene, ghost);
-        for next in session.requests.drain(..) {
-            self.online.request(next);
+        for next in std::mem::take(&mut session.requests) {
+            let recording = next.recording.clone();
+            if self.online.request(next) {
+                session.show_throw(recording);
+            }
         }
     }
 
@@ -763,10 +783,15 @@ impl BoardController {
                         session.arrived.push_back(next);
                     }
                 }
-                OnlineEvent::Refused { action, refusal } => match refusal {
-                    ActionRefusal::Rules(rejection) => report_refusal(&action, rejection),
-                    refusal => eprintln!("Catan's host refused {action:?}: {refusal:?}"),
-                },
+                OnlineEvent::Refused { action, refusal } => {
+                    if let Some(session) = &mut self.session {
+                        session.thrown = None;
+                    }
+                    match refusal {
+                        ActionRefusal::Rules(rejection) => report_refusal(&action, rejection),
+                        refusal => eprintln!("Catan's host refused {action:?}: {refusal:?}"),
+                    }
+                }
                 OnlineEvent::ColorTaken { .. } => {}
             }
         }
@@ -840,6 +865,7 @@ impl BoardController {
             seat,
             arrived: VecDeque::new(),
             requests: Vec::new(),
+            thrown: None,
             pieces,
             trade: TradeDialog::default(),
             bank: BankDialog::default(),

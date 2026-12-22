@@ -61,6 +61,29 @@ impl fmt::Display for RecordingError {
 
 impl std::error::Error for RecordingError {}
 
+impl DiePose {
+    /// The pose `share` of the way from this one to `next`.
+    fn towards(&self, next: &Self, share: f32) -> Self {
+        let turned = self
+            .rotation
+            .try_slerp(&next.rotation, share, f32::EPSILON)
+            .unwrap_or(next.rotation);
+        Self {
+            position: self.position.lerp(&next.position, share),
+            rotation: turned,
+        }
+    }
+}
+
+impl DiceFrame {
+    fn towards(&self, next: &Self, share: f32) -> Self {
+        Self {
+            first: self.first.towards(&next.first, share),
+            second: self.second.towards(&next.second, share),
+        }
+    }
+}
+
 impl DiceRecording {
     /// The number of physics steps per second the recording was made at.
     pub const STEPS_PER_SECOND: f32 = 60.0;
@@ -78,12 +101,16 @@ impl DiceRecording {
         self.frames.len() as f32 / Self::STEPS_PER_SECOND
     }
 
-    /// The frame shown `seconds` into playback, holding the last frame once it ends.
+    /// The frame shown `seconds` into playback, holding the last frame once it ends. Between
+    /// two physics steps the dice are part of the way from one to the next: a screen never
+    /// draws in time with the steps, and whole steps would show some twice and skip others.
     pub fn frame_at(&self, seconds: f32) -> Option<DiceFrame> {
-        let index = (seconds.max(0.0) * Self::STEPS_PER_SECOND) as usize;
-        self.frames
-            .get(index.min(self.frames.len().saturating_sub(1)))
-            .copied()
+        let steps = seconds.max(0.0) * Self::STEPS_PER_SECOND;
+        let index = steps as usize;
+        match (self.frames.get(index), self.frames.get(index + 1)) {
+            (Some(frame), Some(next)) => Some(frame.towards(next, steps.fract())),
+            _ => self.frames.last().copied(),
+        }
     }
 
     /// The faces pointing most nearly up in the last frame: what a replay ends on.
