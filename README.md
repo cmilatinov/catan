@@ -166,8 +166,8 @@ draws the same pictures.
 ## Piece models
 
 Blender builds the settlement, city, road, robber, dice, number token and tile
-models in `assets/models`, and bakes the maps of the wooden pieces and the dice in
-`assets/textures` (`pieces_*` and `die_*`). To change them, edit
+models in `assets/models`, and bakes the maps of the pieces and the dice in
+`assets/textures` (`pieces_*`, `robber_*` and `die_*`). To change them, edit
 `tools/art/pieces` and run Blender 5.2 or later from this directory:
 
 ```
@@ -179,9 +179,11 @@ the same files. `-- --samples 16` after the command bakes faster for a trial, an
 `-- --output <dir>` writes to the `models` and `textures` folders of another
 directory.
 
-The settlement, city, road and robber share one set of maps without a hue, which
-the game tints with the player's colour. `board_shapes.py` keeps the UV layouts of
-the tile and the token, since their pictures are drawn for them.
+The settlement, city and road share one set of maps without a hue, which the game
+tints with the player's colour. The robber has its own colours: its shape is
+`assets/models/robber.obj` itself, and `robber.py` gives it a UV layout and paints
+each part by where it lies. `board_shapes.py` keeps the UV layouts of the tile and the
+token, since their pictures are drawn for them.
 
 ## Mouse icons
 

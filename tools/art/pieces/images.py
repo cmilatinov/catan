@@ -10,6 +10,12 @@ def encode_srgb(linear):
     return np.where(linear <= 0.0031308, low, high)
 
 
+def decode_srgb(encoded):
+    low = encoded / 12.92
+    high = ((encoded + 0.055) / 1.055) ** 2.4
+    return np.where(encoded <= 0.04045, low, high)
+
+
 def grey(values):
     return np.repeat(values[..., None], 3, axis=2)
 

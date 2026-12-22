@@ -25,6 +25,15 @@ def unwrap(pieces):
         for entry in tag.data:
             entry.value = index
     whole = join(list(pieces.values()))
+    lay_out(whole)
+    return whole
+
+
+def lay_out(item):
+    """Gives `item` a UV layout with even texels and room between the islands."""
+    bpy.ops.object.select_all(action="DESELECT")
+    item.select_set(True)
+    bpy.context.view_layer.objects.active = item
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(angle_limit=1.25, island_margin=0.0, scale_to_bounds=False)
@@ -33,7 +42,6 @@ def unwrap(pieces):
         rotate=True, margin_method="FRACTION", margin=0.008, shape_method="CONCAVE"
     )
     bpy.ops.object.mode_set(mode="OBJECT")
-    return whole
 
 
 def drop_underside(mesh):
@@ -67,35 +75,40 @@ def write_models(folder, whole, names):
 
 def bake(folder, whole, samples):
     """Bakes the shared base colour, roughness and normal maps of `whole`."""
+    tone = bake_values(whole, "Tone", samples)
+    images.save(folder / "pieces_base.jpg", images.grey(images.encode_srgb(tone)))
+    roughness = bake_values(whole, "Roughness", samples)
+    images.save(folder / "pieces_roughness.jpg", images.grey(roughness))
+    height = bake_values(whole, "Height", samples) * texels_per_unit(whole.data)
+    images.save(folder / "pieces_normal.jpg", images.normals(height))
+
+
+def bake_values(whole, shader, samples):
+    """The values the materials' `shader` node gives over the layout, rows running upwards."""
+    values = bake_pixels(whole, shader, SIZE, samples)[..., 0]
+    painted = values > 0.0
+    # A plain ground between the islands keeps distant, shrunken views of the map clean.
+    return np.where(painted, values, np.median(values[painted]))
+
+
+def bake_pixels(item, shader, size, samples):
+    """The red, green, blue and alpha the materials' `shader` node gives over the layout."""
     cycles = bpy.context.scene.cycles
     bpy.context.scene.render.engine = "CYCLES"
     cycles.device = "CPU"
     cycles.samples = samples
     cycles.seed = 0
-    tone = bake_values(whole, "Tone")
-    images.save(folder / "pieces_base.jpg", images.grey(images.encode_srgb(tone)))
-    roughness = bake_values(whole, "Roughness")
-    images.save(folder / "pieces_roughness.jpg", images.grey(roughness))
-    height = bake_values(whole, "Height") * texels_per_unit(whole.data)
-    images.save(folder / "pieces_normal.jpg", images.normals(height))
-
-
-def bake_values(whole, shader):
-    """The values the materials' `shader` node gives over the layout, rows running upwards."""
-    image = bpy.data.images.new(shader, SIZE, SIZE, float_buffer=True)
+    image = bpy.data.images.new(shader, size, size, float_buffer=True)
     image.colorspace_settings.name = "Non-Color"
-    for material in whole.data.materials:
+    for material in item.data.materials:
         nodes = material.node_tree.nodes
         material.node_tree.links.new(nodes[shader].outputs[0], nodes["Output"].inputs["Surface"])
         nodes["Target"].image = image
         nodes.active = nodes["Target"]
     bpy.ops.object.bake(type="EMIT", margin=MARGIN, use_clear=True)
-    pixels = np.empty(SIZE * SIZE * 4, dtype=np.float32)
+    pixels = np.empty(size * size * 4, dtype=np.float32)
     image.pixels.foreach_get(pixels)
-    values = pixels.reshape(SIZE, SIZE, 4)[..., 0]
-    painted = values > 0.0
-    # A plain ground between the islands keeps distant, shrunken views of the map clean.
-    return np.where(painted, values, np.median(values[painted]))
+    return pixels.reshape(size, size, 4)
 
 
 def texels_per_unit(mesh):

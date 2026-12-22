@@ -35,7 +35,6 @@ TRIM = Paint("trim", tone=0.95, roughness=0.46, grain="X")
 CHIMNEY = Paint("chimney", tone=1.0, roughness=0.50, grain="Z")
 RECESS = Paint("recess", tone=0.17, roughness=0.62, grain="Z", wear=0.0)
 ROAD = Paint("road", tone=0.78, roughness=0.46, grain="X")
-ROBBER = Paint("robber", tone=0.70, roughness=0.33, grain="Z", relief=0.45, wear=0.7)
 PLAIN_WALL = Paint(
     "plain_wall", tone=0.84, roughness=0.46, grain="Z", relief=0.2, wear=0.5, variation=0.25
 )
@@ -126,11 +125,16 @@ def material(paint):
         "Roughness": surface.roughness,
         "Height": graph.math("MULTIPLY", surface.height, 0.0034 * paint.relief),
     }
+    add_bakes(graph, bakes)
+    return made
+
+
+def add_bakes(graph, bakes):
+    """Adds the nodes a bake uses: one shader for each value of `bakes`, by its name."""
     for name, value in bakes.items():
         graph.add("ShaderNodeEmission", {"Color": value}, name=name)
     graph.add("ShaderNodeOutputMaterial", name="Output")
     graph.add("ShaderNodeTexImage", name="Target")
-    return made
 
 
 def painted_wood(graph, paint):

@@ -1,4 +1,6 @@
-"""Writes triangle meshes as OBJ."""
+"""Reads and writes triangle meshes as OBJ."""
+
+from scene import add_mesh
 
 
 class Lines:
@@ -14,6 +16,20 @@ class Lines:
 
     def lines(self):
         return [f"{self.keyword} {text}" for text in self.numbers]
+
+
+def read(path, name):
+    """The shape in `path` as an object, turned back from how `write` turns it."""
+    vertices, faces = [], []
+    for line in path.read_text().splitlines():
+        keyword, *values = line.split() or [""]
+        if keyword == "v":
+            across, up, away = map(float, values)
+            vertices.append((across, away, up))
+        elif keyword == "f":
+            corners = [int(corner.split("/")[0]) - 1 for corner in values]
+            faces.append(tuple(reversed(corners)))
+    return add_mesh(name, vertices, faces)
 
 
 def write(path, name, mesh, faces=None, shift=0.0):
