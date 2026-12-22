@@ -5,21 +5,18 @@
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
 
-use crate::rules::{Dice, GameState, Phase, Resource, ResourceCounts, RobberStep, SetupStep};
+use crate::rules::{Dice, GameState, Phase, Resource, RobberStep, SetupStep};
 
-use super::super::animation;
-use super::super::card_drag::CardDrag;
 use super::super::development;
-use super::super::hand::{self, CardFace, CardId, HandLayout};
+use super::super::hand::{self, CardFace, CardId, HandLayout, HeldCard};
+use super::super::hand_motion::HandMotion;
 use super::super::local_seat::LocalSeat;
 use super::super::pieces::Placement;
 use super::super::style::{EDGE, LABEL, PANEL};
 use super::action_column::{self, ColumnItem};
 use super::line::estimated_width;
 use super::tooltip::HudSpot;
-use super::{
-    corners, hand_view, hud_scale, player_label, scaled, scoreboard_rect, waiting, Screen, MARGIN,
-};
+use super::{corners, hud_scale, player_label, scaled, scoreboard_rect, waiting, Screen, MARGIN};
 
 const ROLL: &str = "catan-roll";
 const END_TURN: &str = "catan-end-turn";
@@ -102,14 +99,18 @@ pub(in super::super) struct HudPointer {
 }
 
 impl HudPointer {
+    /// The viewport the HUD is laid out in, wherever the pointer is.
+    pub(in super::super) fn viewport(input: &Input) -> Option<UiRect> {
+        let surface = input.surface_rect()?;
+        let size = UiSize::new(surface.width(), surface.height());
+        Some(UiRect::from_min_size(UiPoint::ZERO, size))
+    }
+
     /// The pointer over the game's surface, while it is there.
     pub(in super::super) fn of(input: &Input) -> Option<Self> {
         let (surface, pointer) = (input.surface_rect()?, input.pointer_pos()?);
         Some(Self {
-            viewport: UiRect {
-                min: UiPoint::ZERO,
-                max: UiPoint::new(surface.width(), surface.height()),
-            },
+            viewport: Self::viewport(input)?,
             at: UiPoint::new(pointer.x - surface.min.x, pointer.y - surface.min.y),
         })
     }
@@ -146,49 +147,46 @@ pub(in super::super) fn hand_layout(
     viewport: UiRect,
     hovered: Option<CardId>,
 ) -> HandLayout {
-    let player = seat.player(state);
-    let cards = hand::hand_cards(&state.player(player).hand, state.development_cards(player));
+    let cards = hand::cards_of(state, seat.player(state));
     hand::layout(&cards, hand_area(viewport), hovered)
 }
 
-/// The hand on the screen as it is drawn: the dragged card or else the hovered one raised,
-/// the dragged card moved with the pointer, and the development cards that cannot be played
-/// this turn dimmed.
-fn drawn_hand(state: &GameState, viewport: UiRect, turn: &TurnView) -> HandLayout {
-    let TurnView {
-        seat,
-        hovered,
-        drag,
-        ..
-    } = turn;
-    let raised = drag.card().or(*hovered);
-    let layout = hand_layout(state, *seat, viewport, raised).dimming(|card| match card.face {
+/// Where the cards of the hand of the player at `seat` belong in `viewport`: the held card
+/// with the pointer or else the hovered one raised, and the development cards that cannot
+/// be played this turn dimmed.
+pub(in super::super) fn play_hand(
+    state: &GameState,
+    seat: LocalSeat,
+    viewport: UiRect,
+    hovered: Option<CardId>,
+    held: Option<HeldCard>,
+) -> HandLayout {
+    let layout = match held {
+        Some(held) => {
+            let cards = hand::cards_of(state, seat.player(state));
+            hand::layout_around(&cards, hand_area(viewport), held)
+        }
+        None => hand_layout(state, seat, viewport, hovered),
+    };
+    layout.dimming(|card| match card.face {
         CardFace::Resource(_) => true,
         CardFace::Development(_) => seat.acts(state) && development::can_play(state, card),
-    });
-    match drag.card() {
-        Some(card) => layout.dragging(card, drag.offset(card).unwrap_or_default()),
-        None => layout,
-    }
+    })
 }
 
 /// What the play screen shows besides the game state.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(in super::super) struct TurnView {
+pub(in super::super) struct TurnView<'a> {
     /// Who plays at the screen, whose hand it shows.
     pub(in super::super) seat: LocalSeat,
     /// The piece the active player picked to build, while they place it.
     pub(in super::super) build: Option<Placement>,
     /// Whether the dice are tumbling, so the roll is not in yet.
     pub(in super::super) tumbling: bool,
-    /// The card of the hand under the pointer, drawn lifted and enlarged.
-    pub(in super::super) hovered: Option<CardId>,
     /// The part of the HUD under the pointer, whose tooltip shows.
     pub(in super::super) spot: Option<HudSpot>,
-    /// The cards still flying to the hand, which it leaves out until they land.
-    pub(in super::super) arriving: ResourceCounts,
-    /// The card being dragged out of the hand or falling back into it.
-    pub(in super::super) drag: CardDrag,
+    /// The cards of the hand on the screen, wherever they are on their way.
+    pub(in super::super) hand: &'a HandMotion,
 }
 
 /// The phase button and the prompt line, which names who an online game waits for while the
@@ -225,27 +223,6 @@ fn prompt_line(screen: &mut Screen<'_>, rect: [f32; 4], prompt: String) {
     let text_width = width - 2.0 * PROMPT_PADDING;
     let text = [left + PROMPT_PADDING, top, text_width, height];
     screen.centred_text(text, prompt, LABEL);
-}
-
-/// The hand of the player at the screen as a full-viewport layer.
-pub(super) fn hand_at_screen(
-    ui: &mut UiArena,
-    viewport: UiRect,
-    state: &GameState,
-    turn: TurnView,
-) -> UiNodeHandle {
-    hand_view::hand(ui, viewport, &landed_hand(state, viewport, turn))
-}
-
-/// The hand as the play screen draws it, with the cards still flying to it left out until they
-/// land.
-pub(super) fn landed_hand(state: &GameState, viewport: UiRect, turn: TurnView) -> HandLayout {
-    let mut layout = drawn_hand(state, viewport, &turn);
-    let held = state.player(turn.seat.player(state)).hand;
-    layout
-        .cards
-        .retain(|card| !animation::in_flight(card.id, &held, &turn.arriving));
-    layout
 }
 
 /// What the active player does next, in a few words.

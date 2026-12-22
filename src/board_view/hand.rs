@@ -1,19 +1,29 @@
 //! The active player's hand as a fan of cards along the bottom of the screen. The layout
-//! is pure: it turns the hand's cards, the area the hand may fill and the hovered card
-//! into where each card is drawn, so it is tested without rendering.
+//! is pure: it turns the hand's cards, the area the hand may fill and the hovered or held
+//! card into where each card belongs, so it is tested without rendering. The cards on the
+//! screen spring towards those places; see `hand_motion`.
 //!
 //! A dialog that asks for cards, such as the discard on a 7, holds a [`Selection`]: the
 //! player clicks cards to raise them as selected and clicks again to drop them.
 
 use calyx_engine::ui::{UiPoint, UiRect, UiSize};
 
-use crate::rules::{DevelopmentCard, HeldDevelopmentCard, Resource, ResourceCounts};
+use crate::rules::{
+    DevelopmentCard, GameState, HeldDevelopmentCard, PlayerId, Resource, ResourceCounts,
+};
 
 /// What a card in the hand is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum CardFace {
     Resource(Resource),
     Development(DevelopmentCard),
+}
+
+impl CardId {
+    /// Whether the card is a resource, the only kind traded and discarded.
+    pub(super) fn is_resource(self) -> bool {
+        !self.face.is_development()
+    }
 }
 
 impl CardFace {
@@ -42,61 +52,111 @@ pub(super) fn hand_cards(
     let development_faces = development
         .iter()
         .map(|held| CardFace::Development(held.card));
+    numbered(resource_faces.chain(development_faces))
+}
+
+/// `player`'s whole hand in fan order.
+pub(super) fn cards_of(state: &GameState, player: PlayerId) -> Vec<CardId> {
+    hand_cards(&state.player(player).hand, state.development_cards(player))
+}
+
+/// The cards with `faces`, each numbered among the copies of its face.
+pub(super) fn numbered(faces: impl Iterator<Item = CardFace>) -> Vec<CardId> {
     let mut cards: Vec<CardId> = Vec::new();
-    for face in resource_faces.chain(development_faces) {
+    for face in faces {
         let copy = cards.iter().filter(|card| card.face == face).count() as u32;
         cards.push(CardId { face, copy });
     }
     cards
 }
 
-/// Where one card is drawn.
+/// Where a card is drawn: its rect and its clockwise tilt about its centre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct CardPose {
+    pub(super) rect: UiRect,
+    pub(super) rotation: f32,
+}
+
+/// One card as it is drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct DrawnCard {
+    pub(super) face: CardFace,
+    pub(super) pose: CardPose,
+    /// The card's size as a share of its size at rest in the hand.
+    pub(super) scale: f32,
+    pub(super) selected: bool,
+    pub(super) dimmed: bool,
+    pub(super) opacity: f32,
+}
+
+/// A card the player holds with the pointer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct HeldCard {
+    pub(super) id: CardId,
+    pub(super) centre: UiPoint,
+    /// The clockwise tilt about the centre, in radians.
+    pub(super) lean: f32,
+}
+
+/// Where one card belongs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct CardPlacement {
     pub(super) id: CardId,
-    /// The card's place in the fan, before hover moves it.
+    /// The card's place in the resting fan, whatever the pointer is on.
     pub(super) slot: UiRect,
-    /// Where the card is drawn: its slot, or lifted and enlarged while hovered.
+    /// The clockwise tilt of the card in its slot, in radians.
+    slot_rotation: f32,
+    /// Where the card belongs now: its slot, pushed aside by a hovered neighbour, or lifted
+    /// and enlarged while hovered.
     pub(super) rect: UiRect,
     /// The clockwise tilt about the card's centre, in radians.
     pub(super) rotation: f32,
     /// How far the card's bottom edge rose above its slot's.
     pub(super) lift: f32,
     pub(super) hovered: bool,
+    /// Whether the player holds the card, so it is out of the fan and follows the pointer.
+    pub(super) held: bool,
     /// Whether the card is in the dialog's selection, so it is raised out of the fan.
     pub(super) selected: bool,
     /// Whether the card cannot be played this turn, so it is drawn dimmed.
     pub(super) dimmed: bool,
 }
 
-/// How far a dragged card is drawn from its raised place, in viewport pixels.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct DragOffset {
-    pub(super) x: f32,
-    pub(super) y: f32,
-}
-
 impl CardPlacement {
-    /// Whether `point` is on the card in its slot, tilted as it is drawn there.
-    fn slot_contains(&self, point: UiPoint) -> bool {
-        tilted_contains(self.slot, self.rotation, point)
+    pub(super) fn pose(&self) -> CardPose {
+        CardPose {
+            rect: self.rect,
+            rotation: self.rotation,
+        }
     }
 
-    /// Whether `point` is on the card where it is drawn.
-    fn drawn_contains(&self, point: UiPoint) -> bool {
-        tilted_contains(self.rect, self.rotation, point)
+    /// How far selecting the card raises it.
+    fn select_rise(&self) -> f32 {
+        self.slot.height() * metrics::SELECT_LIFT / metrics::CARD_HEIGHT
     }
-}
 
-/// Whether `point` is on `rect` tilted clockwise by `rotation` about its centre.
-fn tilted_contains(rect: UiRect, rotation: f32, point: UiPoint) -> bool {
-    let centre = centre(rect);
-    let (sin, cos) = (-rotation).sin_cos();
-    let x = point.x - centre.x;
-    let y = point.y - centre.y;
-    let local_x = x * cos - y * sin;
-    let local_y = x * sin + y * cos;
-    local_x.abs() <= rect.width() * 0.5 && local_y.abs() <= rect.height() * 0.5
+    /// The card's slot, raised while the card is selected.
+    fn resting(&self) -> UiRect {
+        let rise = if self.selected {
+            self.select_rise()
+        } else {
+            0.0
+        };
+        let min = UiPoint::new(self.slot.min.x, self.slot.min.y - rise);
+        UiRect::from_min_size(min, self.slot.size())
+    }
+
+    /// Whether `point` is on the resting card, or below it, down to the screen's edge.
+    fn rests_at(&self, point: UiPoint) -> bool {
+        let rest = self.resting();
+        let centre = centre(rest);
+        let (sin, cos) = (-self.slot_rotation).sin_cos();
+        let x = point.x - centre.x;
+        let y = point.y - centre.y;
+        let local_x = x * cos - y * sin;
+        let local_y = x * sin + y * cos;
+        local_x.abs() <= rest.width() * 0.5 && local_y >= -rest.height() * 0.5
+    }
 }
 
 /// The cards a dialog picked from the hand. The dialog sets how many it needs, and the
@@ -188,28 +248,21 @@ pub(super) struct HandLayout {
 }
 
 impl HandLayout {
-    /// The cards back to front: in fan order, with the hovered card last so it draws on
-    /// top.
-    pub(super) fn paint_order(&self) -> impl Iterator<Item = &CardPlacement> {
-        let resting = self.cards.iter().filter(|card| !card.hovered);
-        resting.chain(self.cards.iter().filter(|card| card.hovered))
-    }
-
-    /// The card under `point`. A hovered card keeps the pointer over both its slot and
-    /// its enlarged rect, so it does not flicker as it rises; otherwise the frontmost
-    /// card whose slot holds the point.
+    /// The card under `point`: the frontmost card whose resting place holds it, or the
+    /// hovered card where it reaches above the fan. The resting places stand still however
+    /// the hovered card changes, so the hover never flickers.
     pub(super) fn card_at(&self, point: UiPoint) -> Option<CardId> {
-        let hovered = self.cards.iter().find(|card| card.hovered);
-        if let Some(card) = hovered {
-            if card.rect.contains(point) || card.slot_contains(point) {
-                return Some(card.id);
-            }
-        }
-        self.cards
+        let resting = self
+            .cards
             .iter()
             .rev()
-            .find(|card| card.drawn_contains(point))
-            .map(|card| card.id)
+            .find(|card| !card.held && card.rests_at(point));
+        let raised = || {
+            self.cards
+                .iter()
+                .find(|card| card.hovered && card.rect.contains(point))
+        };
+        resting.or_else(raised).map(|card| card.id)
     }
 
     /// The same hand with the cards in `selection` marked and raised out of the fan. A
@@ -218,10 +271,11 @@ impl HandLayout {
         for card in &mut self.cards {
             card.selected = selection.contains(card.id);
             if card.selected && !card.hovered {
-                let rise = card.slot.height() * metrics::SELECT_LIFT / metrics::CARD_HEIGHT;
-                let min = UiPoint::new(card.slot.min.x, card.slot.min.y - rise);
-                card.rect = UiRect::from_min_size(min, card.slot.size());
-                card.lift = rise;
+                let aside = card.rect.min.x - card.slot.min.x;
+                let resting = card.resting();
+                let min = UiPoint::new(resting.min.x + aside, resting.min.y);
+                card.rect = UiRect::from_min_size(min, resting.size());
+                card.lift = card.select_rise();
             }
         }
         self
@@ -235,30 +289,16 @@ impl HandLayout {
         self
     }
 
-    /// The same hand with `card`, laid out hovered, moved `offset` from its raised place.
-    pub(super) fn dragging(mut self, card: CardId, offset: DragOffset) -> Self {
-        for placement in self
-            .cards
-            .iter_mut()
-            .filter(|placement| placement.id == card)
-        {
-            let min = UiPoint::new(
-                placement.rect.min.x + offset.x,
-                placement.rect.min.y + offset.y,
-            );
-            placement.rect = UiRect::from_min_size(min, placement.rect.size());
-            placement.lift = placement.slot.max.y - placement.rect.max.y;
-        }
-        self
-    }
-
     /// Whether `point` is on any card, so a click there is not a board pick.
     pub(super) fn contains(&self, point: UiPoint) -> bool {
         self.card_at(point).is_some()
     }
 }
 
-/// Card sizes and spacing at a 1080-pixel-high viewport; they scale with the height.
+/// The viewport height the hand's sizes and speeds are given at. They scale with the height.
+pub(super) const REFERENCE_HEIGHT: f32 = 1080.0;
+
+/// Card sizes and spacing at [`REFERENCE_HEIGHT`].
 mod metrics {
     /// A resting card's height.
     pub(super) const CARD_HEIGHT: f32 = 170.0;
@@ -284,12 +324,15 @@ mod metrics {
     pub(super) const ARC_REACH: f32 = 500.0;
     /// How much bigger a hovered card is drawn.
     pub(super) const HOVER_SCALE: f32 = 1.6;
+    /// How far a hovered card pushes its neighbours aside. A card further away moves by
+    /// this divided by its distance in cards.
+    pub(super) const HOVER_PUSH: f32 = 58.0;
+    /// How much bigger a held card is drawn.
+    pub(super) const HELD_SCALE: f32 = 1.12;
     /// How far a hovered card's bottom edge rises.
     pub(super) const HOVER_LIFT: f32 = 30.0;
     /// How far a selected card rises out of the fan.
     pub(super) const SELECT_LIFT: f32 = 42.0;
-    /// The height the metrics are given at.
-    pub(super) const REFERENCE_HEIGHT: f32 = 1080.0;
 }
 
 /// The fan's measurements in one area.
@@ -305,7 +348,7 @@ struct Fan {
 
 impl Fan {
     fn new(cards: &[CardId], area: UiRect) -> Self {
-        let scale = area.height() / metrics::REFERENCE_HEIGHT;
+        let scale = area.height() / REFERENCE_HEIGHT;
         let height = metrics::CARD_HEIGHT * scale;
         let card = UiSize::new(height * metrics::CARD_ASPECT, height);
         let development_gap = if mixed(cards) {
@@ -358,10 +401,16 @@ impl Fan {
             self.card.height * metrics::HOVER_SCALE,
         );
         let bottom = self.bottom - metrics::HOVER_LIFT * self.scale;
-        let left = (centre(slot).x - size.width * 0.5)
-            .min(area.max.x - size.width)
-            .max(area.min.x);
-        UiRect::from_min_size(UiPoint::new(left, bottom - size.height), size)
+        let min = UiPoint::new(centre(slot).x - size.width * 0.5, bottom - size.height);
+        beside(UiRect::from_min_size(min, size), 0.0, area)
+    }
+
+    /// How far a card `distance` cards right of the hovered one moves aside.
+    fn push(&self, distance: i32) -> f32 {
+        if distance == 0 {
+            return 0.0;
+        }
+        metrics::HOVER_PUSH * self.scale / distance as f32
     }
 }
 
@@ -378,7 +427,15 @@ fn mixed(cards: &[CardId]) -> bool {
     development && cards.iter().any(|card| !card.face.is_development())
 }
 
-fn centre(rect: UiRect) -> UiPoint {
+/// `rect` moved `aside` to the right, but kept between the sides of `area`.
+fn beside(rect: UiRect, aside: f32, area: UiRect) -> UiRect {
+    let left = (rect.min.x + aside)
+        .min(area.max.x - rect.width())
+        .max(area.min.x);
+    UiRect::from_min_size(UiPoint::new(left, rect.min.y), rect.size())
+}
+
+pub(super) fn centre(rect: UiRect) -> UiPoint {
     UiPoint::new(
         (rect.min.x + rect.max.x) * 0.5,
         (rect.min.y + rect.max.y) * 0.5,
@@ -386,27 +443,31 @@ fn centre(rect: UiRect) -> UiPoint {
 }
 
 /// Lays `cards` out as a fan centred along the bottom of `area`, the part of the viewport
-/// the hand may fill, with `hovered` lifted and enlarged above it.
+/// the hand may fill, with `hovered` lifted and enlarged above it and its neighbours pushed
+/// aside.
 pub(super) fn layout(cards: &[CardId], area: UiRect, hovered: Option<CardId>) -> HandLayout {
     let fan = Fan::new(cards, area);
+    let raised = cards.iter().position(|&card| hovered == Some(card));
     let cards = cards
         .iter()
         .enumerate()
         .map(|(index, &id)| {
-            let Slot { rect: slot, tilt } = fan.slot(index, id);
-            let hovered = hovered == Some(id);
-            let rect = if hovered {
-                fan.raised(slot, area)
+            let slot = fan.slot(index, id);
+            let distance = raised.map_or(0, |raised| index as i32 - raised as i32);
+            let (rect, rotation) = if raised == Some(index) {
+                (fan.raised(slot.rect, area), 0.0)
             } else {
-                slot
+                (beside(slot.rect, fan.push(distance), area), slot.tilt)
             };
             CardPlacement {
                 id,
-                slot,
+                slot: slot.rect,
+                slot_rotation: slot.tilt,
                 rect,
-                rotation: if hovered { 0.0 } else { tilt },
-                lift: slot.max.y - rect.max.y,
-                hovered,
+                rotation,
+                lift: slot.rect.max.y - rect.max.y,
+                hovered: raised == Some(index),
+                held: false,
                 selected: false,
                 dimmed: false,
             }
@@ -415,10 +476,54 @@ pub(super) fn layout(cards: &[CardId], area: UiRect, hovered: Option<CardId>) ->
     HandLayout { cards }
 }
 
+/// Lays `cards` out like [`layout`] while the player holds one of them: the others close
+/// the gap it left, and the held card belongs under the pointer.
+pub(super) fn layout_around(cards: &[CardId], area: UiRect, held: HeldCard) -> HandLayout {
+    let rest: Vec<CardId> = cards
+        .iter()
+        .copied()
+        .filter(|&card| card != held.id)
+        .collect();
+    let mut layout = layout(&rest, area, None);
+    if rest.len() < cards.len() {
+        layout.cards.push(held_placement(held, area));
+    }
+    layout
+}
+
+fn held_placement(held: HeldCard, area: UiRect) -> CardPlacement {
+    let height = metrics::CARD_HEIGHT * area.height() / REFERENCE_HEIGHT;
+    let size = UiSize::new(height * metrics::CARD_ASPECT, height);
+    let slot = centred(held.centre, size);
+    let scale = metrics::HELD_SCALE;
+    let rect = centred(
+        held.centre,
+        UiSize::new(size.width * scale, size.height * scale),
+    );
+    CardPlacement {
+        id: held.id,
+        slot,
+        slot_rotation: held.lean,
+        rect,
+        rotation: held.lean,
+        lift: 0.0,
+        hovered: false,
+        held: true,
+        selected: false,
+        dimmed: false,
+    }
+}
+
+/// A rect of `size` about `centre`.
+fn centred(centre: UiPoint, size: UiSize) -> UiRect {
+    let min = UiPoint::new(centre.x - size.width * 0.5, centre.y - size.height * 0.5);
+    UiRect::from_min_size(min, size)
+}
+
 /// The highest a card of a hand laid out in `area` reaches, hovered or selected, so a
 /// dialog above the hand can keep clear of it.
 pub(super) fn reach(area: UiRect) -> f32 {
-    let scale = area.height() / metrics::REFERENCE_HEIGHT;
+    let scale = area.height() / REFERENCE_HEIGHT;
     let hovered_top =
         metrics::BOTTOM_MARGIN + metrics::HOVER_LIFT + metrics::CARD_HEIGHT * metrics::HOVER_SCALE;
     area.max.y - hovered_top * scale
