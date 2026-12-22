@@ -153,6 +153,12 @@ impl OnlineGame {
         })
     }
 
+    /// Whether the players of the lobby started the match and it goes on.
+    pub(super) fn match_started(&self) -> bool {
+        let session = self.session.as_ref();
+        session.is_some_and(|session| session.ending().is_none() && session.match_state().is_some())
+    }
+
     /// Why the join this machine was waiting for failed, once: it leaves no session.
     pub(super) fn take_join_failure(&mut self, network: &mut Network) -> Option<JoinFailure> {
         let ending = self.session.as_ref()?.ending()?;

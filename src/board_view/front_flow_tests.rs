@@ -87,6 +87,9 @@ fn a_local_game_starts_with_the_players_of_the_setup() {
     table.click("setup-name-0");
     table.type_text("Alice");
     table.click("setup-start");
+    assert!(table.centre_of("setup-start").is_none());
+    assert!(table.centre_of("menu-quit").is_none());
+    table.step_until_the_game();
     let game = table.game().expect("the game started");
     let names: Vec<&str> = game.players().iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["Alice", "Player 2", "Player 3"]);

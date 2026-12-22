@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use calyx_engine::component::ComponentCamera;
 use calyx_engine::net::Network;
@@ -100,6 +101,16 @@ impl Table {
     /// The game on the table, once one started.
     pub(super) fn game(&self) -> Option<GameState> {
         self.read(|board| board.session.as_ref().map(|session| session.state.clone()))
+    }
+
+    /// Steps until the game that was started is on the table.
+    pub(super) fn step_until_the_game(&mut self) {
+        let start = Instant::now();
+        while self.game().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(20), "no game started");
+            self.step();
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     /// Where the runner's screen shows the element `id`.
