@@ -136,6 +136,18 @@ fn a_refused_join_returns_to_the_form_with_the_reason() {
 }
 
 #[test]
+fn a_host_that_does_not_answer_is_named_on_the_form() {
+    // A socket nobody reads from, so the address stays silent for the whole test.
+    let silent = UdpSocket::bind(localhost()).unwrap();
+    let address = silent.local_addr().unwrap().to_string();
+    let mut tables = [Table::new()];
+    join(&mut tables[0], "Bob", &address);
+    assert!(matches!(lobby(&tables[0]), Some(LobbyView::Joining { .. })));
+    step_until(&mut tables, |tables| problem(&tables[0]).is_some());
+    assert!(problem(&tables[0]).unwrap().contains(&address));
+}
+
+#[test]
 fn an_address_that_is_none_is_refused_on_the_form() {
     let mut table = Table::new();
     join(&mut table, "Bob", "ann's pc");

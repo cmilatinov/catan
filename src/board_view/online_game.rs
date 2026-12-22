@@ -3,6 +3,7 @@
 //! or why the game is over.
 
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use calyx_engine::net::Network;
 
@@ -66,13 +67,14 @@ impl OnlineGame {
         Ok(())
     }
 
-    /// Returns what the match did since the last call. Call it once a frame.
-    pub(super) fn update(&mut self, network: &mut Network) -> Vec<OnlineEvent> {
+    /// Returns what the match did since the last call. Call it once a frame, with
+    /// the time since the last frame.
+    pub(super) fn update(&mut self, network: &mut Network, elapsed: Duration) -> Vec<OnlineEvent> {
         let Some(session) = &mut self.session else {
             return Vec::new();
         };
         let was_over = session.ending().is_some();
-        let events = session.update(network);
+        let events = session.update(network, elapsed);
         if let (false, Some(ending)) = (was_over, session.ending()) {
             eprintln!("Catan online game over: {ending}");
         }

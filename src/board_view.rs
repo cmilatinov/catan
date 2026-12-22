@@ -472,7 +472,7 @@ impl BoardController {
         resources: &mut Resources,
         input: &Input,
     ) {
-        self.update_online(ctx, &mut resources.network);
+        self.update_online(ctx, resources);
         let paused = self.online_note().is_some();
         if paused && input.hud_clicked(LEAVE_ONLINE) {
             return self.close_game(ctx, &mut resources.network);
@@ -608,11 +608,13 @@ impl BoardController {
 
     /// Opens the game the environment asks for on the first frame, and takes what the
     /// online match did since the last one.
-    fn update_online(&mut self, ctx: &mut ComponentEventContext<'_>, network: &mut Network) {
+    fn update_online(&mut self, ctx: &mut ComponentEventContext<'_>, resources: &mut Resources) {
+        let elapsed = resources.time.static_duration();
+        let network = &mut resources.network;
         if let Some(launch) = self.online.environment_launch() {
             self.open_online(&launch, network);
         }
-        for event in self.online.update(network) {
+        for event in self.online.update(network, elapsed) {
             match event {
                 OnlineEvent::Began { game, seat } => {
                     self.delete_session(ctx);
