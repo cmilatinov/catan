@@ -73,6 +73,11 @@ impl TradeHand {
         self.selection.pick(&cards, CardFace::Resource(resource));
     }
 
+    /// Takes back one picked card of `resource`, if one is picked.
+    pub(super) fn unpick(&mut self, resource: Resource) {
+        self.selection.unpick(CardFace::Resource(resource));
+    }
+
     /// Whether the hand holds a card of `resource` that is not picked yet.
     pub(super) fn can_pick(&self, state: &GameState, resource: Resource) -> bool {
         let cards = self.cards(state);

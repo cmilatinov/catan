@@ -202,6 +202,14 @@ impl Selection {
         }
     }
 
+    /// Drops the copy of `face` selected last, if one is.
+    pub(super) fn unpick(&mut self, face: CardFace) {
+        let last = self.cards.iter().rposition(|card| card.face == face);
+        if let Some(index) = last {
+            self.cards.remove(index);
+        }
+    }
+
     /// Whether the selection holds a copy of `face` from `hand` and room for another.
     pub(super) fn can_pick(&self, hand: &[CardId], face: CardFace) -> bool {
         self.left() > 0

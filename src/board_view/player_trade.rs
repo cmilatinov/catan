@@ -23,12 +23,15 @@ use super::hand::CardId;
 use super::hand_motion::DialogHand;
 use super::local_seat::LocalSeat;
 use super::screens::{
-    self, dialog_title, handover, player_label, ResourceRow, RowCards, Screen, BUTTON_HEIGHT,
+    dialog_title, handover, player_label, ResourceRow, RowCards, Screen, BUTTON_HEIGHT,
     DIALOG_PADDING,
 };
 use super::style::{CAPTION, LABEL, NOTE};
 use super::trade_hand::TradeHand;
-use super::trade_tabs::{trade_tabs, TradeTab, BUTTON_WIDTH, CARD_WIDTH, RIGHT_COLUMN, WIDTH};
+use super::trade_tabs::{
+    lowering_at, row_card_at, trade_screen, trade_tabs, TradeTab, BUTTON_WIDTH, CARD_WIDTH,
+    RIGHT_COLUMN, WIDTH,
+};
 
 /// The Trade button, which opens the offer dialog during the main phase.
 pub(super) const TRADE_OPEN: &str = "catan-trade-open";
@@ -41,11 +44,12 @@ const HEIGHT: f32 = BUTTON_TOP + BUTTON_HEIGHT + DIALOG_PADDING;
 const PARTNER_WIDTH: f32 = 146.0;
 const PARTNER_GAP: f32 = 8.0;
 
-/// The row that counts the cards picked from the hand to give. A click on one of its
-/// cards picks one more card of that resource from the hand.
+/// The row that counts the cards picked from the hand to give. A left click on one of its
+/// cards picks one more card of that resource from the hand, and a right click takes one
+/// back.
 const GIVE_ROW: ResourceRow = ResourceRow { name: "trade-give" };
-/// The row of the cards asked for. A click on a card asks for one more, and a click on
-/// its count asks for one fewer.
+/// The row of the cards asked for. A left click on a card asks for one more, and a right
+/// click for one fewer.
 const WANT_ROW: ResourceRow = ResourceRow { name: "trade-want" };
 
 /// Where the trade dialog is. The open offer and its answers live in the rules'
@@ -75,6 +79,16 @@ pub(super) struct OfferDraft {
     want: ResourceCounts,
 }
 
+/// Where the two rows are, in dialog units.
+const GIVE_AT: UiPoint = UiPoint {
+    x: DIALOG_PADDING,
+    y: ROW_TOP,
+};
+const WANT_AT: UiPoint = UiPoint {
+    x: RIGHT_COLUMN,
+    y: ROW_TOP,
+};
+
 /// A click in the trade dialogs: a button, a card of the hand or a card of a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TradeClick {
@@ -88,8 +102,6 @@ enum TradeClick {
     Give(Resource),
     /// A card of the want row, to ask for one more of its resource.
     Want(Resource),
-    /// The count on a card of the want row, to ask for one fewer.
-    Unwant(Resource),
     Send,
     Reveal,
     Accept,
@@ -112,7 +124,6 @@ impl TradeClick {
             Self::Card(card) => format!("catan-trade-card-{:?}-{}", card.face, card.copy),
             Self::Give(resource) => GIVE_ROW.card_id(resource),
             Self::Want(resource) => WANT_ROW.card_id(resource),
-            Self::Unwant(resource) => WANT_ROW.badge_id(resource),
             Self::Send => "catan-trade-send".to_owned(),
             Self::Reveal => "catan-trade-reveal".to_owned(),
             Self::Accept => "catan-trade-accept".to_owned(),
@@ -135,13 +146,9 @@ impl TradeClick {
             Self::Withdraw,
         ];
         let partners = (0..players).map(|seat| Self::Partner(PlayerId::from_index(seat)));
-        let rows = Resource::ALL.into_iter().flat_map(|resource| {
-            [
-                Self::Give(resource),
-                Self::Want(resource),
-                Self::Unwant(resource),
-            ]
-        });
+        let rows = Resource::ALL
+            .into_iter()
+            .flat_map(|resource| [Self::Give(resource), Self::Want(resource)]);
         fixed.into_iter().chain(partners).chain(rows)
     }
 }
@@ -171,10 +178,19 @@ impl OfferDraft {
             TradeClick::Card(card) => self.give.toggle(card),
             TradeClick::Give(resource) => self.give.pick(state, resource),
             TradeClick::Want(resource) if self.can_want(resource) => self.want.add(resource, 1),
-            TradeClick::Unwant(resource) if self.want.get(resource) > 0 => {
+            _ => {}
+        }
+    }
+
+    /// Lowers the count of the row card under `point`, in dialog units.
+    fn lower_at(&mut self, point: UiPoint) {
+        if let Some(resource) = row_card_at(GIVE_AT, point) {
+            self.give.unpick(resource);
+        }
+        if let Some(resource) = row_card_at(WANT_AT, point) {
+            if self.want.get(resource) > 0 {
                 self.want.remove(resource, 1);
             }
-            _ => {}
         }
     }
 
@@ -198,6 +214,9 @@ impl TradeDialog {
     ) -> Option<Action> {
         if let Self::Building(draft) = self {
             draft.give.hover(state, input);
+            if let Some(point) = lowering_at(state, input, HEIGHT) {
+                draft.lower_at(point);
+            }
         }
         let click = self.click(state, input)?;
         self.clicked(state, seat, click)
@@ -373,10 +392,7 @@ fn accepted_note(state: &GameState) -> String {
 
 /// A dialog screen above the hand, framed.
 fn dialog_screen<'a>(ui: &'a mut UiArena, viewport: UiRect, state: &GameState) -> Screen<'a> {
-    let area = screens::above_hand(viewport, state);
-    let mut screen = Screen::centered_in(ui, viewport, area, WIDTH, HEIGHT);
-    screen.frame(WIDTH, HEIGHT);
-    screen
+    trade_screen(ui, viewport, state, HEIGHT)
 }
 
 fn offer_view(
@@ -393,7 +409,7 @@ fn offer_view(
     headers(
         &mut screen,
         "You give",
-        "You ask for · click a count to lower it",
+        "You ask for · right click lowers a count",
     );
     offer_rows(&mut screen, state, draft);
     offer_footer(&mut screen, state, draft);
@@ -407,20 +423,13 @@ fn offer_rows(screen: &mut Screen<'_>, state: &GameState, draft: &OfferDraft) {
         counts: Some(draft.give()),
         takes: &can_give,
     };
-    screen.resource_row(
-        GIVE_ROW,
-        UiPoint::new(DIALOG_PADDING, ROW_TOP),
-        CARD_WIDTH,
-        give,
-    );
+    screen.resource_row(GIVE_ROW, GIVE_AT, CARD_WIDTH, give);
     let can_want = |resource| draft.can_want(resource);
     let want = RowCards {
         counts: Some(draft.want),
         takes: &can_want,
     };
-    let at = UiPoint::new(RIGHT_COLUMN, ROW_TOP);
-    screen.resource_row(WANT_ROW, at, CARD_WIDTH, want);
-    screen.badge_buttons(WANT_ROW, at, CARD_WIDTH, draft.want);
+    screen.resource_row(WANT_ROW, WANT_AT, CARD_WIDTH, want);
 }
 
 fn offer_footer(screen: &mut Screen<'_>, state: &GameState, draft: &OfferDraft) {
@@ -452,13 +461,8 @@ fn response_view(
     let title = format!("{proposer} offers {answering} a trade");
     dialog_title(&mut screen, state, offer.proposer, &title);
     headers(&mut screen, "You get", "You give");
-    screen.offer_cards(
-        UiPoint::new(DIALOG_PADDING, ROW_TOP),
-        CARD_WIDTH,
-        offer.give,
-    );
-    let right = UiPoint::new(RIGHT_COLUMN, ROW_TOP);
-    screen.offer_cards(right, CARD_WIDTH, offer.want);
+    screen.offer_cards(GIVE_AT, CARD_WIDTH, offer.give);
+    screen.offer_cards(WANT_AT, CARD_WIDTH, offer.want);
     response_footer(&mut screen, state, offer, recipient);
     screen.root
 }
@@ -469,16 +473,18 @@ fn response_footer(
     offer: &TradeOffer,
     recipient: PlayerId,
 ) {
-    let accept = state.check_accept(recipient);
-    if let Err(rejection) = accept {
-        let message = rejection_message(state, rejection, offer.proposer);
-        screen.text(status_line(), message, NOTE);
-    }
     let decline = TradeClick::Decline.id();
     screen.button(left_button(), "Decline", Some(&decline), false);
-    let accept_id = accept.is_ok().then(|| TradeClick::Accept.id());
-    let accepts = accept.is_ok();
-    screen.button(right_button(), "Accept", accept_id.as_deref(), accepts);
+    match state.check_accept(recipient) {
+        Ok(()) => {
+            let accept = TradeClick::Accept.id();
+            screen.button(right_button(), "Accept", Some(&accept), true);
+        }
+        Err(rejection) => {
+            let message = rejection_message(state, rejection, offer.proposer);
+            screen.text(status_line(), message, NOTE);
+        }
+    }
 }
 
 /// The proposer's pick: the offer as cards, every answer, and a button to trade with each
@@ -496,13 +502,8 @@ fn choose_view(
     );
     dialog_title(&mut screen, state, offer.proposer, &title);
     headers(&mut screen, "You give", "You get");
-    screen.offer_cards(
-        UiPoint::new(DIALOG_PADDING, ROW_TOP),
-        CARD_WIDTH,
-        offer.give,
-    );
-    let right = UiPoint::new(RIGHT_COLUMN, ROW_TOP);
-    screen.offer_cards(right, CARD_WIDTH, offer.want);
+    screen.offer_cards(GIVE_AT, CARD_WIDTH, offer.give);
+    screen.offer_cards(WANT_AT, CARD_WIDTH, offer.want);
     screen.text(status_line(), accepted_note(state), NOTE);
     let withdraw = TradeClick::Withdraw.id();
     screen.button(left_button(), "Withdraw", Some(&withdraw), false);

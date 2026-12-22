@@ -244,3 +244,19 @@ fn the_players_tab_leaves_the_bank_trade_for_an_offer() {
     assert!(matches!(dialog, BankDialog::Closed));
     assert_eq!(BankClick::Players.id(), TRADE_OPEN);
 }
+
+#[test]
+fn a_right_click_takes_back_the_whole_ratio_of_a_given_card() {
+    let (mut state, give) = tradeable_game();
+    let mut dialog = open(&mut state);
+    dialog.handle(&mut state, BankClick::Give(give));
+    let BankDialog::Open(draft) = &mut dialog else {
+        panic!("expected the bank dialog to be open");
+    };
+    let picked = draft.given();
+    draft.lower_at(&state, UiPoint::new(1.0, 1.0));
+    assert_eq!(draft.given(), picked, "nothing is under the pointer");
+    let card = ResourceRow::card_rect(GIVE_AT, CARD_WIDTH, give);
+    draft.lower_at(&state, UiPoint::new(card.min.x + 1.0, card.min.y + 1.0));
+    assert_eq!(draft.given(), ResourceCounts::default());
+}
