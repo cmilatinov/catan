@@ -198,22 +198,22 @@ def leave_lighting_to_lamps(thing):
     thing.visible_diffuse = False
 
 
-def lamp(name, position, watts, colour, radius=0.04):
+def lamp(name, position, watts, color, radius=0.04):
     """A point light, unseen itself."""
     data = bpy.data.lights.new(name, "POINT")
     data.energy = watts
-    data.color = colour
+    data.color = color
     data.shadow_soft_size = radius
     return place_light(data, Matrix.Translation(position))
 
 
-def panel_light(name, frame, width, height, watts, colour):
+def panel_light(name, frame, width, height, watts, color):
     """A rectangular light, unseen itself, that shines along its frame's -Z axis."""
     data = bpy.data.lights.new(name, "AREA")
     data.shape = "RECTANGLE"
     data.size, data.size_y = width, height
     data.energy = watts
-    data.color = colour
+    data.color = color
     return place_light(data, frame)
 
 

@@ -2,22 +2,22 @@
 
 from dataclasses import dataclass
 
-from shading import Colour, Shader, Surface
+from shading import Color, Shader, Surface
 
 ROOT_HALF = 0.70710678
 
-HEARTWOOD = Colour(0.60, 0.385, 0.235)
-LATEWOOD = Colour(0.37, 0.21, 0.12)
-PORE = Colour(0.17, 0.09, 0.05)
-GRIME = Colour(0.10, 0.055, 0.032)
-MAPLE = Colour(0.80, 0.62, 0.40)
-MAPLE_FIGURE = Colour(0.68, 0.48, 0.28)
+HEARTWOOD = Color(0.60, 0.385, 0.235)
+LATEWOOD = Color(0.37, 0.21, 0.12)
+PORE = Color(0.17, 0.09, 0.05)
+GRIME = Color(0.10, 0.055, 0.032)
+MAPLE = Color(0.80, 0.62, 0.40)
+MAPLE_FIGURE = Color(0.68, 0.48, 0.28)
 
-ENAMEL_GLOW = Colour(0.33, 0.44, 0.29)
+ENAMEL_GLOW = Color(0.33, 0.44, 0.29)
 
-FELT = Colour(0.18, 0.425, 0.24)
-FELT_DEEP = Colour(0.13, 0.33, 0.185)
-FELT_BRUSHED = Colour(0.205, 0.46, 0.265)
+FELT = Color(0.18, 0.425, 0.24)
+FELT_DEEP = Color(0.13, 0.33, 0.185)
+FELT_BRUSHED = Color(0.205, 0.46, 0.265)
 
 
 @dataclass(frozen=True)
@@ -47,9 +47,9 @@ def wood(name, inlay=None):
     pores = _pores(shader, grain, rings)
     figure = shader.noise(grain.x * 0.35, grain.y * 1.4, grain.z * 1.4, detail=2.0)
 
-    colour = shader.mix(rings * 0.72 + (fibre - 0.5) * 0.9, HEARTWOOD, LATEWOOD)
-    colour = shader.scaled(colour, 0.62 + figure * 0.76)
-    colour = shader.mix(pores * 0.5, colour, PORE)
+    color = shader.mix(rings * 0.72 + (fibre - 0.5) * 0.9, HEARTWOOD, LATEWOOD)
+    color = shader.scaled(color, 0.62 + figure * 0.76)
+    color = shader.mix(pores * 0.5, color, PORE)
     # Long shallow hollows left by a hand plane, wide enough to catch the lamp from afar.
     planed = shader.noise(grain.x * 0.22, grain.y * 4.5, grain.z * 4.5, detail=1.0)
     planed = planed * (1.0 - edge.abs())
@@ -57,17 +57,17 @@ def wood(name, inlay=None):
     roughness = 0.42 + fibre * 0.12 + pores * 0.3 - rings * 0.05
 
     if inlay:
-        colour, roughness, height = _inlaid(shader, inlay, colour, roughness, height)
+        color, roughness, height = _inlaid(shader, inlay, color, roughness, height)
 
     scuffs = shader.noise(grain.x * 0.9, grain.y * 2.0, grain.z * 2.0, detail=3.0)
     worn = edge.smoothstep(0.25, 0.9) * scuffs.smoothstep(0.30, 0.70)
     dirty = (edge * -1.0).smoothstep(0.15, 0.9)
-    colour = shader.mix(worn * 0.34, colour, Colour(0.62, 0.42, 0.26))
-    colour = shader.mix(dirty * 0.75, colour, GRIME)
+    color = shader.mix(worn * 0.34, color, Color(0.62, 0.42, 0.26))
+    color = shader.mix(dirty * 0.75, color, GRIME)
     dents = shader.noise(grain.x * 2.3, grain.y * 3.1, grain.z * 3.1, detail=1.0)
     height = height - dents.smoothstep(0.72, 0.85) * 0.006
     roughness = roughness - worn * 0.10 + dirty * 0.25
-    return shader.finish(Surface(colour, roughness.max(0.2).min(0.95), height))
+    return shader.finish(Surface(color, roughness.max(0.2).min(0.95), height))
 
 
 def _growth_rings(shader, grain):
@@ -90,7 +90,7 @@ def _pores(shader, grain, rings):
     return (slits + (patches - 0.5) * 0.12 - rings * 0.07).smoothstep(0.62, 0.70)
 
 
-def _inlaid(shader, inlay, colour, roughness, height):
+def _inlaid(shader, inlay, color, roughness, height):
     rail = shader.point("rail")
     mitre = rail.z
     from_line = (rail.y - inlay.line_out).abs() - inlay.line_half_width
@@ -105,11 +105,11 @@ def _inlaid(shader, inlay, colour, roughness, height):
     figure = shader.noise(rail.x * 3.0, rail.y * 45.0, 1.5, detail=2.0)
     pale = shader.mix(figure.smoothstep(0.35, 0.75), MAPLE, MAPLE_FIGURE)
     joint = mitre.below(0.004, 0.006)
-    colour = shader.mix(maple, colour, pale)
-    colour = shader.mix((seam * 0.8).max(joint * 0.7), colour, GRIME)
+    color = shader.mix(maple, color, pale)
+    color = shader.mix((seam * 0.8).max(joint * 0.7), color, GRIME)
     roughness = roughness * (1.0 - maple) + maple * 0.40
     height = height * (1.0 - maple * 0.7) - seam * 0.010 - joint * 0.012
-    return colour, roughness, height
+    return color, roughness, height
 
 
 def felt(name):
@@ -131,13 +131,13 @@ def felt(name):
     nap = shader.noise(cloth.x * 0.30, cloth.y * 0.22, 6.0, detail=4.0)
     height = weave * 0.0125 + fuzz * 0.010 + slubs * 0.006
 
-    colour = shader.mix(nap.smoothstep(0.25, 0.75), FELT, FELT_BRUSHED)
+    color = shader.mix(nap.smoothstep(0.25, 0.75), FELT, FELT_BRUSHED)
     lit = weave * 0.40 + fuzz * 0.45 + slubs * 0.15
-    colour = shader.mix((1.0 - lit.smoothstep(0.25, 0.70)) * 0.45, colour, FELT_DEEP)
+    color = shader.mix((1.0 - lit.smoothstep(0.25, 0.70)) * 0.45, color, FELT_DEEP)
     dust = cloth.z.below(0.02, 0.22)
-    colour = shader.scaled(colour, 1.0 - dust * 0.2)
+    color = shader.scaled(color, 1.0 - dust * 0.2)
     roughness = 0.93 - nap * 0.10
-    return shader.finish(Surface(colour, roughness, height))
+    return shader.finish(Surface(color, roughness, height))
 
 
 def _turned_noise(shader, turned, around, along, detail=2.0):
@@ -157,16 +157,16 @@ def enamel(name):
     chips = _turned_noise(shader, turned, 9.0, 5.0, detail=4.0)
     chipped = (chips + edge.max(0.0) * 0.16).smoothstep(0.735, 0.755)
 
-    colour = shader.mix(pooled, Colour(0.10, 0.25, 0.17), Colour(0.19, 0.37, 0.26))
-    colour = shader.mix((edge * -1.0).smoothstep(0.1, 0.9) * 0.6, colour, Colour(0.05, 0.11, 0.08))
-    colour = shader.mix(chipped, colour, Colour(0.17, 0.15, 0.14))
+    color = shader.mix(pooled, Color(0.10, 0.25, 0.17), Color(0.19, 0.37, 0.26))
+    color = shader.mix((edge * -1.0).smoothstep(0.1, 0.9) * 0.6, color, Color(0.05, 0.11, 0.08))
+    color = shader.mix(chipped, color, Color(0.17, 0.15, 0.14))
     roughness = 0.24 + pooled * 0.14 + chipped * 0.4
     height = peel * 0.006 + spun * 0.006 - chipped * 0.010
     # The bulb shows faintly through the enamel, as through a cased-glass shade: most beside
     # the bulb, fading towards the rolled rim and the collar.
     beside_bulb = turned.z.smoothstep(-0.75, 0.15) * turned.z.below(0.35, 1.0)
     glow = shader.scaled(ENAMEL_GLOW, (0.12 + beside_bulb * 0.88) * (1.0 - chipped))
-    return shader.finish(Surface(colour, roughness, height, emission=glow))
+    return shader.finish(Surface(color, roughness, height, emission=glow))
 
 
 def cream(name):
@@ -175,8 +175,8 @@ def cream(name):
     turned = shader.point("turned")
     spun = _turned_noise(shader, turned, 0.6, 22.0)
     smoke = turned.z.smoothstep(0.7, 1.35)
-    colour = shader.mix(smoke * 0.55, Colour(0.93, 0.89, 0.80), Colour(0.62, 0.50, 0.36))
-    return shader.finish(Surface(colour, 0.50 + spun * 0.15, spun * 0.012))
+    color = shader.mix(smoke * 0.55, Color(0.93, 0.89, 0.80), Color(0.62, 0.50, 0.36))
+    return shader.finish(Surface(color, 0.50 + spun * 0.15, spun * 0.012))
 
 
 def brass(name):
@@ -190,11 +190,11 @@ def brass(name):
     knurled = turned.z.smoothstep(1.60, 1.61) * turned.z.below(1.80, 0.01)
     ridges = (turned.x * 36.0 + turned.z * 60.0).sin() * (turned.x * 36.0 - turned.z * 60.0).sin()
 
-    colour = shader.mix(tarnish, Colour(0.89, 0.74, 0.45), Colour(0.42, 0.28, 0.13))
-    colour = shader.mix(edge.max(0.0) * 0.6, colour, Colour(0.97, 0.86, 0.60))
+    color = shader.mix(tarnish, Color(0.89, 0.74, 0.45), Color(0.42, 0.28, 0.13))
+    color = shader.mix(edge.max(0.0) * 0.6, color, Color(0.97, 0.86, 0.60))
     roughness = 0.26 + rings * 0.12 + tarnish * 0.30
     height = rings * 0.003 + knurled * ridges * 0.012
-    return shader.finish(Surface(colour, roughness, height, metallic=1.0 - tarnish * 0.5))
+    return shader.finish(Surface(color, roughness, height, metallic=1.0 - tarnish * 0.5))
 
 
 def cloth_cord(name):
@@ -202,5 +202,5 @@ def cloth_cord(name):
     shader = Shader(name)
     turned = shader.point("turned")
     braid = (turned.x * 6.0).sin() * 0.5 + 0.5
-    colour = shader.mix(braid, Colour(0.16, 0.11, 0.08), Colour(0.27, 0.19, 0.13))
-    return shader.finish(Surface(colour, 0.9, braid * 0.004))
+    color = shader.mix(braid, Color(0.16, 0.11, 0.08), Color(0.27, 0.19, 0.13))
+    return shader.finish(Surface(color, 0.9, braid * 0.004))

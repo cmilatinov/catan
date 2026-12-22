@@ -10,8 +10,8 @@ use crate::rules::{DevelopmentCard, Resource};
 
 use super::super::hand::{CardFace, DrawnCard};
 use super::super::style::{
-    CARD_ART_TINT, CARD_DIMMED_TINT, CARD_FRAME, CARD_SELECTED, CARD_SELECTED_WIDTH, EDGE,
-    EDGE_WIDTH,
+    BORDER, BORDER_WIDTH, CARD_ART_TINT, CARD_DIMMED_TINT, CARD_FRAME, CARD_SELECTED,
+    CARD_SELECTED_WIDTH,
 };
 
 /// Where the card sits in its art texture, which is square with the card in the middle:
@@ -19,7 +19,7 @@ use super::super::style::{
 const ART_CARD_WIDTH: f32 = 848.0 / 1024.0;
 const ART_CARD_HEIGHT: f32 = 993.0 / 1024.0;
 
-/// The exponent that turns a stored colour into linear light.
+/// The exponent that turns a stored color into linear light.
 const GAMMA: f32 = 2.2;
 
 /// The hand as a full-viewport layer, cards back to front.
@@ -62,7 +62,7 @@ fn selected_outline(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
     )
 }
 
-/// The card's square of frame colour, which fills the rounded corners of its art.
+/// The card's square of frame color, which fills the rounded corners of its art.
 fn card_back(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
     let frame = if card.dimmed {
         dimmed(CARD_FRAME)
@@ -83,33 +83,33 @@ fn card_edge(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
     tilted(ui, card, card.pose.rect).style(
         ui,
         StylePatch {
-            border: Some(Border::solid(faded(EDGE, card.opacity), EDGE_WIDTH)),
+            border: Some(Border::solid(faded(BORDER, card.opacity), BORDER_WIDTH)),
             ..Default::default()
         },
     )
 }
 
-/// `colour` as the dimmed tint shows it, which multiplies the art's colours.
-fn dimmed(colour: UiColor) -> UiColor {
+/// `color` as the dimmed tint shows it, which multiplies the art's colors.
+fn dimmed(color: UiColor) -> UiColor {
     let channel = |value: u8, tint: u8| (u32::from(value) * u32::from(tint) / 255) as u8;
     UiColor::rgba(
-        channel(colour.r, CARD_DIMMED_TINT.r),
-        channel(colour.g, CARD_DIMMED_TINT.g),
-        channel(colour.b, CARD_DIMMED_TINT.b),
-        colour.a,
+        channel(color.r, CARD_DIMMED_TINT.r),
+        channel(color.g, CARD_DIMMED_TINT.g),
+        channel(color.b, CARD_DIMMED_TINT.b),
+        color.a,
     )
 }
 
-/// `colour` made see-through. The HUD scales a see-through colour in linear light but blends
+/// `color` made see-through. The HUD scales a see-through color in linear light but blends
 /// it as stored, which brightens it, so it is darkened here by as much.
-fn faded(colour: UiColor, opacity: f32) -> UiColor {
+fn faded(color: UiColor, opacity: f32) -> UiColor {
     let shade = opacity.powf(1.0 - 1.0 / GAMMA);
     let channel = |value: u8| (f32::from(value) * shade).round() as u8;
     UiColor::rgba(
-        channel(colour.r),
-        channel(colour.g),
-        channel(colour.b),
-        colour.a,
+        channel(color.r),
+        channel(color.g),
+        channel(color.b),
+        color.a,
     )
     .with_alpha(opacity)
 }

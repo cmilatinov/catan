@@ -138,10 +138,10 @@ def medallion(pixels, x, y, size):
     angle = numpy.arctan2(y, x)
     distance = numpy.hypot(x / 1.25, y)
     lobes = 1.0 + 0.09 * numpy.cos(angle * 12)
-    for radius, colour in (
+    for radius, color in (
         (0.62, RUG_GOLD), (0.608, RUG_NAVY), (0.40, RUG_GOLD), (0.391, RUG_WINE * 1.5)
     ):
-        pixels = mixed(pixels, colour, smoothstep(radius * lobes + 0.004, radius * lobes, distance))
+        pixels = mixed(pixels, color, smoothstep(radius * lobes + 0.004, radius * lobes, distance))
     petals = numpy.abs(numpy.cos(angle * 6)) * 0.13 + 0.12
     pixels = mixed(pixels, RUG_NAVY, smoothstep(petals + 0.01, petals, distance))
     return mixed(pixels, RUG_GOLD, 0.8 * smoothstep(0.075, 0.07, distance))
@@ -202,8 +202,8 @@ def firs(pixels, random, ridge, layer, near, snow):
         reach = (1 - up) * 0.23 * (1.25 - 0.55 * within) + 0.004
         body = smoothstep(reach, reach * 0.8, numpy.abs(side)) * (up > 0.05)
         settled = smoothstep(0.35, 0.05, within) * random.uniform(0.5, 1.0, up.shape)
-        colour = mixed(numpy.ones((*up.shape, 3)) * dark, snow * (0.6 + 0.4 * near), settled * 0.4)
-        pixels[bottom:top, left:right] = mixed(pixels[bottom:top, left:right], colour, body)
+        color = mixed(numpy.ones((*up.shape, 3)) * dark, snow * (0.6 + 0.4 * near), settled * 0.4)
+        pixels[bottom:top, left:right] = mixed(pixels[bottom:top, left:right], color, body)
 
 
 def snowfall(pixels, random):

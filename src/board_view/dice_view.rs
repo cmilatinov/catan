@@ -119,9 +119,9 @@ fn die_transform(pose: &DiePose) -> Transform {
 }
 
 fn die_material(view: &BoardView<'_>, texture: &str) -> ViewResult<AssetRef<Material>> {
-    let base_colour = format!("textures/{texture}");
+    let base_color = format!("textures/{texture}");
     let maps = Maps {
-        base_colour: Some(&base_colour),
+        base_color: Some(&base_color),
         normal: Some("textures/die_normal"),
         roughness: Some("textures/die_roughness"),
     };

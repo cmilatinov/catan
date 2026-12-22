@@ -5,7 +5,7 @@
 
 Models are built Z up with the front towards -Y, as Blender shows them, in units of one tile
 radius, and written Y up with the front towards -Z, as the board's camera sees them. The
-settlement, city, road and robber share one set of maps, which the game tints.
+settlement, city and road share one set of maps, which the game tints.
 """
 
 import argparse
@@ -21,6 +21,7 @@ import dice  # noqa: E402
 import figures  # noqa: E402
 import houses  # noqa: E402
 import obj_file  # noqa: E402
+import robber  # noqa: E402
 import scene  # noqa: E402
 
 
@@ -43,13 +44,13 @@ def main():
         "settlement": houses.settlement(),
         "city": houses.city(),
         "road": figures.road(),
-        "robber": figures.robber(),
     }
     whole = atlas.unwrap(pieces)
     atlas.write_models(models, whole, pieces)
     atlas.bake(textures, whole, options.samples)
     for name, mesh in (("tile", board_shapes.tile()), ("token", board_shapes.token())):
         obj_file.write(models / f"{name}.obj", name, mesh)
+    robber.build(models, textures, options.samples)
     dice.write(models, textures)
 
 

@@ -8,8 +8,8 @@ use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiRect};
 
 use crate::online_session::{parse_address, Launch, Opening, DEFAULT_PORT};
 
-use super::super::screens::{Screen, BUTTON_HEIGHT, DIALOG_PADDING};
-use super::super::style::{INK, LABEL, NOTE, TITLE};
+use super::super::screens::{FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
+use super::super::style::{FOREGROUND, LABEL, NOTE, TITLE};
 use super::NAME_MAX_CHARS;
 
 pub(super) const BACK: &str = "online-back";
@@ -172,28 +172,25 @@ impl OnlineForm {
             [DIALOG_PADDING, note, inner, LINE_HEIGHT],
             kind,
         );
-        let back = [DIALOG_PADDING, buttons, 86.0, BUTTON_HEIGHT];
-        screen.button(back, "Back", Some(BACK), false);
-        let submit_left = 114.0;
-        let submit = [
-            submit_left,
-            buttons,
-            WIDTH - DIALOG_PADDING - submit_left,
-            BUTTON_HEIGHT,
-        ];
         let label = match kind {
             _ if self.problem.as_ref().is_some_and(|problem| problem.retry) => "Try again",
             FormKind::Host => "Open lobby",
             FormKind::Join => "Join",
         };
-        screen.button(submit, label, Some(SUBMIT), true);
+        let actions = [
+            FooterAction::secondary("Back", Some(BACK)),
+            FooterAction::primary(label, Some(SUBMIT)),
+        ];
+        screen.footer(WIDTH, buttons, &[], &actions);
         screen.root
     }
 
     /// What went wrong, or what the form does.
     fn note(&self, screen: &mut Screen<'_>, rect: [f32; 4], kind: FormKind) {
         match (&self.problem, kind) {
-            (Some(problem), _) => screen.text(rect, problem.line.as_str(), NOTE.coloured(INK)),
+            (Some(problem), _) => {
+                screen.text(rect, problem.line.as_str(), NOTE.colored(FOREGROUND))
+            }
             (None, FormKind::Host) => {
                 let line = format!("Opens a lobby on port {}.", self.host_on.port());
                 screen.text(rect, line, NOTE);

@@ -1,9 +1,0 @@
-{
-  "main": {
-    "id": "aa14dfeb-f12e-e0f2-eac0-a22de8a4ea28",
-    "name": "ports/sheep_color",
-    "display_name": "sheep_color",
-    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
-  },
-  "inner": []
-}

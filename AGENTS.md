@@ -31,6 +31,16 @@ pinned commit (Cargo's git checkout of it will do):
 
 `cargo run -p catan-editor` from this directory fails to load the engine's shaders.
 
+## Docs
+
+When you need to understand an area, or doubt how or why it works, look for its doc here
+first. Update a doc your change contradicts in the same change.
+
+- [`docs/UI.md`](docs/UI.md): the UI design system. Follow it in every change to a screen,
+  dialog, button, color or control hint.
+
+## Checks and commits
+
 Checks are declared in `agentic.toml`; run them with `agentic local validate`.
 
 Never add AI attribution: no `Co-Authored-By` trailers, generated-with footers or agent

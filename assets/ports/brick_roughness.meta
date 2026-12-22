@@ -1,9 +1,0 @@
-{
-  "main": {
-    "id": "c7cbb1eb-3108-c5d0-9fb3-e10103d2696e",
-    "name": "ports/brick_roughness",
-    "display_name": "brick_roughness",
-    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
-  },
-  "inner": []
-}

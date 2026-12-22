@@ -3,7 +3,7 @@
 //! `cargo run --example board_preview -- <seed> [out.svg] [players] [turns] [robbers]`
 //!
 //! With a player count (3 or 4), it also replays a setup of random legal placements, drawn
-//! from the seed, and draws the settlements, roads and hands in player colours. With a turn
+//! from the seed, and draws the settlements, roads and hands in player colors. With a turn
 //! count, it then plays up to that many turns of random legal actions (a roll, then
 //! cities, settlements and roads while the player can pay, then up to three bank or port
 //! trades of their largest stack for their smallest, then the end of the turn) and draws
@@ -30,7 +30,7 @@ use catan::rules::board::is_red_number;
 use catan::rules::game::DEVELOPMENT_COST;
 use catan::rules::{
     Action, Board, BuildingKind, DevelopmentCard, Dice, Event, GameState, HexGrid, Phase,
-    PlanePoint, PlayerColour, PlayerId, PortKind, Resource, ResourceCounts, Rng, RobberStep, Seed,
+    PlanePoint, PlayerColor, PlayerId, PortKind, Resource, ResourceCounts, Rng, RobberStep, Seed,
     SetupStep, Terrain, HIGHEST_FACE, LOWEST_FACE,
 };
 
@@ -59,7 +59,7 @@ fn main() {
     let svg = match players {
         None => render(&grid, &Board::from_seed(Seed(seed)), seed, None),
         Some(count) => {
-            let mut state = play_setup(&PlayerColour::ALL[..count], seed);
+            let mut state = play_setup(&PlayerColor::ALL[..count], seed);
             let mut picks = Rng::new(Seed(seed.wrapping_add(2)));
             let summary = play_turns(&mut state, turns, robbers, &mut picks);
             render(&grid, state.board(), seed, Some((&state, &summary)))
@@ -84,8 +84,8 @@ struct Summary {
 }
 
 /// Plays a whole setup of random legal placements, the picks drawn from `seed`.
-fn play_setup(colours: &[PlayerColour], seed: u64) -> GameState {
-    let mut state = GameState::new(colours, Seed(seed)).expect("a valid new game");
+fn play_setup(colors: &[PlayerColor], seed: u64) -> GameState {
+    let mut state = GameState::new(colors, Seed(seed)).expect("a valid new game");
     let mut picks = Rng::new(Seed(seed.wrapping_add(1)));
     while state.phase() != Phase::Roll {
         let player = state.active_player();
@@ -358,13 +358,13 @@ fn pick<T: Copy>(items: &[T], picks: &mut Rng) -> T {
     items[picks.below(count) as usize]
 }
 
-fn player_colour(colour: PlayerColour) -> &'static str {
-    match colour {
-        PlayerColour::Red => "#d32f2f",
-        PlayerColour::Blue => "#1e63d6",
-        PlayerColour::Green => "#1b8a3a",
-        PlayerColour::Orange => "#f57c00",
-        PlayerColour::Purple => "#7b3fb5",
+fn player_color(color: PlayerColor) -> &'static str {
+    match color {
+        PlayerColor::Red => "#d32f2f",
+        PlayerColor::Blue => "#1e63d6",
+        PlayerColor::Green => "#1b8a3a",
+        PlayerColor::Orange => "#f57c00",
+        PlayerColor::Purple => "#7b3fb5",
     }
 }
 
@@ -373,7 +373,7 @@ fn svg(point: PlanePoint) -> (f32, f32) {
     (SIZE / 2.0 + point.x * SCALE, SIZE / 2.0 - point.z * SCALE)
 }
 
-fn terrain_colour(terrain: Terrain) -> &'static str {
+fn terrain_color(terrain: Terrain) -> &'static str {
     match terrain {
         Terrain::Forest => "#2f7d32",
         Terrain::Wheat => "#e8c547",
@@ -427,7 +427,7 @@ fn render(
             .edge_corners(port.edge)
             .map(|c| svg(grid.corner_position(c, 1.0)));
         let (ox, oy) = svg(out);
-        let (colour, label) = match port.kind {
+        let (color, label) = match port.kind {
             PortKind::Generic => ("#ffffff", "3:1 any".to_string()),
             PortKind::Special(resource) => {
                 let terrain = Terrain::ALL
@@ -435,7 +435,7 @@ fn render(
                     .find(|t| t.resource() == Some(resource))
                     .unwrap();
                 (
-                    terrain_colour(terrain),
+                    terrain_color(terrain),
                     format!("2:1 {}", resource_name(resource)),
                 )
             }
@@ -447,7 +447,7 @@ fn render(
         );
         let _ = writeln!(
             s,
-            r##"<circle cx="{ox}" cy="{oy}" r="34" fill="{colour}" stroke="#222" stroke-width="3"/>"##
+            r##"<circle cx="{ox}" cy="{oy}" r="34" fill="{color}" stroke="#222" stroke-width="3"/>"##
         );
         let _ = writeln!(
             s,
@@ -477,11 +477,11 @@ fn render(
             s,
             r##"<polygon points="{}" fill="{}" stroke="#f4ecd8" stroke-width="5"/>"##,
             points.join(" "),
-            terrain_colour(data.terrain)
+            terrain_color(data.terrain)
         );
         let (cx, cy) = svg(grid.tile_position(tile, 1.0));
         if let Some(token) = data.token {
-            let colour = if is_red_number(token) {
+            let color = if is_red_number(token) {
                 "#c62828"
             } else {
                 "#222"
@@ -492,7 +492,7 @@ fn render(
             );
             let _ = writeln!(
                 s,
-                r##"<text x="{cx}" y="{}" font-size="30" text-anchor="middle" font-weight="700" fill="{colour}">{token}</text>"##,
+                r##"<text x="{cx}" y="{}" font-size="30" text-anchor="middle" font-weight="700" fill="{color}">{token}</text>"##,
                 cy + 8.0
             );
             let dots = pips(token);
@@ -500,7 +500,7 @@ fn render(
                 let dx = (i as f32 - (dots as f32 - 1.0) / 2.0) * 7.0;
                 let _ = writeln!(
                     s,
-                    r##"<circle cx="{}" cy="{}" r="2.5" fill="{colour}"/>"##,
+                    r##"<circle cx="{}" cy="{}" r="2.5" fill="{color}"/>"##,
                     cx + dx,
                     cy + 20.0
                 );
@@ -543,7 +543,7 @@ fn render_roads(s: &mut String, grid: &HexGrid, state: &GameState) {
         let Some(owner) = state.road(edge) else {
             continue;
         };
-        let colour = player_colour(state.player(owner).colour);
+        let color = player_color(state.player(owner).color);
         let [a, b] = grid
             .edge_corners(edge)
             .map(|c| svg(grid.corner_position(c, 1.0)));
@@ -556,7 +556,7 @@ fn render_roads(s: &mut String, grid: &HexGrid, state: &GameState) {
         );
         let _ = writeln!(
             s,
-            r##"<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" stroke="{colour}" stroke-width="10" stroke-linecap="round"/>"##
+            r##"<line x1="{ax}" y1="{ay}" x2="{bx}" y2="{by}" stroke="{color}" stroke-width="10" stroke-linecap="round"/>"##
         );
     }
 }
@@ -583,7 +583,7 @@ fn render_buildings(s: &mut String, grid: &HexGrid, state: &GameState) {
         let Some(building) = state.building(corner) else {
             continue;
         };
-        let colour = player_colour(state.player(building.owner).colour);
+        let color = player_color(state.player(building.owner).color);
         let (x, y) = svg(grid.corner_position(corner, 1.0));
         let points = match building.kind {
             BuildingKind::Settlement => "-14,14 14,14 14,-4 0,-18 -14,-4",
@@ -591,7 +591,7 @@ fn render_buildings(s: &mut String, grid: &HexGrid, state: &GameState) {
         };
         let _ = writeln!(
             s,
-            r##"<polygon transform="translate({x},{y})" points="{points}" fill="{colour}" stroke="#111" stroke-width="3" stroke-linejoin="round"/>"##
+            r##"<polygon transform="translate({x},{y})" points="{points}" fill="{color}" stroke="#111" stroke-width="3" stroke-linejoin="round"/>"##
         );
     }
 }
@@ -602,7 +602,7 @@ fn render_status(s: &mut String, state: &GameState, summary: &Summary) {
         Phase::GameOver { winner } => format!(
             "Player {} ({:?}) wins with {} points",
             winner.0 + 1,
-            state.player(winner).colour,
+            state.player(winner).color,
             state.total_victory_points(winner)
         ),
         _ if summary.turns == 0 => "Setup done, player 1 to roll".to_string(),
@@ -629,7 +629,7 @@ fn render_robber_note(s: &mut String, state: &GameState, summary: &Summary) {
     if summary.last_robber.is_empty() {
         return;
     }
-    let name = |player: PlayerId| format!("{:?}", state.player(player).colour);
+    let name = |player: PlayerId| format!("{:?}", state.player(player).color);
     let mut lines = vec![format!(
         "Last robber (number {} this game)",
         summary.robbers
@@ -703,7 +703,7 @@ fn render_players(s: &mut String, state: &GameState) {
             s,
             r##"<rect x="30" y="{}" width="24" height="24" fill="{}" stroke="#111" stroke-width="2"/>"##,
             y - 20.0,
-            player_colour(player.colour)
+            player_color(player.color)
         );
         let mut awards = String::new();
         if state.longest_road_holder() == Some(id) {
@@ -716,7 +716,7 @@ fn render_players(s: &mut String, state: &GameState) {
             s,
             r##"<text x="64" y="{y}" font-size="20" fill="#fff">Player {} ({:?}), {} VP, road {}{awards}: {hand}</text>"##,
             seat + 1,
-            player.colour,
+            player.color,
             state.total_victory_points(id),
             state.road_length(id)
         );
@@ -778,10 +778,10 @@ fn render_card_plays(s: &mut String, state: &GameState, plays: &[CardPlay]) {
     }
     for (row, play) in shown.iter().enumerate() {
         let y = top + 54.0 + row as f32 * 24.0;
-        let colour = player_colour(state.player(play.player).colour);
+        let color = player_color(state.player(play.player).color);
         let _ = writeln!(
             s,
-            r##"<circle cx="37" cy="{}" r="7" fill="{colour}" stroke="#111" stroke-width="2"/>"##,
+            r##"<circle cx="37" cy="{}" r="7" fill="{color}" stroke="#111" stroke-width="2"/>"##,
             y - 5.0
         );
         let _ = writeln!(
@@ -837,7 +837,7 @@ fn render_trades(s: &mut String, state: &GameState, trades: &[Trade]) {
         );
     }
     for (row, trade) in shown.iter().enumerate() {
-        let colour = player_colour(state.player(trade.player).colour);
+        let color = player_color(state.player(trade.player).color);
         let y = 85.0 + row as f32 * 26.0;
         let _ = writeln!(
             s,
@@ -850,7 +850,7 @@ fn render_trades(s: &mut String, state: &GameState, trades: &[Trade]) {
         );
         let _ = writeln!(
             s,
-            r##"<circle cx="{}" cy="{}" r="7" fill="{colour}" stroke="#111" stroke-width="2"/>"##,
+            r##"<circle cx="{}" cy="{}" r="7" fill="{color}" stroke="#111" stroke-width="2"/>"##,
             x + 18.0,
             y - 6.0
         );

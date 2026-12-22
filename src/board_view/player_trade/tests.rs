@@ -4,7 +4,7 @@ use calyx_engine::ui::UiSize;
 use crate::board_view::hand::CardFace;
 use crate::board_view::screens::{self, HudPointer};
 use crate::board_view::trade_tabs::dialog_place;
-use crate::rules::{PlayerColour, Seed, SetupStep};
+use crate::rules::{PlayerColor, Seed, SetupStep};
 
 const HOT_SEAT: LocalSeat = LocalSeat::HotSeat;
 
@@ -37,8 +37,8 @@ const SECOND: PlayerId = PlayerId(2);
 /// A three-player game played through setup with the first legal spots, then rolled into
 /// the main phase, or `None` when the roll is a 7.
 fn rolled_game(seed: u64) -> Option<GameState> {
-    let colours = [PlayerColour::Red, PlayerColour::Blue, PlayerColour::Green];
-    let mut state = GameState::new(&colours, Seed(seed)).expect("three distinct colours");
+    let colors = [PlayerColor::Red, PlayerColor::Blue, PlayerColor::Green];
+    let mut state = GameState::new(&colors, Seed(seed)).expect("three distinct colors");
     while let Some(step) = state.phase().setup_step() {
         let player = state.active_player();
         let action = match step {
@@ -482,4 +482,21 @@ fn only_the_active_players_own_screen_builds_an_offer() {
     assert_eq!(dialog, TradeDialog::Closed);
     dialog.clicked(&state, LocalSeat::Fixed(PROPOSER), TradeClick::Open);
     assert!(matches!(dialog, TradeDialog::Building(_)));
+}
+
+#[test]
+fn a_player_who_accepted_is_picked_with_the_last_button() {
+    let (mut state, give, want) = tradeable_game();
+    offer(&mut state, give, want);
+    state.apply(&Action::accept_trade(FIRST)).unwrap();
+    state.apply(&Action::decline_trade(SECOND)).unwrap();
+    let offer = state.pending_trade().expect("the offer is still open");
+    let pick = TradeClick::Partner(FIRST).id();
+    assert_eq!(
+        partner_actions(&state, &offer),
+        [
+            FooterAction::primary("Player 3 declined", None::<String>),
+            FooterAction::primary("Trade with Player 2", Some(pick)),
+        ]
+    );
 }

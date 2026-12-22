@@ -1,4 +1,4 @@
-"""The number tokens, and the parts that tokens and port signs share."""
+"""The number tokens."""
 
 from dataclasses import dataclass
 from typing import Callable
@@ -34,10 +34,10 @@ class Marker:
     fill: Callable
 
 
-# Shared parts ---------------------------------------------------------------------------
+# Parts ----------------------------------------------------------------------------------
 
 
-def text(content, height, colour, weight=0.0, rise=0.02, bevel=0.008):
+def text(content, height, color, weight=0.0, rise=0.02, bevel=0.008):
     """Raised lettering centred on the origin, its digits `height` tall."""
     curve = bpy.data.curves.new("text", "FONT")
     fonts = bpy.utils.system_resource("DATAFILES", path="fonts")
@@ -57,12 +57,12 @@ def text(content, height, colour, weight=0.0, rise=0.02, bevel=0.008):
     bpy.data.objects.remove(thing)
     low, high = points.min(axis=0), points.max(axis=0)
     points = (points - (low + high) / 2) * (height / (high[1] - low[1]))
-    return Part.new(points, faces, colour, 0.55, smooth=False)
+    return Part.new(points, faces, color, 0.55, smooth=False)
 
 
-def dome(radius, rise, colour, roughness=0.55):
+def dome(radius, rise, color, roughness=0.55):
     points, faces = ball(4)
-    return Part.new(points, faces, colour, roughness).placed((0, 0, 0), scale=(radius, radius, rise))
+    return Part.new(points, faces, color, roughness).placed((0, 0, 0), scale=(radius, radius, rise))
 
 
 # Number tokens --------------------------------------------------------------------------
@@ -97,6 +97,6 @@ def token_disc(number):
     height += 0.006 * smoothstep(0.55, 0.84, away)
     height += 0.0022 * fbm(x, y, 100 + number, 9.0, 4)
     grain = fbm(x * 0.7, y * 6.0, 200 + number, 2.2, 4)
-    colour = mix(IVORY, rgb("#dfd0b0"), 0.35 * smoothstep(-0.1, 0.6, grain))
-    colour = mix(colour, rgb("#b99b6b"), 0.65 * groove)
-    return Part.new(np.column_stack([x, y, height]), faces, colour, 0.6)
+    color = mix(IVORY, rgb("#dfd0b0"), 0.35 * smoothstep(-0.1, 0.6, grain))
+    color = mix(color, rgb("#b99b6b"), 0.65 * groove)
+    return Part.new(np.column_stack([x, y, height]), faces, color, 0.6)

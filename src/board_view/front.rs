@@ -7,9 +7,9 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
 
 use crate::online_session::{Launch, Opening};
 
-use super::screens::Screen;
+use super::screens::{ButtonRole, Screen};
 
-mod colours;
+mod colors;
 mod lobby;
 mod online_form;
 mod setup;
@@ -99,7 +99,7 @@ impl FrontScreen {
         self.page = Page::Menu;
     }
 
-    /// Opens the local setup, which keeps the names and colours of the last game.
+    /// Opens the local setup, which keeps the names and colors of the last game.
     fn open_setup(&mut self) {
         self.page = Page::Setup;
         self.clear_failure();
@@ -206,7 +206,8 @@ fn menu(ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
             MENU_WIDTH - 2.0 * MENU_PADDING,
             ENTRY_HEIGHT,
         ];
-        screen.button(rect, entry.label(), Some(entry.id()), false);
+        let role = ButtonRole::Choice { chosen: false };
+        screen.button(rect, entry.label(), Some(entry.id()), role);
     }
     screen.root
 }

@@ -13,7 +13,7 @@ pub(super) enum Align {
     Right,
 }
 
-/// A line of text in its node's text colour and font size.
+/// A line of text in its node's text color and font size.
 pub(super) struct Line {
     pub(super) text: String,
     pub(super) align: Align,

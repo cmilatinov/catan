@@ -19,7 +19,7 @@ impl MatchState {
         let named: Vec<rules::Seat> = seats
             .iter()
             .map(|seat| rules::Seat {
-                colour: seat.colour,
+                color: seat.color,
                 name: seat.name.clone(),
             })
             .collect();

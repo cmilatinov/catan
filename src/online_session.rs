@@ -17,7 +17,7 @@ use crate::online::{
     ActionRefusal, Client, EndReason, EngineTransport, Host, JoinRefusal, LobbyPlayer, MatchState,
     Notice, Recording, StartRefusal, MAX_LOBBY_PLAYERS,
 };
-use crate::rules::{Action, GameState, PlayerColour, PlayerId, Seed};
+use crate::rules::{Action, GameState, PlayerColor, PlayerId, Seed};
 
 mod launch;
 mod shared_address;
@@ -72,8 +72,8 @@ pub enum OnlineEvent {
         action: Action,
         refusal: ActionRefusal,
     },
-    /// Another player already has the colour this machine asked for.
-    ColourTaken { colour: PlayerColour },
+    /// Another player already has the color this machine asked for.
+    ColorTaken { color: PlayerColor },
 }
 
 /// Why a session is over.
@@ -271,7 +271,7 @@ impl OnlineSession {
                 self.awaiting = false;
                 Some(OnlineEvent::Refused { action, refusal })
             }
-            Notice::ColourTaken { colour } => Some(OnlineEvent::ColourTaken { colour }),
+            Notice::ColorTaken { color } => Some(OnlineEvent::ColorTaken { color }),
             Notice::JoinRefused { refusal } => {
                 self.ending = Some(Ending::Refused { refusal });
                 None
@@ -356,11 +356,11 @@ impl OnlineSession {
         matches!(self.machine, Machine::Host(_))
     }
 
-    /// Asks for `colour` in the lobby.
-    pub fn choose_colour(&mut self, colour: PlayerColour) {
+    /// Asks for `color` in the lobby.
+    pub fn choose_color(&mut self, color: PlayerColor) {
         match &mut self.machine {
-            Machine::Host(host) => host.choose_colour(colour),
-            Machine::Client { client, .. } => client.choose_colour(colour),
+            Machine::Host(host) => host.choose_color(color),
+            Machine::Client { client, .. } => client.choose_color(color),
         }
     }
 

@@ -26,7 +26,7 @@ import scenes  # noqa: E402
 CARD_SIZE = 1024
 CARD_LEFT, CARD_RIGHT, CARD_TOP, CARD_BOTTOM = 86, 938, 15, 1009
 CORNER_RADIUS = 20
-FRAME_COLOUR = "#f2e4ab"
+FRAME_COLOR = "#f2e4ab"
 FIELD_LEFT, FIELD_RIGHT, FIELD_TOP, FIELD_BOTTOM = 132, 893, 60, 964
 FIELD_WIDTH = FIELD_RIGHT - FIELD_LEFT
 FIELD_HEIGHT = FIELD_BOTTOM - FIELD_TOP
@@ -87,9 +87,9 @@ def use_gpu(scene):
             return
 
 
-def lamp(name, colour, energy, softness, turn):
+def lamp(name, color, energy, softness, turn):
     light = bpy.data.lights.new(name, "SUN")
-    light.color = kit.linear(colour)[:3]
+    light.color = kit.linear(color)[:3]
     light.energy = energy
     light.angle = math.radians(softness)
     made = bpy.data.objects.new(name, light)
@@ -137,7 +137,7 @@ def pixels(image):
 
 
 def render(card, samples):
-    """The card's scene as display colours over nothing, premultiplied."""
+    """The card's scene as display colors over nothing, premultiplied."""
     scene = stage(card, samples)
     card.build()
     with tempfile.TemporaryDirectory() as folder:
@@ -154,8 +154,8 @@ def render(card, samples):
     return blocks.mean((1, 3))
 
 
-def display(colour):
-    return np.array([int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)], np.float32)
+def display(color):
+    return np.array([int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)], np.float32)
 
 
 def backdrop(card):
@@ -171,14 +171,14 @@ def backdrop(card):
 
 
 def frame():
-    """The card's blank frame. Pixels outside it are clear but keep its colour."""
+    """The card's blank frame. Pixels outside it are clear but keep its color."""
     rows, columns = np.mgrid[0:CARD_SIZE, 0:CARD_SIZE] + 0.5
     middle_x, middle_y = (CARD_LEFT + CARD_RIGHT) / 2, (CARD_TOP + CARD_BOTTOM) / 2
     x = np.abs(columns - middle_x) - ((CARD_RIGHT - CARD_LEFT) / 2 - CORNER_RADIUS)
     y = np.abs(rows - middle_y) - ((CARD_BOTTOM - CARD_TOP) / 2 - CORNER_RADIUS)
     outside = np.hypot(np.maximum(x, 0), np.maximum(y, 0)) + np.minimum(np.maximum(x, y), 0)
     face = np.empty((CARD_SIZE, CARD_SIZE, 4), np.float32)
-    face[..., :3] = display(FRAME_COLOUR)
+    face[..., :3] = display(FRAME_COLOR)
     face[..., 3] = np.clip(CORNER_RADIUS - outside + 0.5, 0, 1)
     return face
 

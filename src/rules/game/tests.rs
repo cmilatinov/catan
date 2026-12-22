@@ -4,17 +4,17 @@ use super::super::board::{Terrain, Tile};
 use super::super::hex::Axial;
 use super::*;
 
-const THREE: [PlayerColour; 3] = [PlayerColour::Red, PlayerColour::Blue, PlayerColour::Green];
-const FOUR: [PlayerColour; 4] = [
-    PlayerColour::Red,
-    PlayerColour::Blue,
-    PlayerColour::Green,
-    PlayerColour::Orange,
+const THREE: [PlayerColor; 3] = [PlayerColor::Red, PlayerColor::Blue, PlayerColor::Green];
+const FOUR: [PlayerColor; 4] = [
+    PlayerColor::Red,
+    PlayerColor::Blue,
+    PlayerColor::Green,
+    PlayerColor::Orange,
 ];
 const SEEDS: u64 = 100;
 
-fn game(colours: &[PlayerColour], seed: u64) -> GameState {
-    GameState::new(colours, Seed(seed)).expect("a valid new game")
+fn game(colors: &[PlayerColor], seed: u64) -> GameState {
+    GameState::new(colors, Seed(seed)).expect("a valid new game")
 }
 
 /// The corners one edge away from `corner`.
@@ -59,31 +59,31 @@ fn assert_rejected(state: &mut GameState, action: Action, rejection: Rejection) 
 }
 
 #[test]
-fn a_new_game_has_one_player_per_colour_in_seat_order() {
+fn a_new_game_has_one_player_per_color_in_seat_order() {
     let state = game(&FOUR, 7);
-    let colours: Vec<_> = state.players().iter().map(|p| p.colour).collect();
-    assert_eq!(colours, FOUR);
+    let colors: Vec<_> = state.players().iter().map(|p| p.color).collect();
+    assert_eq!(colors, FOUR);
     assert_eq!(state.seed(), Seed(7));
     assert_eq!(state.active_player(), PlayerId(0));
     assert_eq!(state.phase(), Phase::SetupForward(SetupStep::Settlement));
 }
 
 #[test]
-fn a_new_game_takes_three_or_four_players_of_distinct_colours() {
+fn a_new_game_takes_two_to_four_players_of_distinct_colors() {
     assert_eq!(
-        GameState::new(&THREE[..2], Seed(0)),
-        Err(NewGameError::PlayerCount(2))
+        GameState::new(&THREE[..1], Seed(0)),
+        Err(NewGameError::PlayerCount(1))
     );
     assert_eq!(
-        GameState::new(&PlayerColour::ALL, Seed(0)),
+        GameState::new(&PlayerColor::ALL, Seed(0)),
         Err(NewGameError::PlayerCount(5))
     );
     assert_eq!(
         GameState::new(
-            &[PlayerColour::Red, PlayerColour::Blue, PlayerColour::Red],
+            &[PlayerColor::Red, PlayerColor::Blue, PlayerColor::Red],
             Seed(0)
         ),
-        Err(NewGameError::DuplicateColour(PlayerColour::Red))
+        Err(NewGameError::DuplicateColor(PlayerColor::Red))
     );
 }
 
@@ -132,7 +132,7 @@ fn players_start_with_full_pieces_and_an_empty_hand_and_the_bank_is_full() {
 
 #[test]
 fn setup_runs_forward_then_reverse_then_the_first_player_rolls() {
-    for (colours, order) in [
+    for (colors, order) in [
         (&THREE[..], vec![0, 0, 1, 1, 2, 2, 2, 2, 1, 1, 0, 0]),
         (
             &FOUR[..],
@@ -140,7 +140,7 @@ fn setup_runs_forward_then_reverse_then_the_first_player_rolls() {
         ),
     ] {
         for seed in 0..SEEDS {
-            let mut state = game(colours, seed);
+            let mut state = game(colors, seed);
             let mut picks = Rng::new(Seed(seed));
             let mut seen = Vec::new();
             while state.phase() != Phase::Roll {
@@ -527,7 +527,12 @@ fn main_phase(seed: u64) -> GameState {
 
 /// A game right after a random legal setup: player 0 to roll.
 fn after_setup(seed: u64) -> GameState {
-    let mut state = game(&THREE, seed);
+    after_setup_of(&THREE, seed)
+}
+
+/// A game of `colors` right after a random legal setup.
+fn after_setup_of(colors: &[PlayerColor], seed: u64) -> GameState {
+    let mut state = game(colors, seed);
     play_setup(&mut state, seed);
     state
 }
@@ -716,31 +721,31 @@ fn local_players_are_named_after_their_seats() {
 }
 
 #[test]
-fn seats_give_the_players_their_names_and_colours() {
+fn seats_give_the_players_their_names_and_colors() {
     let seats = [
         Seat {
-            colour: PlayerColour::Purple,
+            color: PlayerColor::Purple,
             name: "Ada".to_owned(),
         },
         Seat {
-            colour: PlayerColour::Red,
+            color: PlayerColor::Red,
             name: "Brook".to_owned(),
         },
         Seat {
-            colour: PlayerColour::Green,
+            color: PlayerColor::Green,
             name: "Cy".to_owned(),
         },
     ];
     let state = GameState::with_seats(&seats, Seed(3)).unwrap();
     for (player, seat) in state.players().iter().zip(&seats) {
         assert_eq!(player.name, seat.name);
-        assert_eq!(player.colour, seat.colour);
+        assert_eq!(player.color, seat.color);
     }
     let json = serde_json::to_string(&state).unwrap();
     assert_eq!(serde_json::from_str::<GameState>(&json).unwrap(), state);
 
     let same = GameState::new(
-        &[PlayerColour::Purple, PlayerColour::Red, PlayerColour::Green],
+        &[PlayerColor::Purple, PlayerColor::Red, PlayerColor::Green],
         Seed(3),
     )
     .unwrap();
@@ -748,19 +753,19 @@ fn seats_give_the_players_their_names_and_colours() {
 }
 
 #[test]
-fn seats_follow_the_colour_rules() {
+fn seats_follow_the_color_rules() {
     let seats = [
-        Seat::numbered(PlayerId(0), PlayerColour::Red),
-        Seat::numbered(PlayerId(1), PlayerColour::Red),
-        Seat::numbered(PlayerId(2), PlayerColour::Blue),
+        Seat::numbered(PlayerId(0), PlayerColor::Red),
+        Seat::numbered(PlayerId(1), PlayerColor::Red),
+        Seat::numbered(PlayerId(2), PlayerColor::Blue),
     ];
     assert_eq!(
         GameState::with_seats(&seats, Seed(1)),
-        Err(NewGameError::DuplicateColour(PlayerColour::Red))
+        Err(NewGameError::DuplicateColor(PlayerColor::Red))
     );
     assert_eq!(
-        GameState::with_seats(&seats[..2], Seed(1)),
-        Err(NewGameError::PlayerCount(2))
+        GameState::with_seats(&seats[..1], Seed(1)),
+        Err(NewGameError::PlayerCount(1))
     );
 }
 

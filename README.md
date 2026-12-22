@@ -110,7 +110,7 @@ as `$env:CATAN_SEED = "7"`.
 #### Online game
 
 Host online on the main menu opens a lobby on UDP port 7878 and shows the address the
-others type under Join online. The host starts the game once 3 or 4 players are in, one
+others type under Join online. The host starts the game once 2 to 4 players are in, one
 per machine. These variables do the same without clicks:
 
 | Variable | Meaning |
@@ -118,7 +118,7 @@ per machine. These variables do the same without clicks:
 | `CATAN_HOST` | `1` hosts on port 7878, a number on that port, and an address such as `127.0.0.1:7878` on that one interface |
 | `CATAN_JOIN` | The host's address, `ip` or `ip:port` |
 | `CATAN_NAME` | The player's name, which must differ from everyone else's |
-| `CATAN_START` | On the host, starts the game once this many players are in: 3 or 4 |
+| `CATAN_START` | On the host, starts the game once this many players are in: 2 to 4 |
 
 A game of three on one machine takes three players, each started from its own terminal:
 
@@ -137,7 +137,7 @@ everyone.
 
 `assets/models/table.glb` and `assets/models/lamp.glb` are built by
 [Blender](https://www.blender.org) 5.2, not modelled by hand. The scripts in
-`tools/art/table/` model detailed parts, bake their colour, relief, roughness and
+`tools/art/table/` model detailed parts, bake their color, relief, roughness and
 occlusion onto the game's meshes, and pack the maps into the models. To change
 them, edit the scripts and run:
 
@@ -151,23 +151,27 @@ names of the meshes and materials: `table.cxscene` finds them by name.
 
 ## Token and port art
 
-The pictures in `assets/tokens` and `assets/ports`, their normal and roughness maps and
-`assets/models/port.obj` are rendered from 3D scenes that `tools/art/board` builds in
-Blender 5.2. To change them, edit the scripts and run, from this directory:
+The pictures in `assets/tokens` and their normal and roughness maps are rendered from 3D
+scenes that `tools/art/board/render.py` builds in Blender 5.2. To change them, edit the
+scripts and run, from this directory:
 
 ```
 blender --background --factory-startup --python-exit-code 1 --python tools/art/board/render.py
 ```
 
-`-- --only tokens/06,ports` renders some of them, and `-- --scale 0.5 --samples 16
---out <directory>` makes quick previews elsewhere. The scenes use fixed seeds, so a rerun
-draws the same pictures.
+`-- --only 06,08` renders some of them, and `-- --scale 0.5 --samples 16 --out <directory>`
+makes quick previews elsewhere. The scenes use fixed seeds, so a rerun draws the same
+pictures.
+
+The port signs in `assets/ports` are flat drawings in the style of the HUD's icons and
+colors. `tools/art/board/ports.py` draws them and writes `assets/models/port.obj`; run it
+the same way.
 
 ## Piece models
 
 Blender builds the settlement, city, road, robber, dice, number token and tile
-models in `assets/models`, and bakes the maps of the wooden pieces and the dice in
-`assets/textures` (`pieces_*` and `die_*`). To change them, edit
+models in `assets/models`, and bakes the maps of the pieces and the dice in
+`assets/textures` (`pieces_*`, `robber_*` and `die_*`). To change them, edit
 `tools/art/pieces` and run Blender 5.2 or later from this directory:
 
 ```
@@ -179,9 +183,20 @@ the same files. `-- --samples 16` after the command bakes faster for a trial, an
 `-- --output <dir>` writes to the `models` and `textures` folders of another
 directory.
 
-The settlement, city, road and robber share one set of maps without a hue, which
-the game tints with the player's colour. `board_shapes.py` keeps the UV layouts of
-the tile and the token, since their pictures are drawn for them.
+The settlement, city and road share one set of maps without a hue, which the game
+tints with the player's color. The robber has its own colors: its shape is
+`assets/models/robber.obj` itself, and `robber.py` gives it a UV layout and paints
+each part by where it lies. `board_shapes.py` keeps the UV layouts of the tile and the
+token, since their pictures are drawn for them.
+
+## Mouse icons
+
+The mouse icons of the control hints are drawn by a script. To change them, edit it and
+run, from this directory:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/icons/mouse.py
+```
 
 ## Development card faces
 

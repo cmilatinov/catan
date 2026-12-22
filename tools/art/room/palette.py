@@ -52,9 +52,9 @@ class Palette:
         self.candle_flame = materials.glowing("candle flame", (1.0, 0.55, 0.20), 1.2)
         self.shade = materials.lampshade(0.04)
         self.embers = materials.embers()
-        self.books = materials.assorted("books", BOOK_COLOURS)
-        self.boxes = materials.assorted("boxes", BOX_COLOURS, 0.5)
-        self.labels = materials.assorted("labels", LABEL_COLOURS, 0.5)
+        self.books = materials.assorted("books", BOOK_COLORS)
+        self.boxes = materials.assorted("boxes", BOX_COLORS, 0.5)
+        self.labels = materials.assorted("labels", LABEL_COLORS, 0.5)
         self.rug = carpet("rug", RUG)
         self.hearth_rug = carpet("hearth rug", HEARTH_RUG)
         dusk = pictures.to_image("dusk", pictures.winter_night(900, 600, 4, warm=True) * 0.5)
@@ -63,7 +63,7 @@ class Palette:
         self.night = materials.luminous("night", night, 0.12)
 
 
-BOOK_COLOURS = [
+BOOK_COLORS = [
     (0.10, 0.018, 0.014),
     (0.022, 0.045, 0.030),
     (0.020, 0.030, 0.060),
@@ -77,7 +77,7 @@ BOOK_COLOURS = [
     (0.16, 0.105, 0.040),
     (0.045, 0.050, 0.026),
 ]
-BOX_COLOURS = [
+BOX_COLORS = [
     (0.14, 0.030, 0.020),
     (0.025, 0.060, 0.090),
     (0.17, 0.110, 0.035),
@@ -87,7 +87,7 @@ BOX_COLOURS = [
     (0.050, 0.045, 0.042),
     (0.22, 0.175, 0.105),
 ]
-LABEL_COLOURS = [
+LABEL_COLORS = [
     (0.36, 0.28, 0.16),
     (0.28, 0.16, 0.05),
     (0.09, 0.14, 0.16),

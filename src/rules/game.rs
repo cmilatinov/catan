@@ -29,7 +29,7 @@ use super::hex::{CornerId, EdgeId, HexGrid, TileId};
 use super::rng::{Rng, Seed, ThrowSeed};
 
 /// The fewest players a game takes.
-pub const MIN_PLAYERS: usize = 3;
+pub const MIN_PLAYERS: usize = 2;
 /// The most players a game takes.
 pub const MAX_PLAYERS: usize = 4;
 /// Roads each player starts with.
@@ -83,9 +83,9 @@ impl PlayerId {
     }
 }
 
-/// The five player colours, named after the colour art.
+/// The five player colors, named after the color art.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum PlayerColour {
+pub enum PlayerColor {
     Red,
     Blue,
     Green,
@@ -93,13 +93,13 @@ pub enum PlayerColour {
     Purple,
 }
 
-impl PlayerColour {
-    pub const ALL: [PlayerColour; 5] = [
-        PlayerColour::Red,
-        PlayerColour::Blue,
-        PlayerColour::Green,
-        PlayerColour::Orange,
-        PlayerColour::Purple,
+impl PlayerColor {
+    pub const ALL: [PlayerColor; 5] = [
+        PlayerColor::Red,
+        PlayerColor::Blue,
+        PlayerColor::Green,
+        PlayerColor::Orange,
+        PlayerColor::Purple,
     ];
 }
 
@@ -209,27 +209,27 @@ impl Pieces {
 /// Who sits in one seat of a new game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seat {
-    pub colour: PlayerColour,
+    pub color: PlayerColor,
     pub name: String,
 }
 
 impl Seat {
     /// A seat named after its position, "Player 1" for the first seat, for a
     /// player who typed no name.
-    pub fn numbered(player: PlayerId, colour: PlayerColour) -> Self {
+    pub fn numbered(player: PlayerId, color: PlayerColor) -> Self {
         Self {
-            colour,
+            color,
             name: format!("Player {}", player.index() + 1),
         }
     }
 }
 
-/// One player's name, colour, hand and unplaced pieces.
+/// One player's name, color, hand and unplaced pieces.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Player {
     #[serde(default)]
     pub name: String,
-    pub colour: PlayerColour,
+    pub color: PlayerColor,
     pub hand: ResourceCounts,
     pub pieces: Pieces,
     #[serde(default)]
@@ -919,10 +919,10 @@ impl std::error::Error for Rejection {}
 /// Why a new game could not be created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NewGameError {
-    /// A game takes 3 or 4 players.
+    /// A game takes 2 to 4 players.
     PlayerCount(usize),
-    /// Two players picked the same colour.
-    DuplicateColour(PlayerColour),
+    /// Two players picked the same color.
+    DuplicateColor(PlayerColor),
 }
 
 impl fmt::Display for NewGameError {
@@ -932,7 +932,7 @@ impl fmt::Display for NewGameError {
                 f,
                 "a game takes {MIN_PLAYERS} to {MAX_PLAYERS} players, not {count}"
             ),
-            NewGameError::DuplicateColour(colour) => write!(f, "two players picked {colour:?}"),
+            NewGameError::DuplicateColor(color) => write!(f, "two players picked {color:?}"),
         }
     }
 }
@@ -981,14 +981,14 @@ pub struct GameState {
 }
 
 impl GameState {
-    /// A new game for one player per colour, in seat order, on a board drawn from `seed`.
+    /// A new game for one player per color, in seat order, on a board drawn from `seed`.
     /// Each player is named after their seat, as [`Seat::numbered`] says. The first player
     /// starts setup.
-    pub fn new(colours: &[PlayerColour], seed: Seed) -> Result<Self, NewGameError> {
-        let seats: Vec<Seat> = colours
+    pub fn new(colors: &[PlayerColor], seed: Seed) -> Result<Self, NewGameError> {
+        let seats: Vec<Seat> = colors
             .iter()
             .enumerate()
-            .map(|(index, &colour)| Seat::numbered(PlayerId::from_index(index), colour))
+            .map(|(index, &color)| Seat::numbered(PlayerId::from_index(index), color))
             .collect();
         Self::with_seats(&seats, seed)
     }
@@ -996,8 +996,8 @@ impl GameState {
     /// A new game for one player per seat, in seat order, on a board drawn from `seed`.
     /// The first player starts setup.
     pub fn with_seats(seats: &[Seat], seed: Seed) -> Result<Self, NewGameError> {
-        let colours: Vec<PlayerColour> = seats.iter().map(|seat| seat.colour).collect();
-        check_colours(&colours)?;
+        let colors: Vec<PlayerColor> = seats.iter().map(|seat| seat.color).collect();
+        check_colors(&colors)?;
 
         let grid = HexGrid::standard();
         let mut rng = Rng::new(seed);
@@ -1007,7 +1007,7 @@ impl GameState {
             .iter()
             .map(|seat| Player {
                 name: seat.name.clone(),
-                colour: seat.colour,
+                color: seat.color,
                 hand: ResourceCounts::default(),
                 pieces: Pieces::full(),
                 development_cards: Vec::new(),
@@ -1474,14 +1474,14 @@ impl GameState {
     }
 }
 
-/// A game takes 3 or 4 players, each with a different colour.
-fn check_colours(colours: &[PlayerColour]) -> Result<(), NewGameError> {
-    if !(MIN_PLAYERS..=MAX_PLAYERS).contains(&colours.len()) {
-        return Err(NewGameError::PlayerCount(colours.len()));
+/// A game takes 2 to 4 players, each with a different color.
+fn check_colors(colors: &[PlayerColor]) -> Result<(), NewGameError> {
+    if !(MIN_PLAYERS..=MAX_PLAYERS).contains(&colors.len()) {
+        return Err(NewGameError::PlayerCount(colors.len()));
     }
-    for (seat, colour) in colours.iter().enumerate() {
-        if colours[..seat].contains(colour) {
-            return Err(NewGameError::DuplicateColour(*colour));
+    for (seat, color) in colors.iter().enumerate() {
+        if colors[..seat].contains(color) {
+            return Err(NewGameError::DuplicateColor(*color));
         }
     }
     Ok(())

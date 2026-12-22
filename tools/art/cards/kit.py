@@ -10,9 +10,9 @@ from mathutils import Matrix, Vector, noise
 BEVEL_SEGMENTS = 3
 
 
-def linear(colour):
-    """The linear RGBA of a `#rrggbb` colour."""
-    channels = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+def linear(color):
+    """The linear RGBA of a `#rrggbb` color."""
+    channels = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
     return (*(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels), 1)
 
 
@@ -69,16 +69,16 @@ class Nodes:
         self.set(self.shader, "Normal", node.outputs["Normal"])
 
 
-def material(name, colour, dark=None, roughness=0.7, metallic=0.0, grain=6.0, relief=0.15,
+def material(name, color, dark=None, roughness=0.7, metallic=0.0, grain=6.0, relief=0.15,
              stretch=(1, 1, 1), variety=0.18):
-    """A painted surface mottled from `dark` to `colour`, a shade different per object."""
+    """A painted surface mottled from `dark` to `color`, a shade different per object."""
     if name in bpy.data.materials:
         return bpy.data.materials[name]
     made = bpy.data.materials.new(name)
     nodes = Nodes(made)
     mottle = nodes.noise(grain, stretch=stretch)
     spread = nodes.ramp(mottle, 0.3, 0.7)
-    base = nodes.mix(spread, linear(dark or colour), linear(colour))
+    base = nodes.mix(spread, linear(dark or color), linear(color))
     pick = nodes.add("ShaderNodeObjectInfo").outputs["Random"]
     shade = nodes.math("ADD", nodes.math("MULTIPLY", pick, variety), 1 - variety / 2)
     tint = nodes.add("ShaderNodeCombineColor", {0: shade, 1: shade, 2: shade}).outputs[0]
@@ -91,7 +91,7 @@ def material(name, colour, dark=None, roughness=0.7, metallic=0.0, grain=6.0, re
 
 
 def laid(name, light, dark, gap, length, height, on_slope=False):
-    """Rows of tiles or flagstones `length` by `height`, dark in the `gap` colour between
+    """Rows of tiles or flagstones `length` by `height`, dark in the `gap` color between
     them. They lie on the ground, or with `on_slope` along the faces of a roof."""
     if name in bpy.data.materials:
         return bpy.data.materials[name]

@@ -1,9 +1,0 @@
-{
-  "main": {
-    "id": "f672d7fb-ed97-790f-1df9-cf0907e2f1fa",
-    "name": "ports/sheep_roughness",
-    "display_name": "sheep_roughness",
-    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
-  },
-  "inner": []
-}

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use super::front::LobbyView;
 use super::test_table::Table;
 use crate::online_session::{Launch, Opening};
-use crate::rules::PlayerColour;
+use crate::rules::PlayerColor;
 
 /// How long a test waits for the tables to reach a state before it fails.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -53,9 +53,9 @@ fn lobby_names(table: &Table) -> Vec<String> {
     }
 }
 
-fn own_colour(table: &Table) -> Option<PlayerColour> {
+fn own_color(table: &Table) -> Option<PlayerColor> {
     match lobby(table) {
-        Some(LobbyView::Open { own, .. }) => Some(own.colour),
+        Some(LobbyView::Open { own, .. }) => Some(own.color),
         _ => None,
     }
 }
@@ -96,9 +96,9 @@ fn three_players_meet_in_a_lobby_and_the_host_starts_the_game() {
     });
     assert!(tables[1].centre_of("lobby-start").is_none());
 
-    tables[1].click("lobby-colour-Purple");
+    tables[1].click("lobby-color-Purple");
     step_until(&mut tables, |tables| {
-        own_colour(&tables[1]) == Some(PlayerColour::Purple)
+        own_color(&tables[1]) == Some(PlayerColor::Purple)
     });
     tables[0].click("lobby-start");
     step_until(&mut tables, |tables| {
@@ -107,7 +107,23 @@ fn three_players_meet_in_a_lobby_and_the_host_starts_the_game() {
     let games: Vec<_> = tables.iter().filter_map(Table::game).collect();
     assert!(games.iter().all(|game| *game == games[0]));
     assert_eq!(games[0].players()[1].name, "Bob");
-    assert_eq!(games[0].players()[1].colour, PlayerColour::Purple);
+    assert_eq!(games[0].players()[1].color, PlayerColor::Purple);
+}
+
+#[test]
+fn two_players_start_a_game_from_the_lobby() {
+    let mut tables = [Table::with_models(), Table::with_models()];
+    let address = host(&mut tables[0]).to_string();
+    join(&mut tables[1], "Bob", &address);
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| lobby_names(table).len() == 2)
+    });
+    tables[0].click("lobby-start");
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| table.game().is_some())
+    });
+    let game = tables[1].game().expect("checked above");
+    assert_eq!(game.players().len(), 2);
 }
 
 #[test]

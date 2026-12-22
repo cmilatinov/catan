@@ -5,7 +5,7 @@
 use super::super::super::hex::{Axial, CornerId, EdgeId, HexGrid, TileId};
 use super::super::super::rng::Seed;
 use super::super::{
-    Action, BuildingKind, Event, GameState, Phase, PlayerColour, PlayerId, ResourceCounts,
+    Action, BuildingKind, Event, GameState, Phase, PlayerColor, PlayerId, ResourceCounts,
     ROAD_COST, SETTLEMENT_COST,
 };
 use super::LONGEST_ROAD_POINTS;
@@ -16,8 +16,8 @@ const GREEN: PlayerId = PlayerId(2);
 
 /// A three-player game in the main phase of `active`'s turn, with nothing on the board.
 fn main_phase(active: PlayerId) -> GameState {
-    let colours = [PlayerColour::Red, PlayerColour::Blue, PlayerColour::Green];
-    let mut state = GameState::new(&colours, Seed(19)).expect("a valid new game");
+    let colors = [PlayerColor::Red, PlayerColor::Blue, PlayerColor::Green];
+    let mut state = GameState::new(&colors, Seed(19)).expect("a valid new game");
     state.phase = Phase::Main;
     state.active = active;
     state

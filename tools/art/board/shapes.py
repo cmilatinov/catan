@@ -1,4 +1,4 @@
-"""Mesh parts and noise shared by the board art scenes."""
+"""Mesh parts and noise shared by the number token scenes."""
 
 import math
 from dataclasses import dataclass, field
@@ -10,7 +10,7 @@ import numpy as np
 
 
 def rgb(code):
-    """The linear colour of an sRGB hex code such as "#d8b040"."""
+    """The linear color of an sRGB hex code such as "#d8b040"."""
     srgb = np.array([int(code[i : i + 2], 16) / 255.0 for i in (1, 3, 5)])
     return np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
 
@@ -60,20 +60,20 @@ def fbm(x, y, seed, scale=1.0, octaves=4):
 
 @dataclass
 class Part:
-    """Triangles with a colour and a roughness for each vertex."""
+    """Triangles with a color and a roughness for each vertex."""
 
     points: np.ndarray
     faces: np.ndarray
-    colour: np.ndarray
+    color: np.ndarray
     roughness: np.ndarray
     smooth: bool = True
 
     @classmethod
-    def new(cls, points, faces, colour, roughness=0.85, smooth=True):
+    def new(cls, points, faces, color, roughness=0.85, smooth=True):
         points = np.asarray(points, float)
-        colour = np.broadcast_to(np.asarray(colour, float), points.shape).copy()
+        color = np.broadcast_to(np.asarray(color, float), points.shape).copy()
         roughness = np.broadcast_to(np.asarray(roughness, float), len(points)).copy()
-        return cls(points, np.asarray(faces, int), colour, roughness, smooth)
+        return cls(points, np.asarray(faces, int), color, roughness, smooth)
 
     def placed(self, at, turn=0.0, scale=1.0, tilt=0.0, lean=0.0, tint=1.0):
         """A copy scaled, tilted about X, leaned about Y, turned about Z, moved and tinted."""
@@ -84,8 +84,8 @@ class Part:
         points = points @ np.array([[c, 0, -s], [0, 1, 0], [s, 0, c]])
         c, s = math.cos(turn), math.sin(turn)
         points = points @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
-        colour = np.clip(self.colour * np.asarray(tint), 0.0, 1.0)
-        return Part(points + np.asarray(at), self.faces, colour, self.roughness, self.smooth)
+        color = np.clip(self.color * np.asarray(tint), 0.0, 1.0)
+        return Part(points + np.asarray(at), self.faces, color, self.roughness, self.smooth)
 
 
 def joined(parts):
@@ -93,7 +93,7 @@ def joined(parts):
     return Part(
         np.concatenate([part.points for part in parts]),
         np.concatenate([part.faces + start for part, start in zip(parts, offsets)]),
-        np.concatenate([part.colour for part in parts]),
+        np.concatenate([part.color for part in parts]),
         np.concatenate([part.roughness for part in parts]),
         parts[0].smooth,
     )
@@ -124,8 +124,8 @@ def add_mesh(part, material):
     mesh.polygons.add(len(part.faces))
     mesh.polygons.foreach_set("loop_start", np.arange(len(part.faces)) * part.faces.shape[1])
     mesh.update(calc_edges=True)
-    colours = mesh.color_attributes.new("Surface", "FLOAT_COLOR", "POINT")
-    colours.data.foreach_set("color", np.column_stack([part.colour, part.roughness]).ravel())
+    colors = mesh.color_attributes.new("Surface", "FLOAT_COLOR", "POINT")
+    colors.data.foreach_set("color", np.column_stack([part.color, part.roughness]).ravel())
     if part.smooth:
         mesh.shade_smooth()
     else:
@@ -155,10 +155,3 @@ def ball(subdivisions=2):
     faces = np.array([[vertex.index for vertex in face.verts] for face in shape.faces])
     shape.free()
     return points, faces
-
-
-def lumpy_ball(rng, subdivisions=3, roughness=0.25, scale=1.6):
-    points, faces = ball(subdivisions)
-    seed = int(rng.integers(1 << 30))
-    offset = fbm(points[:, 0] + points[:, 2] * 1.7, points[:, 1] - points[:, 2], seed, scale)
-    return points * (1.0 + roughness * offset)[:, None], faces

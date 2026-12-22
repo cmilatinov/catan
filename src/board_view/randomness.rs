@@ -35,7 +35,7 @@ fn clock_seed() -> Seed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::{GameState, PlayerColour};
+    use crate::rules::{GameState, PlayerColor};
 
     #[test]
     fn the_seed_variable_takes_whole_numbers_only() {
@@ -50,9 +50,9 @@ mod tests {
 
     #[test]
     fn a_fixed_seed_gives_the_same_board() {
-        let colours = [PlayerColour::Red, PlayerColour::Blue, PlayerColour::Green];
-        let first = GameState::new(&colours, seed_from(Some("11")).unwrap()).unwrap();
-        let second = GameState::new(&colours, seed_from(Some("11")).unwrap()).unwrap();
+        let colors = [PlayerColor::Red, PlayerColor::Blue, PlayerColor::Green];
+        let first = GameState::new(&colors, seed_from(Some("11")).unwrap()).unwrap();
+        let second = GameState::new(&colors, seed_from(Some("11")).unwrap()).unwrap();
         assert_eq!(first.board(), second.board());
     }
 }

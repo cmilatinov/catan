@@ -26,13 +26,13 @@ use super::hand::CardId;
 use super::hand_motion::DialogHand;
 use super::highlights::{Choice, Choices, Mark, MarkShape};
 use super::local_seat::LocalSeat;
-use super::pieces::{pick_pointer, PIECE_MAPS, PLACE_ACTION};
+use super::pieces::{pick_pointer, PLACE_ACTION};
 use super::screens::{
-    self, dialog_title, handover, player_label, resource_name, HudPointer, Screen, BUTTON_HEIGHT,
-    DIALOG_PADDING,
+    self, dialog_title, handover, player_label, resource_name, ButtonRole, FooterAction,
+    HudPointer, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
 };
 use super::style::LABEL;
-use super::{model_transform, BoardView, ViewResult, PIECE_SCALE, TILE_RADIUS, TILE_TOP};
+use super::{model_transform, BoardView, Maps, ViewResult, PIECE_SCALE, TILE_RADIUS, TILE_TOP};
 
 mod discard;
 use discard::{DiscardHand, PICKED_ROW};
@@ -45,8 +45,13 @@ const OUTCOME_HEIGHT: f32 = 140.0;
 /// How far from a tile's centre a click still picks the tile.
 const TILE_PICK_RADIUS: f32 = TILE_RADIUS * 0.85;
 /// The robber stands beside a number token rather than on it.
-const ROBBER_TOKEN_OFFSET: f32 = TILE_RADIUS * 0.45;
-const ROBBER_TINT: [f32; 4] = [0.038, 0.052, 0.076, 1.0];
+const ROBBER_TOKEN_OFFSET: f32 = TILE_RADIUS * 0.53;
+/// The robber is painted in its own colors, so nothing tints it.
+const ROBBER_MAPS: Maps<'static> = Maps {
+    base_color: Some("textures/robber_base"),
+    normal: None,
+    roughness: None,
+};
 
 /// Who the robber dialogs are shown to. The robber step itself lives in the rules'
 /// [`Phase::Robber`]; this only tracks the hand-overs and the choices being made.
@@ -325,7 +330,7 @@ pub(super) fn pick_tile(grid: &HexGrid, point: PlanePoint) -> Option<TileId> {
     (centre.distance_squared(point) <= TILE_PICK_RADIUS.powi(2)).then_some(tile)
 }
 
-/// The players the active player may rob, each with their colour and card count.
+/// The players the active player may rob, each with their color and card count.
 fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
     let victims = state.legal_steal_targets();
     let height = VICTIM_TOP + VICTIM_STEP * victims.len() as f32 + 12.0;
@@ -344,10 +349,15 @@ fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
         let id = RobberClick::Victim(victim).id();
         let swatch_top = y + (BUTTON_HEIGHT - VICTIM_SWATCH) * 0.5;
         let swatch = [DIALOG_PADDING, swatch_top, VICTIM_SWATCH, VICTIM_SWATCH];
-        screen.panel(swatch, screens::colour_swatch(player.colour));
+        screen.panel(swatch, screens::color_swatch(player.color));
         let left = DIALOG_PADDING + VICTIM_SWATCH + 10.0;
         let rect = [left, y, STEAL_WIDTH - DIALOG_PADDING - left, BUTTON_HEIGHT];
-        screen.button(rect, &label, Some(&id), false);
+        screen.button(
+            rect,
+            &label,
+            Some(&id),
+            ButtonRole::Choice { chosen: false },
+        );
     }
     screen.root
 }
@@ -383,8 +393,12 @@ fn outcome_view(
     let width = STEAL_WIDTH - 2.0 * DIALOG_PADDING;
     screen.text([DIALOG_PADDING, 48.0, width, 24.0], note, LABEL);
     let id = RobberClick::Continue.id();
-    let rect = [DIALOG_PADDING, 84.0, width, BUTTON_HEIGHT];
-    screen.button(rect, "Continue", Some(&id), true);
+    screen.footer(
+        STEAL_WIDTH,
+        84.0,
+        &[],
+        &[FooterAction::primary("Continue", Some(id))],
+    );
     screen.root
 }
 
@@ -400,7 +414,7 @@ impl RobberBoard {
     fn new(view: &mut BoardView<'_>, state: &GameState) -> ViewResult<Self> {
         let assets = view.registries.assets();
         let mesh: AssetRef<Mesh> = Some(assets.load("models/robber")?).into();
-        let material = view.material("robber", PIECE_MAPS, ROBBER_TINT)?;
+        let material = view.material("robber", ROBBER_MAPS, [1.0; 4])?;
         let tile = state.board().robber;
         let object = view.place(
             mesh.clone(),
@@ -437,7 +451,7 @@ impl RobberBoard {
         };
         Choices {
             shape: MarkShape::Tile,
-            colour: UiColor::WHITE,
+            color: UiColor::WHITE,
             mesh: self.mesh.clone(),
             material: self.material.clone(),
             marks: state.legal_robber_tiles().into_iter().map(mark).collect(),

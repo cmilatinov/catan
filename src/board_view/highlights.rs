@@ -24,7 +24,7 @@ use shapes::Shapes;
 
 /// How long a mark takes to brighten under the pointer and to dim once it left, in seconds.
 const FADE_SECONDS: f32 = 0.1;
-const BASE_COLOUR: &str = "base_color_factor";
+const BASE_COLOR: &str = "base_color_factor";
 
 /// The heights of the see-through layers over the board, in board units. They are apart so
 /// they do not flicker, and in this order because the engine blends the lowest first.
@@ -64,7 +64,7 @@ pub(super) enum MarkShape {
 /// Every choice the player at the screen has, and the piece they place.
 pub(super) struct Choices {
     pub(super) shape: MarkShape,
-    pub(super) colour: UiColor,
+    pub(super) color: UiColor,
     pub(super) mesh: AssetRef<Mesh>,
     pub(super) material: AssetRef<Material>,
     pub(super) marks: Vec<Mark>,
@@ -89,16 +89,16 @@ struct Look {
 }
 
 impl Look {
-    fn of(shape: MarkShape, colour: UiColor) -> Self {
+    fn of(shape: MarkShape, color: UiColor) -> Self {
         let edge = UiColor::WHITE.with_alpha(0.95);
         match shape {
             MarkShape::Corner => Self {
                 idle: Layers {
-                    fill: colour.with_alpha(0.3),
-                    edge: colour.with_alpha(0.85),
+                    fill: color.with_alpha(0.3),
+                    edge: color.with_alpha(0.85),
                 },
                 pointed: Layers {
-                    fill: colour.with_alpha(0.38),
+                    fill: color.with_alpha(0.38),
                     edge,
                 },
                 growth: vec3(1.6, 1.0, 1.6),
@@ -106,15 +106,15 @@ impl Look {
             },
             MarkShape::Upgrade => Self {
                 growth: vec3(1.14, 1.0, 1.14),
-                ..Self::of(MarkShape::Corner, colour)
+                ..Self::of(MarkShape::Corner, color)
             },
             MarkShape::Edge => Self {
                 idle: Layers {
-                    fill: colour.with_alpha(0.55),
-                    edge: colour.with_alpha(0.85),
+                    fill: color.with_alpha(0.55),
+                    edge: color.with_alpha(0.85),
                 },
                 pointed: Layers {
-                    fill: colour.with_alpha(0.75),
+                    fill: color.with_alpha(0.75),
                     edge,
                 },
                 // Longer and wider than the road, so its edge shows round the ghost.
@@ -123,11 +123,11 @@ impl Look {
             },
             MarkShape::Tile => Self {
                 idle: Layers {
-                    fill: colour.with_alpha(0.025),
-                    edge: colour.with_alpha(0.6),
+                    fill: color.with_alpha(0.025),
+                    edge: color.with_alpha(0.6),
                 },
                 pointed: Layers {
-                    fill: colour.with_alpha(0.34),
+                    fill: color.with_alpha(0.34),
                     edge,
                 },
                 growth: vec3(1.0, 1.0, 1.0),
@@ -137,7 +137,7 @@ impl Look {
         }
     }
 
-    /// The colours of a mark that is `strength` of the way to being pointed at.
+    /// The colors of a mark that is `strength` of the way to being pointed at.
     fn at(&self, strength: f32) -> Layers<UiColor> {
         Layers {
             fill: self.idle.fill.lerp(self.pointed.fill, strength),
@@ -218,7 +218,7 @@ impl OverlayMaterials {
 struct Shown {
     root: GameObject,
     look: Look,
-    /// The base colour of the piece the ghosts show.
+    /// The base color of the piece the ghosts show.
     ghost_tint: [f32; 4],
     marks: Vec<ShownMark>,
     fades: Fades,
@@ -257,7 +257,7 @@ impl Highlights {
         let Some(choices) = choices else {
             return;
         };
-        let look = Look::of(choices.shape, choices.colour);
+        let look = Look::of(choices.shape, choices.color);
         paint(&self.idle, &look.idle);
         let root = empty(view, "Choices".into());
         let mut view = BoardView {
@@ -276,7 +276,7 @@ impl Highlights {
             left: self.overlay(&mut view, &choices, &self.left),
         };
         if let Some(piece) = choices.material.get_ref(view.registries) {
-            shown.ghost_tint = base_colour(&piece.read());
+            shown.ghost_tint = base_color(&piece.read());
         }
         shown.draw(view.scene);
         self.shown = Some(shown);
@@ -373,7 +373,7 @@ impl Shown {
         paint(&overlay.materials.layers, &self.look.at(fade.strength));
         let [r, g, b, _] = self.ghost_tint;
         let tint = [r, g, b, self.look.ghost_alpha * fade.strength];
-        set_base_colour(&overlay.materials.ghost, tint);
+        set_base_color(&overlay.materials.ghost, tint);
     }
 }
 
@@ -429,7 +429,7 @@ fn see_through_layers(
     })
 }
 
-/// A matte alpha-blended material, coloured once something is drawn with it.
+/// A matte alpha-blended material, colored once something is drawn with it.
 fn see_through(view: &BoardView<'_>, name: &str) -> ViewResult<AssetHandle<Material>> {
     let assets = view.registries.assets();
     let mut material = Material::from_shader(view.registries, assets.load("shaders/mesh/pbr")?);
@@ -438,32 +438,32 @@ fn see_through(view: &BoardView<'_>, name: &str) -> ViewResult<AssetHandle<Mater
     Ok(assets.create_or_update(format!("catan/highlights/{name}"), material)?)
 }
 
-fn paint(materials: &Layers<AssetHandle<Material>>, colours: &Layers<UiColor>) {
-    set_base_colour(&materials.fill, linear(colours.fill));
-    set_base_colour(&materials.edge, linear(colours.edge));
+fn paint(materials: &Layers<AssetHandle<Material>>, colors: &Layers<UiColor>) {
+    set_base_color(&materials.fill, linear(colors.fill));
+    set_base_color(&materials.edge, linear(colors.edge));
 }
 
-fn base_colour(material: &Material) -> [f32; 4] {
+fn base_color(material: &Material) -> [f32; 4] {
     let mut variables = material.variables.iter();
-    match variables.find(|variable| variable.name == BASE_COLOUR) {
+    match variables.find(|variable| variable.name == BASE_COLOR) {
         Some(variable) => match variable.value {
-            ShaderVariableValue::Color(colour) => colour,
+            ShaderVariableValue::Color(color) => color,
             _ => [1.0; 4],
         },
         None => [1.0; 4],
     }
 }
 
-fn set_base_colour(material: &AssetHandle<Material>, colour: [f32; 4]) {
-    let value = ShaderVariableValue::Color(colour);
-    material.write().set_variable(BASE_COLOUR, value);
+fn set_base_color(material: &AssetHandle<Material>, color: [f32; 4]) {
+    let value = ShaderVariableValue::Color(color);
+    material.write().set_variable(BASE_COLOR, value);
 }
 
-/// `colour` as the shader takes it: linear, with the alpha apart.
-fn linear(colour: UiColor) -> [f32; 4] {
+/// `color` as the shader takes it: linear, with the alpha apart.
+fn linear(color: UiColor) -> [f32; 4] {
     let [r, g, b, _] =
-        egui::Rgba::from_srgba_unmultiplied(colour.r, colour.g, colour.b, 255).to_array();
-    [r, g, b, f32::from(colour.a) / 255.0]
+        egui::Rgba::from_srgba_unmultiplied(color.r, color.g, color.b, 255).to_array();
+    [r, g, b, f32::from(color.a) / 255.0]
 }
 
 fn asset_ref(material: &AssetHandle<Material>) -> AssetRef<Material> {
