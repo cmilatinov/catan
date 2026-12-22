@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "ddf752ce-150b-b4b8-b3d5-3b6fe6cb52a1",
+    "name": "ports/wood_normal",
+    "display_name": "wood_normal",
+    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+  },
+  "inner": []
+}

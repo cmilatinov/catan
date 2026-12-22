@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "d50acf3b-7f84-3431-2108-6b6c14a5e47e",
+    "name": "ports/wood_roughness",
+    "display_name": "wood_roughness",
+    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+  },
+  "inner": []
+}

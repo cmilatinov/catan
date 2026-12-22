@@ -868,7 +868,11 @@ impl BoardView<'_> {
             let data = board.tile(tile);
             let texture = tile_picture(data.terrain);
             let center = grid.tile_position(tile, TILE_RADIUS);
-            let material = self.picture_material(texture)?;
+            let maps = Maps {
+                base_color: Some(texture),
+                ..Default::default()
+            };
+            let material = self.material(texture, maps, [1.0; 4])?;
             self.place(
                 tile_model.clone(),
                 format!("{:?} tile {}", data.terrain, tile.index() + 1),
@@ -877,7 +881,7 @@ impl BoardView<'_> {
             );
 
             if let Some(number) = data.token {
-                let material = self.token_material(&format!("tokens/{number:02}"))?;
+                let material = self.art_material(&format!("tokens/{number:02}"))?;
                 self.place(
                     token_model.clone(),
                     format!("Number token {number}"),
@@ -895,7 +899,7 @@ impl BoardView<'_> {
                 edge.z + PORT_OFFSET * (edge.z - coast.z),
             );
             let kind = port_name(port.kind);
-            let material = self.picture_material(&format!("ports/{kind}"))?;
+            let material = self.art_material(&format!("ports/{kind}"))?;
             self.place(
                 port_model.clone(),
                 format!("{}:1 {kind} port", port.kind.ratio()),
@@ -936,17 +940,8 @@ impl BoardView<'_> {
         object
     }
 
-    /// A matte material that shows one picture.
-    fn picture_material(&self, picture: &str) -> ViewResult<AssetRef<Material>> {
-        let maps = Maps {
-            base_color: Some(picture),
-            ..Default::default()
-        };
-        self.material(picture, maps, [1.0; 4])
-    }
-
-    /// The material of a number token, whose picture has a normal and a roughness map.
-    fn token_material(&self, art: &str) -> ViewResult<AssetRef<Material>> {
+    /// The material of one of the pictures `tools/art/board` writes with its maps.
+    fn art_material(&self, art: &str) -> ViewResult<AssetRef<Material>> {
         let maps = Maps {
             base_color: Some(&format!("{art}_color")),
             normal: Some(&format!("{art}_normal")),
