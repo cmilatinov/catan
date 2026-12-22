@@ -12,11 +12,13 @@ use super::super::hand::{self, CardFace, CardId, HandLayout, HeldCard};
 use super::super::hand_motion::HandMotion;
 use super::super::local_seat::LocalSeat;
 use super::super::pieces::Placement;
-use super::super::style::{EDGE, LABEL, PANEL};
+use super::super::style::{BACKGROUND, BORDER, LABEL};
 use super::action_column::{self, ColumnItem};
 use super::line::estimated_width;
 use super::tooltip::HudSpot;
-use super::{corners, hud_scale, player_label, scaled, scoreboard_rect, waiting, Screen, MARGIN};
+use super::{
+    corners, hud_scale, player_label, scaled, scoreboard_rect, waiting, ButtonRole, Screen, MARGIN,
+};
 
 const ROLL: &str = "catan-roll";
 const END_TURN: &str = "catan-end-turn";
@@ -202,7 +204,7 @@ pub(super) fn controls(
     let button = phase_button(state, turn.tumbling);
     let id = button.id().filter(|_| enabled);
     let rect = corners(phase_rect(viewport));
-    screen.button(rect, button.label, id, id.is_some());
+    screen.button(rect, button.label, id, ButtonRole::Primary);
     let waits = turn.seat.waits(state);
     let prompt = if waits {
         waiting::note(state, turn.tumbling)
@@ -218,8 +220,8 @@ pub(super) fn controls(
 /// Draws `prompt` in the box at `rect`.
 fn prompt_line(screen: &mut Screen<'_>, rect: [f32; 4], prompt: String) {
     let [left, top, width, height] = rect;
-    screen.panel(rect, PANEL);
-    screen.outline(rect, EDGE);
+    screen.panel(rect, BACKGROUND);
+    screen.outline(rect, BORDER);
     let text_width = width - 2.0 * PROMPT_PADDING;
     let text = [left + PROMPT_PADDING, top, text_width, height];
     screen.centred_text(text, prompt, LABEL);

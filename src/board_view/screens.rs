@@ -16,13 +16,14 @@ use super::online_game::OnlineNote;
 use super::player_trade::TradeDialog;
 use super::robber::RobberDialog;
 use super::style::{
-    self, TextStyle, ACCENT, ACCENT_HOVER, DISABLED, DISPLAY, EDGE, EDGE_DISABLED, INK, LABEL,
-    NOTE, ON_ACCENT, PANEL, PAUSE_VEIL, RAISED, TITLE,
+    self, TextStyle, BACKGROUND, BORDER, DISPLAY, LABEL, NOTE, PAUSE_VEIL, PRIMARY, TITLE,
 };
 
 mod action_column;
 mod awards;
+mod button;
 mod flights_view;
+mod footer;
 mod hand_view;
 mod line;
 mod resource_row;
@@ -30,7 +31,10 @@ mod scoreboard;
 mod tooltip;
 mod turn;
 mod waiting;
+use button::ButtonLook;
+pub(super) use button::ButtonRole;
 pub(super) use flights_view::FlightView;
+pub(super) use footer::{FooterAction, Hint, MouseButton};
 use line::{Align, Line};
 pub(super) use resource_row::{ResourceRow, RowCards};
 pub(super) use scoreboard::scoreboard_rect;
@@ -198,9 +202,14 @@ pub(super) fn win(
     screen.text(
         [26.0, 105.0, 400.0, 26.0],
         victory_point_cards_note(state, winner),
-        LABEL.coloured(ACCENT),
+        LABEL.coloured(PRIMARY),
     );
-    screen.button([25.0, 158.0, 400.0, 42.0], "New game", Some(NEW_GAME), true);
+    screen.footer(
+        450.0,
+        158.0,
+        &[],
+        &[FooterAction::primary("New game", Some(NEW_GAME))],
+    );
     screen.root
 }
 
@@ -257,7 +266,7 @@ pub(super) fn paused(
     screen.text([14.0, 9.0, text_width, 22.0], note.title, TITLE);
     screen.text([14.0, 33.0, text_width, 22.0], note.line.as_str(), NOTE);
     let leave = [leave_left, 14.0, LEAVE_WIDTH, BUTTON_HEIGHT];
-    screen.button(leave, "Leave", Some(LEAVE_ONLINE), false);
+    screen.button(leave, "Leave", Some(LEAVE_ONLINE), ButtonRole::Secondary);
     let banner = screen.root;
     ui.stack()
         .width(ui, UiLength::Px(viewport.width()))
@@ -282,8 +291,8 @@ pub(super) fn online_note(ui: &mut UiArena, viewport: UiRect, note: &OnlineNote)
         note.line.as_str(),
         NOTE,
     );
-    let leave = [DIALOG_PADDING, 84.0, inner, BUTTON_HEIGHT];
-    screen.button(leave, "Main menu", Some(LEAVE_ONLINE), true);
+    let leave = FooterAction::primary("Main menu", Some(LEAVE_ONLINE));
+    screen.footer(width, 84.0, &[], &[leave]);
     screen.root
 }
 
@@ -303,8 +312,7 @@ pub(super) fn handover(
     dialog_title(&mut screen, state, player, &title);
     screen.text([DIALOG_PADDING, 48.0, width - 40.0, 24.0], note, NOTE);
     let label = format!("I am {}", player_label(state, player));
-    let button = [DIALOG_PADDING, 84.0, width - 40.0, BUTTON_HEIGHT];
-    screen.button(button, &label, Some(id), true);
+    screen.footer(width, 84.0, &[], &[FooterAction::primary(label, Some(id))]);
     screen.root
 }
 
@@ -437,8 +445,8 @@ impl<'a> Screen<'a> {
     /// The panel behind a whole dialog of `width` by `height`, with a thin border.
     pub(super) fn frame(&mut self, width: f32, height: f32) {
         let rect = [0.0, 0.0, width, height];
-        self.panel(rect, PANEL);
-        self.outline(rect, EDGE);
+        self.panel(rect, BACKGROUND);
+        self.outline(rect, BORDER);
     }
 
     pub(super) fn panel(&mut self, rect: [f32; 4], colour: UiColor) {
@@ -456,7 +464,7 @@ impl<'a> Screen<'a> {
 
     /// A thin border around `rect`.
     pub(super) fn outline(&mut self, rect: [f32; 4], colour: UiColor) {
-        self.thick_outline(rect, colour, style::EDGE_WIDTH);
+        self.thick_outline(rect, colour, style::BORDER_WIDTH);
     }
 
     /// A border `width` wide around `rect`.
@@ -540,45 +548,50 @@ impl<'a> Screen<'a> {
     /// `selected`.
     pub(super) fn tile(&mut self, rect: UiRect, id: Option<&str>, selected: bool) {
         let node = self.ui.sized_box();
-        let look = if selected {
-            ButtonLook {
-                background: RAISED,
-                label: INK,
-                edge: ACCENT,
-            }
-        } else {
-            ButtonLook::of(false, id.is_some())
-        };
+        let role = ButtonRole::Choice { chosen: selected };
+        let look = ButtonLook::resting(role, id.is_some());
         let width = if selected {
-            style::SELECTED_EDGE_WIDTH
+            style::SELECTED_BORDER_WIDTH
         } else {
-            style::EDGE_WIDTH
+            style::BORDER_WIDTH
         };
-        let hover = ButtonLook::hovered(false);
+        let hover = ButtonLook::hovered(role);
         self.clickable(node, corners(rect), id, self.patch(&look, width), hover);
     }
 
-    /// A button with `label` in its middle. It takes clicks as `id`, or is drawn disabled
-    /// without one, and is filled with the accent colour while `selected`.
-    pub(super) fn button(&mut self, rect: [f32; 4], label: &str, id: Option<&str>, selected: bool) {
+    /// A button with `label` in its middle, in the look of its `role`. It takes clicks as
+    /// `id`, or is drawn disabled without one.
+    pub(super) fn button(
+        &mut self,
+        rect: [f32; 4],
+        label: &str,
+        id: Option<&str>,
+        role: ButtonRole,
+    ) {
         let node = self.ui.alloc_node(Line {
             text: label.to_owned(),
             align: Align::Centre,
         });
-        let look = ButtonLook::of(selected, id.is_some());
-        let hover = ButtonLook::hovered(selected);
-        self.clickable(node, rect, id, self.patch(&look, style::EDGE_WIDTH), hover);
+        let look = ButtonLook::resting(role, id.is_some());
+        let hover = ButtonLook::hovered(role);
+        self.clickable(
+            node,
+            rect,
+            id,
+            self.patch(&look, style::BORDER_WIDTH),
+            hover,
+        );
     }
 
     /// A single-line text field over `rect`, in the look of a button.
     pub(super) fn text_field(&mut self, rect: [f32; 4], field: TextField) {
         let node = self.ui.build(field);
-        let look = ButtonLook::of(false, true);
+        let look = ButtonLook::resting(ButtonRole::Choice { chosen: false }, true);
         let inset = EdgeInsets::symmetric(TEXT_FIELD_INSET * self.scale, 0.0);
         let patch = StylePatch {
             padding: Some(inset),
             radius: Some(CornerRadius::all(0.0)),
-            ..self.patch(&look, style::EDGE_WIDTH)
+            ..self.patch(&look, style::BORDER_WIDTH)
         };
         self.place(node, rect, patch);
     }
@@ -589,7 +602,7 @@ impl<'a> Screen<'a> {
             background: Some(look.background),
             text_color: Some(look.label),
             font_size: Some(LABEL.size * self.scale),
-            border: Some(self.border(look.edge, width)),
+            border: Some(self.border(look.border, width)),
             ..Default::default()
         }
     }
@@ -606,7 +619,7 @@ impl<'a> Screen<'a> {
     ) {
         let (node, events) = match id {
             Some(id) => {
-                let hover = self.patch(&hover, style::EDGE_WIDTH);
+                let hover = self.patch(&hover, style::BORDER_WIDTH);
                 let node = node.id(self.ui, id).hover_style(self.ui, hover);
                 (node, PointerEvents::Auto)
             }
@@ -623,52 +636,6 @@ impl<'a> Screen<'a> {
 /// A rect in the `[x, y, width, height]` form [`Screen`] places nodes with.
 fn corners(rect: UiRect) -> [f32; 4] {
     [rect.min.x, rect.min.y, rect.width(), rect.height()]
-}
-
-/// The colours of a button in one of its states.
-struct ButtonLook {
-    background: UiColor,
-    label: UiColor,
-    edge: UiColor,
-}
-
-impl ButtonLook {
-    fn of(selected: bool, enabled: bool) -> Self {
-        match (selected, enabled) {
-            (true, _) => Self {
-                background: ACCENT,
-                label: ON_ACCENT,
-                edge: ACCENT,
-            },
-            (false, true) => Self {
-                background: PANEL,
-                label: INK,
-                edge: EDGE,
-            },
-            (false, false) => Self {
-                background: PANEL,
-                label: DISABLED,
-                edge: EDGE_DISABLED,
-            },
-        }
-    }
-
-    /// An enabled button under the pointer.
-    fn hovered(selected: bool) -> Self {
-        if selected {
-            Self {
-                background: ACCENT_HOVER,
-                label: ON_ACCENT,
-                edge: INK,
-            }
-        } else {
-            Self {
-                background: RAISED,
-                label: INK,
-                edge: ACCENT,
-            }
-        }
-    }
 }
 
 #[cfg(test)]

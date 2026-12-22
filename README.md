@@ -183,6 +183,15 @@ The settlement, city, road and robber share one set of maps without a hue, which
 the game tints with the player's colour. `board_shapes.py` keeps the UV layouts of
 the tile and the token, since their pictures are drawn for them.
 
+## Mouse icons
+
+The mouse icons of the control hints are drawn by a script. To change them, edit it and
+run, from this directory:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/icons/mouse.py
+```
+
 ## Development card faces
 
 The year of plenty, monopoly and victory point faces are rendered from the Blender
