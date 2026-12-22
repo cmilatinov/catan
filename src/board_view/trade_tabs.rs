@@ -80,16 +80,33 @@ pub(super) enum TradeTab {
     Bank,
 }
 
+impl TradeTab {
+    fn other(self) -> Self {
+        match self {
+            Self::Players => Self::Bank,
+            Self::Bank => Self::Players,
+        }
+    }
+}
+
 /// Draws both tabs at the top right of a trade dialog. The tab that is not `open` takes
-/// clicks as the id that opens its dialog.
+/// clicks as the id that opens its dialog, and is drawn first: the tabs share an edge, which
+/// belongs to the open tab's outline.
 pub(super) fn trade_tabs(screen: &mut Screen<'_>, open: TradeTab) {
     let bank = WIDTH - DIALOG_PADDING - TAB_WIDTH;
-    let mut tab = |tab: TradeTab, left: f32, label: &str, id: &str| {
+    let mut draw = |tab: TradeTab| {
+        let (left, label, id) = match tab {
+            TradeTab::Players => (bank - TAB_WIDTH, "Players", TRADE_OPEN),
+            TradeTab::Bank => (bank, "Bank", BANK_OPEN),
+        };
         let selected = tab == open;
         let id = (!selected).then_some(id);
         let rect = [left, TAB_TOP, TAB_WIDTH, TAB_HEIGHT];
         screen.button(rect, label, id, ButtonRole::Choice { chosen: selected });
     };
-    tab(TradeTab::Players, bank - TAB_WIDTH, "Players", TRADE_OPEN);
-    tab(TradeTab::Bank, bank, "Bank", BANK_OPEN);
+    draw(open.other());
+    draw(open);
 }
+
+#[cfg(test)]
+mod tests;

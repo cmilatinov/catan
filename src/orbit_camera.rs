@@ -12,8 +12,7 @@ use egui::{PointerButton, Vec2};
 use nalgebra::UnitQuaternion;
 use nalgebra_glm::{vec3, Vec3};
 
-/// How far the camera drifts to either side behind the menu, in degrees. Farther round,
-/// the lamp comes between the camera and the board.
+/// How far the camera drifts to either side behind the menu, in degrees.
 const DRIFT_REACH: f32 = 25.0;
 /// The seconds the drift takes to both sides and back.
 const DRIFT_PERIOD: f32 = 75.0;

@@ -6,7 +6,7 @@
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
 
-use crate::rules::{Dice, GameState, Phase, Resource, RobberStep, SetupStep};
+use crate::rules::{Dice, GameState, Phase, PlayerId, Resource, RobberStep, SetupStep};
 
 use super::super::development;
 use super::super::hand::{self, CardFace, CardId, HandLayout, HeldCard};
@@ -195,6 +195,14 @@ pub(in super::super) struct TurnView<'a> {
     pub(in super::super) spot: Option<HudSpot>,
     /// The cards of the hand on the screen, wherever they are on their way.
     pub(in super::super) hand: &'a HandMotion,
+}
+
+impl TurnView<'_> {
+    /// The player whose victory point cards the screen may count: the one whose own screen
+    /// it is, or the one whose hand a shared screen shows now.
+    pub(super) fn points_shown_to(&self) -> Option<PlayerId> {
+        self.seat.owner().or_else(|| self.hand.player())
+    }
 }
 
 /// The phase button and the prompt line, which names who an online game waits for while the

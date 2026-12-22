@@ -1,9 +1,0 @@
-{
-  "main": {
-    "id": "f2105b08-298b-f939-fd6c-9135d1645f8f",
-    "name": "models/board",
-    "display_name": "board",
-    "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
-  },
-  "inner": []
-}
