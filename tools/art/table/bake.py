@@ -30,7 +30,7 @@ class Glow:
 class Maps:
     """The baked maps as arrays of rows from the bottom up, all linear and 0 to 1."""
 
-    base_colour: np.ndarray
+    base_color: np.ndarray
     normal: np.ndarray
     roughness: np.ndarray
     metallic: np.ndarray
@@ -42,7 +42,7 @@ class Maps:
 class MapImages:
     """The written maps, opened as Blender images."""
 
-    base_colour: bpy.types.Image
+    base_color: bpy.types.Image
     normal: bpy.types.Image
     occlusion_roughness_metallic: bpy.types.Image
     # None when no part gives off light.
@@ -106,7 +106,7 @@ def bake_maps(low, highs, settings):
         return pixels.reshape(settings.size, settings.size, 4)[:, :, :3].copy()
 
     maps = Maps(
-        base_colour=bake("base_colour", "EMIT", 16),
+        base_color=bake("base_color", "EMIT", 16),
         normal=bake("relief", "NORMAL", 32),
         roughness=bake("roughness", "EMIT", 16)[:, :, 0],
         metallic=bake("metallic", "EMIT", 4)[:, :, 0],
@@ -141,7 +141,7 @@ def write_maps(maps, name, folder):
     into R, G and B as glTF packs them."""
     packed = np.stack([maps.occlusion, maps.roughness, maps.metallic], axis=-1)
     return MapImages(
-        base_colour=_write(folder / f"{name}_base_colour.jpg", _srgb(maps.base_colour), True),
+        base_color=_write(folder / f"{name}_base_colour.jpg", _srgb(maps.base_color), True),
         normal=_write(
             folder / f"{name}_normal.jpg", maps.normal, False, quality=NORMAL_JPEG_QUALITY
         ),
@@ -159,19 +159,19 @@ def _srgb(linear):
     return np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
 
 
-def _write(path, pixels, colour, quality=JPEG_QUALITY):
+def _write(path, pixels, color, quality=JPEG_QUALITY):
     height, width, channels = pixels.shape
     levels = np.clip(np.rint(pixels[::-1] * 255.0), 0, 255).astype(np.uint8)
     spec = oiio.ImageSpec(width, height, channels, oiio.UINT8)
     spec.attribute("compression", f"jpeg:{quality}")
-    spec.attribute("jpeg:subsampling", "4:2:0" if colour else "4:4:4")
+    spec.attribute("jpeg:subsampling", "4:2:0" if color else "4:4:4")
     output = oiio.ImageOutput.create(str(path))
     if not output or not output.open(str(path), spec) or not output.write_image(levels.copy()):
         raise RuntimeError(f"write {path}: {oiio.geterror()}")
     output.close()
     image = bpy.data.images.load(str(path))
     image.name = path.stem
-    image.colorspace_settings.name = "sRGB" if colour else "Non-Color"
+    image.colorspace_settings.name = "sRGB" if color else "Non-Color"
     return image
 
 
@@ -187,7 +187,7 @@ def textured_material(name, images, glow=None):
         node.image = image
         return node.outputs["Color"]
 
-    tree.links.new(sampled(images.base_colour), surface.inputs["Base Color"])
+    tree.links.new(sampled(images.base_color), surface.inputs["Base Color"])
     relief = tree.nodes.new("ShaderNodeNormalMap")
     tree.links.new(sampled(images.normal), relief.inputs["Color"])
     tree.links.new(relief.outputs["Normal"], surface.inputs["Normal"])

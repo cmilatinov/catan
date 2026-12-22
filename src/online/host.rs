@@ -1,6 +1,6 @@
 //! The hosting machine: it runs the lobby, then checks, sequences and relays every action.
 
-use crate::rules::{Action, PlayerColour, PlayerId, Seed};
+use crate::rules::{Action, PlayerColor, PlayerId, Seed};
 
 use super::lobby::{JoinRefusal, Lobby, LobbyPlayer, Member, StartRefusal};
 use super::match_state::MatchState;
@@ -105,8 +105,8 @@ impl<T: Transport> Host<T> {
         }
     }
 
-    pub fn choose_colour(&mut self, colour: PlayerColour) {
-        self.lobby_colour(Member::Host, colour);
+    pub fn choose_color(&mut self, color: PlayerColor) {
+        self.lobby_color(Member::Host, color);
     }
 
     /// Starts the match from `seed`, with the lobby's players seated in join order.
@@ -117,7 +117,7 @@ impl<T: Transport> Host<T> {
         let seated = lobby.seats()?;
         let seats: Vec<Seat> = seated.iter().map(|s| s.seat.clone()).collect();
         let state = MatchState::start(seed, seats.clone())
-            .expect("a lobby's seats have distinct colours and a valid count");
+            .expect("a lobby's seats have distinct colors and a valid count");
         let holders = seated
             .iter()
             .map(|s| SeatHolder {
@@ -167,7 +167,7 @@ impl<T: Transport> Host<T> {
     fn handle_message(&mut self, peer: PeerId, message: ClientMessage) {
         match message {
             ClientMessage::Join { name } => self.join(peer, name),
-            ClientMessage::ChooseColour { colour } => self.lobby_colour(Member::Peer(peer), colour),
+            ClientMessage::ChooseColor { color } => self.lobby_color(Member::Peer(peer), color),
             ClientMessage::Leave => self.drop_peer(peer),
             ClientMessage::RequestAction { action, recording } => {
                 if let Err(refusal) = self.sequence(Holder::Peer(peer), action, recording) {
@@ -235,21 +235,21 @@ impl<T: Transport> Host<T> {
         }
     }
 
-    fn lobby_colour(&mut self, member: Member, colour: PlayerColour) {
+    fn lobby_color(&mut self, member: Member, color: PlayerColor) {
         let Stage::Lobby(lobby) = &mut self.stage else {
             return;
         };
-        match lobby.choose_colour(member, colour) {
+        match lobby.choose_color(member, color) {
             Ok(false) => {}
             Ok(true) => {
                 let players = lobby.players();
                 self.lobby_changed(players);
             }
-            Err(colour) => match member {
+            Err(color) => match member {
                 Member::Peer(peer) => self
                     .transport
-                    .send_to_peer(peer, HostMessage::ColourTaken { colour }),
-                Member::Host => self.notices.push(Notice::ColourTaken { colour }),
+                    .send_to_peer(peer, HostMessage::ColorTaken { color }),
+                Member::Host => self.notices.push(Notice::ColorTaken { color }),
             },
         }
     }

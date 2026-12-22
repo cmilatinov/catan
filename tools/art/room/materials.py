@@ -40,14 +40,14 @@ class Nodes:
         ramp.interpolation = interpolation
         while len(ramp.elements) < len(stops):
             ramp.elements.new(1.0)
-        for element, (position, colour) in zip(ramp.elements, stops):
+        for element, (position, color) in zip(ramp.elements, stops):
             element.position = position
-            element.color = (*colour, 1.0)
+            element.color = (*color, 1.0)
         return node.outputs[0]
 
-    def tinted(self, colour, brightness):
-        """`colour` times the number `brightness`."""
-        inputs = {"Color": colour, "Value": brightness}
+    def tinted(self, color, brightness):
+        """`color` times the number `brightness`."""
+        inputs = {"Color": color, "Value": brightness}
         return self.add("HueSaturation", inputs).outputs[0]
 
     def range(self, value, low, high):
@@ -83,11 +83,11 @@ def wood(name, dark, light, roughness=0.42, spread=0.45):
     grain_space = nodes.scaled(nodes.metres(), (1.1, 13.0, 1.0))
     figure = nodes.noise(grain_space, 1.6, 8.0, 1.4)
     pores = nodes.noise(nodes.scaled(nodes.metres(), (5.0, 170.0, 1.0)), 1.0, 3.0)
-    colour = nodes.ramp(figure, [(0.3, dark), (0.72, light)])
+    color = nodes.ramp(figure, [(0.3, dark), (0.72, light)])
     tone = nodes.range(island, 1.0 - spread, 1.0 + spread * 0.5)
     worn = nodes.math("MULTIPLY", tone, nodes.range(pores, 0.72, 1.18))
     return nodes.principled(
-        Base_Color=nodes.tinted(colour, worn),
+        Base_Color=nodes.tinted(color, worn),
         Roughness=nodes.range(figure, roughness + 0.12, roughness - 0.08),
         Normal=nodes.bump(pores, 0.25, 0.002),
     )
@@ -105,9 +105,9 @@ def stone():
     ]
     mottle = nodes.noise(position, 9.0, 8.0, 0.4)
     grit = nodes.noise(position, 70.0, 5.0)
-    colour = nodes.ramp(nodes.island(), body)
+    color = nodes.ramp(nodes.island(), body)
     return nodes.principled(
-        Base_Color=nodes.tinted(colour, nodes.range(mottle, 0.55, 1.4)),
+        Base_Color=nodes.tinted(color, nodes.range(mottle, 0.55, 1.4)),
         Roughness=0.86,
         Normal=nodes.bump(nodes.math("ADD", mottle, nodes.math("MULTIPLY", grit, 0.35)), 0.6, 0.01),
     )
@@ -116,8 +116,8 @@ def stone():
 def mortar():
     nodes = Nodes("mortar")
     grit = nodes.noise(nodes.position(), 60.0, 6.0)
-    colour = nodes.ramp(grit, [(0.3, (0.05, 0.042, 0.036)), (0.7, (0.10, 0.085, 0.07))])
-    return nodes.principled(Base_Color=colour, Roughness=0.95, Normal=nodes.bump(grit, 0.8, 0.008))
+    color = nodes.ramp(grit, [(0.3, (0.05, 0.042, 0.036)), (0.7, (0.10, 0.085, 0.07))])
+    return nodes.principled(Base_Color=color, Roughness=0.95, Normal=nodes.bump(grit, 0.8, 0.008))
 
 
 def firebrick():
@@ -152,23 +152,23 @@ def firebrick():
     )
 
 
-def plaster(colour):
+def plaster(color):
     nodes = Nodes("plaster")
     patches = nodes.noise(nodes.position(), 3.0, 9.0)
     trowel = nodes.noise(nodes.position(), 28.0, 4.0)
     return nodes.principled(
-        Base_Color=nodes.tinted((*colour, 1.0), nodes.range(patches, 0.72, 1.25)),
+        Base_Color=nodes.tinted((*color, 1.0), nodes.range(patches, 0.72, 1.25)),
         Roughness=0.8,
         Normal=nodes.bump(trowel, 0.18, 0.004),
     )
 
 
-def cloth(name, colour, weave=420.0, sheen=0.35):
+def cloth(name, color, weave=420.0, sheen=0.35):
     nodes = Nodes(name)
     threads = nodes.noise(nodes.position(), weave, 2.0)
     folds = nodes.noise(nodes.position(), 6.0, 4.0)
     return nodes.principled(
-        Base_Color=nodes.tinted((*colour, 1.0), nodes.range(folds, 0.7, 1.25)),
+        Base_Color=nodes.tinted((*color, 1.0), nodes.range(folds, 0.7, 1.25)),
         Roughness=0.9,
         Sheen_Weight=sheen,
         Normal=nodes.bump(threads, 0.4, 0.002),
@@ -186,25 +186,25 @@ def leather(name, dark, light):
     )
 
 
-def metal(name, colour, roughness):
+def metal(name, color, roughness):
     nodes = Nodes(name)
-    return nodes.principled(Base_Color=(*colour, 1.0), Metallic=1.0, Roughness=roughness)
+    return nodes.principled(Base_Color=(*color, 1.0), Metallic=1.0, Roughness=roughness)
 
 
-def plain(name, colour, roughness=0.6):
+def plain(name, color, roughness=0.6):
     nodes = Nodes(name)
-    return nodes.principled(Base_Color=(*colour, 1.0), Roughness=roughness)
+    return nodes.principled(Base_Color=(*color, 1.0), Roughness=roughness)
 
 
-def assorted(name, colours, roughness=0.62):
-    """Each shape takes one of `colours`: book spines, boxes."""
+def assorted(name, colors, roughness=0.62):
+    """Each shape takes one of `colors`: book spines, boxes."""
     nodes = Nodes(name)
-    share = 1.0 / len(colours)
-    stops = [(index * share, colour) for index, colour in enumerate(colours)]
-    colour = nodes.ramp(nodes.island(), stops, "CONSTANT")
+    share = 1.0 / len(colors)
+    stops = [(index * share, color) for index, color in enumerate(colors)]
+    color = nodes.ramp(nodes.island(), stops, "CONSTANT")
     rub = nodes.noise(nodes.position(), 38.0, 5.0)
     return nodes.principled(
-        Base_Color=nodes.tinted(colour, nodes.range(rub, 0.7, 1.2)),
+        Base_Color=nodes.tinted(color, nodes.range(rub, 0.7, 1.2)),
         Roughness=roughness,
         Normal=nodes.bump(rub, 0.15, 0.002),
     )
@@ -222,9 +222,9 @@ def lampshade(glow):
     return nodes.surface(nodes.add("AddShader", {0: body.outputs[0], 1: light.outputs[0]}))
 
 
-def glowing(name, colour, strength):
+def glowing(name, color, strength):
     nodes = Nodes(name)
-    return nodes.surface(nodes.add("Emission", {"Color": (*colour, 1), "Strength": strength}))
+    return nodes.surface(nodes.add("Emission", {"Color": (*color, 1), "Strength": strength}))
 
 
 def embers():

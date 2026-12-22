@@ -74,7 +74,7 @@ def write_models(folder, whole, names):
 
 
 def bake(folder, whole, samples):
-    """Bakes the shared base colour, roughness and normal maps of `whole`."""
+    """Bakes the shared base color, roughness and normal maps of `whole`."""
     tone = bake_values(whole, "Tone", samples)
     images.save(folder / "pieces_base.jpg", images.grey(images.encode_srgb(tone)))
     roughness = bake_values(whole, "Roughness", samples)

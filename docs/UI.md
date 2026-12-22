@@ -3,10 +3,10 @@
 Every screen and dialog follows these rules, so a player learns the UI once and always
 finds the next step in the same place.
 
-## Colours
+## Colors
 
-Colours are named by role, as in shadcn/ui, in `src/board_view/style.rs`. A screen picks a
-role and never a colour of its own, so the look changes in one place.
+Colors are named by role, as in shadcn/ui, in `src/board_view/style.rs`. A screen picks a
+role and never a color of its own, so the look changes in one place.
 
 | Role | For |
 |---|---|
@@ -17,7 +17,7 @@ role and never a colour of its own, so the look changes in one place.
 | `DESTRUCTIVE` | An action that declines or deletes, under the pointer |
 | `BORDER`, `RING` | The edge of a panel, and the outline of what is chosen or hovered |
 
-`PRIMARY` is a golden yellow, the one warm colour on the navy panels. There is no second
+`PRIMARY` is a golden yellow, the one warm color on the navy panels. There is no second
 accent: when everything stands out, nothing does.
 
 ## Actions

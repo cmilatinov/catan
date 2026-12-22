@@ -1,4 +1,4 @@
-//! The scoreboard in the top left: one row per player with their colour, name, card count
+//! The scoreboard in the top left: one row per player with their color, name, card count
 //! and points, the active player's row highlighted, and a small mark for each award on its
 //! holder's row. The rest of a player's counts show while the pointer is on their row; see
 //! [`super::tooltip`].
@@ -11,7 +11,7 @@ use super::super::animation::Flights;
 use super::super::hand;
 use super::super::style::{BACKGROUND, BORDER, LABEL, MUTED, MUTED_FOREGROUND, NOTE, PRIMARY};
 use super::awards::Award;
-use super::{colour_swatch, corners, hud_scale, scaled, Align, Screen, MARGIN};
+use super::{color_swatch, corners, hud_scale, scaled, Align, Screen, MARGIN};
 
 /// The board's width and the height of one row, in HUD units.
 const WIDTH: f32 = 220.0;
@@ -103,7 +103,7 @@ fn row(screen: &mut Screen<'_>, state: &GameState, id: PlayerId, flights: &Fligh
     }
     let swatch_top = top + (ROW_HEIGHT - SWATCH_SIZE) * 0.5;
     let swatch = [PADDING, swatch_top, SWATCH_SIZE, SWATCH_SIZE];
-    screen.panel(swatch, colour_swatch(player.colour));
+    screen.panel(swatch, color_swatch(player.color));
     let marks = marks(screen, state, id, top);
     let name = [NAME_X, top, marks - GAP - NAME_X, ROW_HEIGHT];
     screen.text(name, player.name.clone(), LABEL);

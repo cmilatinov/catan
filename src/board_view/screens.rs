@@ -6,7 +6,7 @@ use calyx_engine::ui::{
     UiLength, UiNodeHandle, UiPoint, UiRect, UiSize,
 };
 
-use crate::rules::{DevelopmentCard, GameState, PlayerColour, PlayerId};
+use crate::rules::{DevelopmentCard, GameState, PlayerColor, PlayerId};
 
 use super::bank_trade::BankDialog;
 use super::development::DevelopmentDialog;
@@ -56,7 +56,7 @@ pub(super) const NEW_GAME: &str = "catan-new-game";
 /// The button that leaves an online game.
 pub(super) const LEAVE_ONLINE: &str = "catan-leave-online";
 
-pub(super) use super::style::colour_swatch;
+pub(super) use super::style::color_swatch;
 
 /// The screen during play: the scoreboard, the action column, the phase button and the
 /// prompt line, an open cards, robber, trade or bank dialog, and the hand on the screen in
@@ -181,10 +181,10 @@ pub(super) fn win(
     state: &GameState,
     winner: PlayerId,
 ) -> UiNodeHandle {
-    let colour = state.player(winner).colour;
+    let color = state.player(winner).color;
     let mut screen = Screen::centered(ui, viewport, 450.0, 223.0);
     screen.frame(450.0, 223.0);
-    screen.panel([25.0, 34.0, 20.0, 20.0], colour_swatch(colour));
+    screen.panel([25.0, 34.0, 20.0, 20.0], color_swatch(color));
     screen.text(
         [57.0, 23.0, 370.0, 42.0],
         format!("{} wins", player_label(state, winner)),
@@ -194,7 +194,7 @@ pub(super) fn win(
         [26.0, 75.0, 380.0, 28.0],
         format!(
             "{} · {} victory points",
-            colour_name(colour),
+            color_name(color),
             state.total_victory_points(winner)
         ),
         NOTE,
@@ -202,7 +202,7 @@ pub(super) fn win(
     screen.text(
         [26.0, 105.0, 400.0, 26.0],
         victory_point_cards_note(state, winner),
-        LABEL.coloured(PRIMARY),
+        LABEL.colored(PRIMARY),
     );
     screen.footer(
         450.0,
@@ -321,16 +321,16 @@ pub(super) const DIALOG_PADDING: f32 = 20.0;
 /// The height of a dialog's button.
 pub(super) const BUTTON_HEIGHT: f32 = 36.0;
 
-/// A dialog's title, after the colour swatch of the player it concerns.
+/// A dialog's title, after the color swatch of the player it concerns.
 pub(super) fn dialog_title(
     screen: &mut Screen<'_>,
     state: &GameState,
     player: PlayerId,
     text: &str,
 ) {
-    let colour = state.player(player).colour;
+    let color = state.player(player).color;
     let swatch = [DIALOG_PADDING, 22.0, 12.0, 12.0];
-    screen.panel(swatch, colour_swatch(colour));
+    screen.panel(swatch, color_swatch(color));
     screen.text([DIALOG_PADDING + 22.0, 16.0, 520.0, 24.0], text, TITLE);
 }
 
@@ -339,13 +339,13 @@ pub(super) fn player_label(state: &GameState, player: PlayerId) -> &str {
     &state.player(player).name
 }
 
-pub(super) fn colour_name(colour: PlayerColour) -> &'static str {
-    match colour {
-        PlayerColour::Red => "Red",
-        PlayerColour::Blue => "Blue",
-        PlayerColour::Green => "Green",
-        PlayerColour::Orange => "Orange",
-        PlayerColour::Purple => "Purple",
+pub(super) fn color_name(color: PlayerColor) -> &'static str {
+    match color {
+        PlayerColor::Red => "Red",
+        PlayerColor::Blue => "Blue",
+        PlayerColor::Green => "Green",
+        PlayerColor::Orange => "Orange",
+        PlayerColor::Purple => "Purple",
     }
 }
 
@@ -449,13 +449,13 @@ impl<'a> Screen<'a> {
         self.outline(rect, BORDER);
     }
 
-    pub(super) fn panel(&mut self, rect: [f32; 4], colour: UiColor) {
+    pub(super) fn panel(&mut self, rect: [f32; 4], color: UiColor) {
         let node = self.ui.sized_box();
         self.place(
             node,
             rect,
             StylePatch {
-                background: Some(colour),
+                background: Some(color),
                 pointer_events: Some(PointerEvents::None),
                 ..Default::default()
             },
@@ -463,14 +463,14 @@ impl<'a> Screen<'a> {
     }
 
     /// A thin border around `rect`.
-    pub(super) fn outline(&mut self, rect: [f32; 4], colour: UiColor) {
-        self.thick_outline(rect, colour, style::BORDER_WIDTH);
+    pub(super) fn outline(&mut self, rect: [f32; 4], color: UiColor) {
+        self.thick_outline(rect, color, style::BORDER_WIDTH);
     }
 
     /// A border `width` wide around `rect`.
-    fn thick_outline(&mut self, rect: [f32; 4], colour: UiColor, width: f32) {
+    fn thick_outline(&mut self, rect: [f32; 4], color: UiColor, width: f32) {
         let node = self.ui.sized_box();
-        let border = self.border(colour, width);
+        let border = self.border(color, width);
         self.place(
             node,
             rect,
@@ -482,8 +482,8 @@ impl<'a> Screen<'a> {
         );
     }
 
-    fn border(&self, colour: UiColor, width: f32) -> Border {
-        Border::solid(colour, width * self.scale)
+    fn border(&self, color: UiColor, width: f32) -> Border {
+        Border::solid(color, width * self.scale)
     }
 
     /// A line of text at the left of `rect`, centred vertically.
@@ -514,7 +514,7 @@ impl<'a> Screen<'a> {
             node,
             rect,
             StylePatch {
-                text_color: Some(style.colour),
+                text_color: Some(style.color),
                 font_size: Some(style.size * self.scale),
                 pointer_events: Some(PointerEvents::None),
                 ..Default::default()
@@ -522,13 +522,13 @@ impl<'a> Screen<'a> {
         );
     }
 
-    /// The image `texture` stretched over `rect` in its own colours. It lets clicks
+    /// The image `texture` stretched over `rect` in its own colors. It lets clicks
     /// through to whatever is under it.
     fn art(&mut self, rect: UiRect, texture: &str) {
         self.image(rect, texture, style::CARD_ART_TINT);
     }
 
-    /// The image `texture` stretched over `rect` and tinted `tint`, which colours a white
+    /// The image `texture` stretched over `rect` and tinted `tint`, which colors a white
     /// icon. It lets clicks through to whatever is under it.
     fn image(&mut self, rect: UiRect, texture: &str, tint: UiColor) {
         let node = self.ui.image(texture);
@@ -544,7 +544,7 @@ impl<'a> Screen<'a> {
     }
 
     /// A square button over `rect` for an icon drawn on top of it. It takes clicks as
-    /// `id`, or is drawn disabled without one, and is outlined in the accent colour while
+    /// `id`, or is drawn disabled without one, and is outlined in the accent color while
     /// `selected`.
     pub(super) fn tile(&mut self, rect: UiRect, id: Option<&str>, selected: bool) {
         let node = self.ui.sized_box();

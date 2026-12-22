@@ -1,15 +1,15 @@
 //! Games played through the rules to the states the view tests need.
 
 use crate::rules::{
-    Action, Dice, GameState, Phase, PlayerColour, PlayerId, Resource, ResourceCounts, Rng,
+    Action, Dice, GameState, Phase, PlayerColor, PlayerId, Resource, ResourceCounts, Rng,
     RobberStep, Seed, HIGHEST_FACE, LOWEST_FACE,
 };
 
 /// A three-player game on `seed` with setup done on the first legal spots, waiting for
 /// the first roll.
 pub(super) fn after_setup(seed: u64) -> GameState {
-    let colours = [PlayerColour::Red, PlayerColour::Blue, PlayerColour::Green];
-    let mut state = GameState::new(&colours, Seed(seed)).expect("three distinct colours");
+    let colors = [PlayerColor::Red, PlayerColor::Blue, PlayerColor::Green];
+    let mut state = GameState::new(&colors, Seed(seed)).expect("three distinct colors");
     while state.phase().setup_step().is_some() {
         let player = state.active_player();
         let action = match state.legal_corners().first() {

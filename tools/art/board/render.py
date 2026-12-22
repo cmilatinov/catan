@@ -4,7 +4,7 @@ blender --background --factory-startup --python-exit-code 1 --python tools/art/b
     [--only tokens/06,ports] [--samples 64] [--scale 1.0] [--out assets]
 
 Every picture is a 3D scene rendered from straight above under an even white sky, so the
-colour holds only soft shading without a direction and the maps line up with it.
+color holds only soft shading without a direction and the maps line up with it.
 """
 
 import argparse
@@ -76,7 +76,7 @@ def render(options, target, view, fill):
 
 
 def surface_material():
-    """Colour and roughness from the mesh's vertices, with fine grain in both and a bump."""
+    """Color and roughness from the mesh's vertices, with fine grain in both and a bump."""
     material = bpy.data.materials.new("surface")
     material.use_nodes = True
     nodes, links = material.node_tree.nodes, material.node_tree.links
@@ -102,7 +102,7 @@ def surface_material():
     rough.use_clamp = True
     links.new(surface.outputs["Alpha"], rough.inputs[0])
     links.new(gain.outputs["Result"], rough.inputs[1])
-    # The colour must not hold reflections, so the shader stays matte and roughness goes out
+    # The color must not hold reflections, so the shader stays matte and roughness goes out
     # through its own pass.
     shader.inputs["Roughness"].default_value = 1.0
     shader.inputs["Specular IOR Level"].default_value = 0.0

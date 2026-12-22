@@ -37,7 +37,7 @@ When you need to understand an area, or doubt how or why it works, look for its 
 first. Update a doc your change contradicts in the same change.
 
 - [`docs/UI.md`](docs/UI.md): the UI design system. Follow it in every change to a screen,
-  dialog, button, colour or control hint.
+  dialog, button, color or control hint.
 
 ## Checks and commits
 

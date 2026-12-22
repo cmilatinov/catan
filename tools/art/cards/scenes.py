@@ -121,7 +121,7 @@ def year_of_plenty():
 
 def awning(width, drop, depth, stripes, at):
     """A striped canopy sloping down to the front, with a scalloped edge."""
-    colours = (kit.material("awning_violet", "#8a35c0", "#6f27a0", relief=0.05, variety=0),
+    colors = (kit.material("awning_violet", "#8a35c0", "#6f27a0", relief=0.05, variety=0),
                kit.material("awning_cream", "#fff3d6", "#f0dfb8", relief=0.05, variety=0))
     stripe = width / stripes
     parts = []
@@ -129,13 +129,13 @@ def awning(width, drop, depth, stripes, at):
     tilt = math.degrees(math.atan2(drop, depth))
     for index in range(stripes):
         x = (index + 0.5) * stripe - width / 2
-        parts.append(kit.block((stripe * 0.995, slope, 0.08), colours[index % 2],
+        parts.append(kit.block((stripe * 0.995, slope, 0.08), colors[index % 2],
                                (x, 0, 0), (tilt, 0, 0), bevel=0.02))
         scallop = [(-stripe / 2, 0.1), (stripe / 2, 0.1), (stripe / 2, -0.28)]
         scallop += [(math.cos(a) * stripe / 2, -0.28 - math.sin(a) * stripe * 0.42)
                     for a in (math.pi * i / 12 for i in range(1, 12))]
         scallop.append((-stripe / 2, -0.28))
-        parts.append(kit.prism(scallop, 0.07, colours[index % 2],
+        parts.append(kit.prism(scallop, 0.07, colors[index % 2],
                                (x, -depth / 2, -drop / 2), bevel=0.02))
     return kit.group(parts, at)
 

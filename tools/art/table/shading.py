@@ -93,9 +93,9 @@ class Point:
 
 @dataclass
 class Surface:
-    """What a bake can read off a material: linear colours, and a height in world units."""
+    """What a bake can read off a material: linear colors, and a height in world units."""
 
-    base_colour: Value
+    base_color: Value
     roughness: Value
     height: Value
     metallic: Value | float = 0.0
@@ -103,8 +103,8 @@ class Surface:
 
 
 @dataclass(frozen=True)
-class Colour:
-    """A colour in sRGB, as a colour picker shows it."""
+class Color:
+    """A color in sRGB, as a color picker shows it."""
 
     red: float
     green: float
@@ -151,20 +151,20 @@ class Shader:
         return Value(self.tree, node.outputs[0])
 
     def mix(self, amount, first, second):
-        """`first` where `amount` is 0, `second` where it is 1. Takes colours."""
+        """`first` where `amount` is 0, `second` where it is 1. Takes colors."""
         node = self.tree.nodes.new("ShaderNodeMix")
         node.data_type = "RGBA"
         node.clamp_factor = True
         connect(self.tree, amount, node.inputs[0])
-        for colour, socket in ((first, node.inputs[6]), (second, node.inputs[7])):
-            connect(self.tree, colour.linear() if isinstance(colour, Colour) else colour, socket)
+        for color, socket in ((first, node.inputs[6]), (second, node.inputs[7])):
+            connect(self.tree, color.linear() if isinstance(color, Color) else color, socket)
         return Value(self.tree, node.outputs[2])
 
-    def scaled(self, colour, by):
-        """The colour with every channel multiplied by the number `by`."""
+    def scaled(self, color, by):
+        """The color with every channel multiplied by the number `by`."""
         node = self.tree.nodes.new("ShaderNodeVectorMath")
         node.operation = "SCALE"
-        level = colour.linear()[:3] if isinstance(colour, Colour) else colour
+        level = color.linear()[:3] if isinstance(color, Color) else color
         connect(self.tree, level, node.inputs[0])
         connect(self.tree, by, node.inputs["Scale"])
         return Value(self.tree, node.outputs[0])
@@ -179,7 +179,7 @@ class Shader:
         lit = tree.nodes.new("ShaderNodeBsdfDiffuse")
         tree.links.new(bump.outputs[0], lit.inputs["Normal"])
         self._output("relief", lit)
-        for name in ("base_colour", "roughness", "metallic", "emission"):
+        for name in ("base_color", "roughness", "metallic", "emission"):
             value = getattr(surface, name)
             emitter = tree.nodes.new("ShaderNodeEmission")
             level = value if isinstance(value, Value) else (value, value, value, 1.0)

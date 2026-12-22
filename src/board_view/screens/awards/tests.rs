@@ -1,10 +1,10 @@
 use super::*;
 use crate::board_view::test_games::after_setup;
-use crate::rules::{PlayerColour, Seed};
+use crate::rules::{PlayerColor, Seed};
 
 fn new_game() -> GameState {
-    let colours = [PlayerColour::Red, PlayerColour::Blue, PlayerColour::Green];
-    GameState::new(&colours, Seed(7)).expect("three distinct colours")
+    let colors = [PlayerColor::Red, PlayerColor::Blue, PlayerColor::Green];
+    GameState::new(&colors, Seed(7)).expect("three distinct colors")
 }
 
 #[test]
