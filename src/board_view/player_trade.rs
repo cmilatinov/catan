@@ -20,13 +20,14 @@ use crate::rules::{
 
 use super::bank_trade::BANK_OPEN;
 use super::hand::CardId;
+use super::hand_motion::DialogHand;
 use super::local_seat::LocalSeat;
 use super::screens::{
     self, dialog_title, handover, player_label, ResourceRow, RowCards, Screen, BUTTON_HEIGHT,
     DIALOG_PADDING,
 };
 use super::style::{CAPTION, LABEL, NOTE};
-use super::trade_hand::{self, TradeHand};
+use super::trade_hand::TradeHand;
 use super::trade_tabs::{trade_tabs, TradeTab, BUTTON_WIDTH, CARD_WIDTH, RIGHT_COLUMN, WIDTH};
 
 /// The Trade button, which opens the offer dialog during the main phase.
@@ -286,14 +287,23 @@ impl TradeDialog {
         }
     }
 
-    /// The only hand the dialog shows: the proposer's while building or choosing, the
+    /// The only hand the open dialog shows: the proposer's while building or choosing, the
     /// answering player's while they answer, and none while the screen changes hands.
-    #[cfg(test)]
-    fn shown_hand(&self, state: &GameState) -> Option<PlayerId> {
-        match self {
-            Self::Building(_) | Self::Choosing => Some(state.active_player()),
-            Self::Responding { player } => Some(*player),
-            Self::Closed | Self::PassTo { .. } | Self::PassBack => None,
+    pub(super) fn hand(
+        &self,
+        state: &GameState,
+        seat: LocalSeat,
+        viewport: UiRect,
+    ) -> Option<DialogHand> {
+        let mut dialog = self.clone();
+        dialog.follow(state, seat);
+        let hand_of = |player| TradeHand::new(player).shown(state, viewport);
+        match dialog {
+            Self::Closed => None,
+            Self::Building(draft) => Some(DialogHand::Shown(draft.give.shown(state, viewport))),
+            Self::Choosing => Some(DialogHand::Shown(hand_of(state.active_player()))),
+            Self::Responding { player } => Some(DialogHand::Shown(hand_of(player))),
+            Self::PassTo { .. } | Self::PassBack => Some(DialogHand::Covered),
         }
     }
 
@@ -387,9 +397,7 @@ fn offer_view(
     );
     offer_rows(&mut screen, state, draft);
     offer_footer(&mut screen, state, draft);
-    let root = screen.root;
-    let hand = draft.give.view(ui, viewport, state);
-    root.child(ui, hand)
+    screen.root
 }
 
 /// The give row, counting the cards picked from the hand, and the want row.
@@ -452,9 +460,7 @@ fn response_view(
     let right = UiPoint::new(RIGHT_COLUMN, ROW_TOP);
     screen.offer_cards(right, CARD_WIDTH, offer.want);
     response_footer(&mut screen, state, offer, recipient);
-    let root = screen.root;
-    let hand = trade_hand::shown(ui, viewport, state, recipient);
-    root.child(ui, hand)
+    screen.root
 }
 
 fn response_footer(
@@ -501,9 +507,7 @@ fn choose_view(
     let withdraw = TradeClick::Withdraw.id();
     screen.button(left_button(), "Withdraw", Some(&withdraw), false);
     partner_buttons(&mut screen, state, offer);
-    let root = screen.root;
-    let hand = trade_hand::shown(ui, viewport, state, offer.proposer);
-    root.child(ui, hand)
+    screen.root
 }
 
 /// One button per other player: a pick for each who accepted, their answer otherwise.

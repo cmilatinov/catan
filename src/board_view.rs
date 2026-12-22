@@ -23,7 +23,8 @@ use crate::online::{ActionRefusal, Recording};
 use crate::online_session::{Launch, OnlineEvent, Opening};
 use crate::orbit_camera::ComponentOrbitCamera;
 use crate::rules::{
-    Action, Event, GameState, Phase, PlanePoint, PortKind, Resource, Seed, Terrain, TileId,
+    Action, Event, GameState, Phase, PlanePoint, PlayerId, PortKind, Resource, Seed, Terrain,
+    TileId,
 };
 
 mod animation;
@@ -35,6 +36,7 @@ mod front;
 #[cfg(test)]
 mod front_flow_tests;
 mod hand;
+mod hand_motion;
 mod local_seat;
 #[cfg(test)]
 mod model_tests;
@@ -47,6 +49,7 @@ mod player_trade;
 mod randomness;
 mod robber;
 mod screens;
+mod spring;
 mod style;
 #[cfg(test)]
 mod test_games;
@@ -65,6 +68,7 @@ use development::{CardPlay, DevelopmentDialog};
 use dice_view::DiceView;
 use front::{FrontCommand, FrontScreen, LobbyCommand};
 use hand::{CardFace, CardId};
+use hand_motion::{DialogHand, HandMotion, ShownHand};
 use local_seat::LocalSeat;
 use moves::{report_refusal, Move};
 use online_game::{OnlineGame, Stop};
@@ -136,8 +140,10 @@ struct BoardSession {
     spot: Option<HudSpot>,
     /// The produced cards on their way to their receivers.
     flights: Flights,
-    /// The development card being dragged out of the hand or falling back into it.
+    /// The development card being dragged out of the hand.
     drag: CardDrag,
+    /// The cards of the hand on the screen as they move.
+    hand: HandMotion,
 }
 
 impl BoardSession {
@@ -147,7 +153,6 @@ impl BoardSession {
     fn advance(&mut self, view: &mut BoardView<'_>, seconds: f32) {
         self.flights.advance(seconds);
         self.pieces.animate(view.scene, seconds);
-        self.drag.advance(seconds);
         self.dice.advance(view.scene, seconds);
         self.show_arrived(view);
     }
@@ -286,16 +291,19 @@ impl BoardSession {
     /// Picks up the development card under `pointer`, if any.
     fn grab(&mut self, pointer: &HudPointer) -> bool {
         let layout = screens::hand_layout(&self.state, self.seat, pointer.viewport, self.hovered);
-        match layout.card_at(pointer.at) {
-            Some(card) if matches!(card.face, CardFace::Development(_)) => {
-                self.drag.grab(card, pointer.at);
-                true
-            }
-            _ => false,
+        let card = layout.card_at(pointer.at);
+        let held = layout
+            .cards
+            .iter()
+            .find(|placed| card == Some(placed.id) && !placed.id.is_resource());
+        if let Some(held) = held {
+            let centre = hand::centre(held.rect);
+            self.drag.grab(held.id, centre.x, pointer.at);
         }
+        held.is_some()
     }
 
-    /// Plays `card`, let go above the hand, or lets it fall back when the rules refuse it.
+    /// Plays `card`, let go above the hand, or leaves it to spring back when the rules refuse it.
     fn play_dragged(&mut self, view: &mut BoardView<'_>, card: CardId) {
         let play = match card.face {
             CardFace::Development(kind) if development::can_play(&self.state, card) => {
@@ -304,10 +312,8 @@ impl BoardSession {
             _ => CardPlay::Refused,
         };
         if play == CardPlay::Refused {
-            self.drag.refused();
             return;
         }
-        self.drag.played();
         self.build = None;
         self.refresh_hints(view);
         if let CardPlay::Act(action) = play {
@@ -318,12 +324,60 @@ impl BoardSession {
     /// The card of the hand on the screen under the pointer, given the card hovered last
     /// frame so a raised card keeps the hover.
     fn hover(&self, input: &Input) -> Option<CardId> {
-        if let Some(card) = self.drag.card() {
-            return Some(card);
+        if self.drag.holding() {
+            return None;
         }
         let pointer = HudPointer::of(input)?;
         screens::hand_layout(&self.state, self.seat, pointer.viewport, self.hovered)
             .card_at(pointer.at)
+    }
+
+    /// Moves the cards of the hand on the screen `seconds` on, after this frame's input and
+    /// moves: the cards the player lost leave for the table and the rest spring towards
+    /// where they belong now.
+    fn move_hand(&mut self, viewport: UiRect, seconds: f32) {
+        self.drag.sway(seconds, viewport.height());
+        if let Some(player) = self.hand.player() {
+            let flying = self.flying_cards(player);
+            let mut landed = hand::cards_of(&self.state, player);
+            landed.retain(|card| !flying.contains(card));
+            self.hand.keep(&landed);
+        }
+        match self.hand_on_screen(viewport) {
+            Some(shown) => {
+                let flying = self.flying_cards(shown.player);
+                self.hand.show(shown, viewport, flying);
+            }
+            None => self.hand.cover(),
+        }
+        self.hand.advance(seconds);
+    }
+
+    /// The cards of `player`'s hand that are still flying to it from their tiles.
+    fn flying_cards(&self, player: PlayerId) -> Vec<CardId> {
+        let hand = self.state.player(player).hand;
+        let arriving = self.flights.arriving(player);
+        let mut cards = hand::cards_of(&self.state, player);
+        cards.retain(|&card| animation::in_flight(card, &hand, &arriving));
+        cards
+    }
+
+    /// The hand the screen shows and where its cards belong: the open dialog's, or the hand
+    /// of the player at the screen.
+    fn hand_on_screen(&self, viewport: UiRect) -> Option<ShownHand> {
+        let (state, seat) = (&self.state, self.seat);
+        let robber = self.robber.dialog().hand(state, seat, viewport);
+        let dialog = robber
+            .or_else(|| self.trade.hand(state, seat, viewport))
+            .or_else(|| self.bank.hand(state, viewport));
+        match dialog {
+            Some(DialogHand::Shown(shown)) => Some(shown),
+            Some(DialogHand::Covered) => None,
+            None => Some(ShownHand {
+                player: seat.player(state),
+                layout: screens::play_hand(state, seat, viewport, self.hovered, self.drag.held()),
+            }),
+        }
     }
 
     fn play_screen(&self, ui: &mut UiArena, viewport: UiRect, scene: &Scene) -> UiNodeHandle {
@@ -337,10 +391,8 @@ impl BoardSession {
             seat: self.seat,
             build: self.build,
             tumbling: self.dice.tumbling(),
-            hovered: self.hovered,
             spot: self.spot,
-            arriving: self.flights.arriving(self.seat.player(&self.state)),
-            drag: self.drag,
+            hand: &self.hand,
         };
         let origin = |tile| self.tile_on_screen(scene, viewport, tile);
         let flights = screens::FlightView {
@@ -617,6 +669,9 @@ impl BoardController {
         session.advance(&mut view, seconds);
         if let Some(input) = input {
             session.take_input(&mut view, ctx.game_object, input);
+            if let Some(viewport) = HudPointer::viewport(input) {
+                session.move_hand(viewport, seconds);
+            }
         }
         for next in session.requests.drain(..) {
             self.online.request(next);
@@ -733,6 +788,7 @@ impl BoardController {
             spot: None,
             flights: Flights::default(),
             drag: CardDrag::default(),
+            hand: HandMotion::default(),
         };
         session.refresh_hints(&mut view);
         Ok(session)

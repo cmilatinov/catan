@@ -1,5 +1,5 @@
-//! The discard on a 7, made like a digital card game: the discarding player's resource
-//! cards fan along the bottom of the screen, a click raises a card as selected and a
+//! The discard on a 7, made like a digital card game: the discarding player's cards
+//! fan along the bottom of the screen, a click raises a card as selected and a
 //! second click drops it, and the dialog above counts the cards left to pick and confirms
 //! once the selection holds the number the rules ask for.
 
@@ -8,6 +8,7 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 use crate::rules::{Action, GameState, PlayerId, Resource};
 
 use super::super::hand::{self, CardFace, CardId, HandLayout, Selection};
+use super::super::hand_motion::ShownHand;
 use super::super::screens::{
     self, dialog_title, hand_area, player_label, HudPointer, ResourceRow, RowCards, Screen,
     BUTTON_HEIGHT, DIALOG_PADDING,
@@ -45,15 +46,23 @@ impl DiscardHand {
         }
     }
 
-    /// The player's resource cards in fan order. Development cards are not discarded.
     fn cards(&self, state: &GameState) -> Vec<CardId> {
-        hand::hand_cards(&state.player(self.player).hand, &[])
+        hand::cards_of(state, self.player)
     }
 
     /// The hand fanned across the bottom of `viewport`, picked cards raised.
     pub(super) fn layout(&self, state: &GameState, viewport: UiRect) -> HandLayout {
         hand::layout(&self.cards(state), hand_area(viewport), self.hovered)
             .selecting(&self.selection)
+            .dimming(CardId::is_resource)
+    }
+
+    /// The hand with its picked cards raised, for the screen.
+    pub(super) fn shown(&self, state: &GameState, viewport: UiRect) -> ShownHand {
+        ShownHand {
+            player: self.player,
+            layout: self.layout(state, viewport),
+        }
     }
 
     /// Follows the pointer, so the card under it lifts and enlarges.
@@ -62,7 +71,7 @@ impl DiscardHand {
             pointer.and_then(|pointer| self.layout(state, pointer.viewport).card_at(pointer.at));
     }
 
-    /// The click on the card under `pointer`, if any.
+    /// The click on the resource card under `pointer`, if any.
     pub(super) fn card_click(
         &self,
         state: &GameState,
@@ -70,6 +79,7 @@ impl DiscardHand {
     ) -> Option<RobberClick> {
         self.layout(state, pointer.viewport)
             .card_at(pointer.at)
+            .filter(|&card| card.is_resource())
             .map(RobberClick::Card)
     }
 
@@ -117,7 +127,7 @@ impl DiscardHand {
         }
     }
 
-    /// The dialog above the hand, and the hand with its picked cards raised.
+    /// The dialog above the hand.
     pub(super) fn view(
         &self,
         ui: &mut UiArena,
@@ -128,9 +138,7 @@ impl DiscardHand {
         let mut screen = Screen::centered_in(ui, viewport, area, WIDTH, HEIGHT);
         screen.frame(WIDTH, HEIGHT);
         self.dialog(&mut screen, state);
-        let root = screen.root;
-        let cards = screens::hand(ui, viewport, &self.layout(state, viewport));
-        root.child(ui, cards)
+        screen.root
     }
 
     fn dialog(&self, screen: &mut Screen<'_>, state: &GameState) {

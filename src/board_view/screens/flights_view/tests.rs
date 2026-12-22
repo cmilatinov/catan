@@ -5,11 +5,13 @@ use calyx_engine::ui::{
 use super::*;
 use crate::board_view::bank_trade::BankDialog;
 use crate::board_view::development::DevelopmentDialog;
+use crate::board_view::hand_motion::ShownHand;
+use crate::board_view::local_seat::LocalSeat;
 use crate::board_view::player_trade::TradeDialog;
 use crate::board_view::robber::RobberDialog;
-use crate::board_view::screens::{play, Dialogs, TurnView};
+use crate::board_view::screens::{hand_layout, play, Dialogs, TurnView};
 use crate::board_view::test_games::after_setup;
-use crate::rules::{Event, PlayerId, ResourceCounts};
+use crate::rules::{Event, PlayerId};
 
 const ROLL: &str = "catan-roll";
 
@@ -53,14 +55,13 @@ fn play_layout(
         bank: &bank,
         robber: &robber,
     };
+    let hand = hand_on_screen(state, seat);
     let turn = TurnView {
         seat,
         build: None,
         tumbling: false,
-        hovered: None,
         spot: None,
-        arriving: ResourceCounts::default(),
-        drag: crate::board_view::card_drag::CardDrag::default(),
+        hand: &hand,
     };
     let mut ui = UiArena::default();
     let view = FlightView { flights, origin };
@@ -92,9 +93,10 @@ fn a_click_on_the_phase_button_reaches_it_while_a_card_flies_over_it() {
         flights: &flights,
         origin: &origin,
     };
-    let flying = flying_cards(viewport(), &state, LocalSeat::HotSeat, view);
+    let hand = hand_on_screen(&state, LocalSeat::HotSeat);
+    let flying = flying_cards(viewport(), &state, &hand, view);
     assert!(
-        flying.cards.iter().any(|card| card.rect.contains(under)),
+        flying.iter().any(|card| card.pose.rect.contains(under)),
         "a card is in the air over the button"
     );
     let path = hit_test_path(
@@ -112,27 +114,17 @@ fn a_card_flying_to_the_player_at_the_screen_lands_on_its_place_in_the_hand() {
     let state = after_setup(7);
     let active = state.active_player();
     let flights = granted_to_active(&state);
-    let origin = |_| Some(UiPoint::new(960.0, 300.0));
-    let view = FlightView {
-        flights: &flights,
-        origin: &origin,
-    };
     let flight = *flights.airborne().next().unwrap();
-    let hand = hand_layout(&state, LocalSeat::HotSeat, viewport(), None);
+    let layout = hand_layout(&state, LocalSeat::HotSeat, viewport(), None);
     let landing_card = flights.landing_card(&flight, &state.player(active).hand);
-    let slot = hand
+    let slot = layout
         .cards
         .iter()
         .find(|card| card.id == landing_card)
         .map(|card| card.slot)
         .expect("the granted card is in the hand");
-    let pose = landing(
-        viewport(),
-        &state,
-        view.flights,
-        at_screen(&state, &hand),
-        &flight,
-    );
+    let hand = hand_on_screen(&state, LocalSeat::HotSeat);
+    let pose = landing(viewport(), &state, &flights, &hand, &flight);
     assert_eq!(pose.rect, slot);
 }
 
@@ -148,24 +140,21 @@ fn a_card_flying_to_another_player_lands_on_their_scoreboard_row() {
         tile: TileId::from_index(0),
     }]);
     let flight = *flights.airborne().next().unwrap();
-    let hand = hand_layout(&state, LocalSeat::HotSeat, viewport(), None);
-    let pose = landing(
-        viewport(),
-        &state,
-        &flights,
-        at_screen(&state, &hand),
-        &flight,
-    );
+    let hand = hand_on_screen(&state, LocalSeat::HotSeat);
+    let pose = landing(viewport(), &state, &flights, &hand, &flight);
     assert_eq!(pose.rect, landing_card(viewport(), other));
     assert_eq!(pose.rotation, 0.0);
 }
 
-/// `hand` as the active player's on a shared screen.
-fn at_screen<'a>(state: &GameState, hand: &'a HandLayout) -> HandAtScreen<'a> {
-    HandAtScreen {
-        player: state.active_player(),
-        hand,
-    }
+/// The hand of the player at `seat`, at rest on the screen.
+fn hand_on_screen(state: &GameState, seat: LocalSeat) -> HandMotion {
+    let shown = ShownHand {
+        player: seat.player(state),
+        layout: hand_layout(state, seat, viewport(), None),
+    };
+    let mut hand = HandMotion::default();
+    hand.show(shown, viewport(), Vec::new());
+    hand
 }
 
 #[test]

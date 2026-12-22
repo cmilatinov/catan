@@ -1,14 +1,16 @@
-//! A player's resource cards fanned across the bottom of the screen for a trade dialog:
-//! a click raises a card as given and a second click drops it, with no limit on how many.
+//! A player's hand fanned across the bottom of the screen for a trade dialog: a click raises
+//! a resource card as given and a second click drops it, with no limit on how many.
+//! Development cards are not traded, so they stay dimmed.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
+use calyx_engine::ui::UiRect;
 
 use crate::rules::{GameState, PlayerId, Resource, ResourceCounts};
 
 use super::hand::{self, CardFace, CardId, HandLayout, Selection};
+use super::hand_motion::ShownHand;
 use super::pieces::PLACE_ACTION;
-use super::screens::{self, hand_area, HudPointer};
+use super::screens::{hand_area, HudPointer};
 
 /// The cards a player picked from their hand to trade away, and the card under the
 /// pointer.
@@ -29,15 +31,15 @@ impl TradeHand {
         }
     }
 
-    /// The player's resource cards in fan order. Development cards are not traded.
-    pub(super) fn cards(&self, state: &GameState) -> Vec<CardId> {
-        hand::hand_cards(&state.player(self.player).hand, &[])
+    fn cards(&self, state: &GameState) -> Vec<CardId> {
+        hand::cards_of(state, self.player)
     }
 
     /// The hand fanned across the bottom of `viewport`, picked cards raised.
     pub(super) fn layout(&self, state: &GameState, viewport: UiRect) -> HandLayout {
         hand::layout(&self.cards(state), hand_area(viewport), self.hovered)
             .selecting(&self.selection)
+            .dimming(CardId::is_resource)
     }
 
     /// Follows the pointer, so the card under it lifts and enlarges.
@@ -46,7 +48,7 @@ impl TradeHand {
             .and_then(|pointer| self.layout(state, pointer.viewport).card_at(pointer.at));
     }
 
-    /// The card pressed this frame, if the press is on one.
+    /// The resource card pressed this frame, if the press is on one.
     pub(super) fn pressed(&self, state: &GameState, input: &Input) -> Option<CardId> {
         if !input.action(PLACE_ACTION).just_pressed() {
             return None;
@@ -54,9 +56,11 @@ impl TradeHand {
         HudPointer::of(input).and_then(|pointer| self.card_at(state, &pointer))
     }
 
-    /// The card under `pointer`, if any.
+    /// The resource card under `pointer`, if any.
     pub(super) fn card_at(&self, state: &GameState, pointer: &HudPointer) -> Option<CardId> {
-        self.layout(state, pointer.viewport).card_at(pointer.at)
+        self.layout(state, pointer.viewport)
+            .card_at(pointer.at)
+            .filter(|&card| card.is_resource())
     }
 
     pub(super) fn toggle(&mut self, card: CardId) {
@@ -94,29 +98,11 @@ impl TradeHand {
         self.selection.resources()
     }
 
-    /// The hand as a full-viewport layer.
-    pub(super) fn view(
-        &self,
-        ui: &mut UiArena,
-        viewport: UiRect,
-        state: &GameState,
-    ) -> UiNodeHandle {
-        screens::hand(ui, viewport, &self.layout(state, viewport))
+    /// The hand with its picked cards raised, for the screen.
+    pub(super) fn shown(&self, state: &GameState, viewport: UiRect) -> ShownHand {
+        ShownHand {
+            player: self.player,
+            layout: self.layout(state, viewport),
+        }
     }
-}
-
-/// `player`'s resource cards fanned across the bottom of `viewport` as a full-viewport
-/// layer, with nothing picked, for a dialog that only shows the hand.
-pub(super) fn shown(
-    ui: &mut UiArena,
-    viewport: UiRect,
-    state: &GameState,
-    player: PlayerId,
-) -> UiNodeHandle {
-    let cards = hand::hand_cards(&state.player(player).hand, &[]);
-    screens::hand(
-        ui,
-        viewport,
-        &hand::layout(&cards, hand_area(viewport), None),
-    )
 }

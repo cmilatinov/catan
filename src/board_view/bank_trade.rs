@@ -15,6 +15,7 @@ use crate::rules::game::BANK_RATIO;
 use crate::rules::{Action, Event, GameState, Phase, Rejection, Resource, ResourceCounts};
 
 use super::hand::CardId;
+use super::hand_motion::DialogHand;
 use super::local_seat::LocalSeat;
 use super::player_trade::TRADE_OPEN;
 use super::screens::{
@@ -244,6 +245,16 @@ impl BankDialog {
         None
     }
 
+    /// The hand the open dialog picks cards from.
+    pub(super) fn hand(&self, state: &GameState, viewport: UiRect) -> Option<DialogHand> {
+        match self {
+            Self::Open(draft) if state.phase() == Phase::Main => {
+                Some(DialogHand::Shown(draft.give.shown(state, viewport)))
+            }
+            Self::Open(_) | Self::Closed => None,
+        }
+    }
+
     pub(super) fn hud(
         &self,
         ui: &mut UiArena,
@@ -280,9 +291,7 @@ fn dialog_view(
     give_row(&mut screen, state, draft);
     receive_row(&mut screen, state, draft);
     footer(&mut screen, state, draft);
-    let root = screen.root;
-    let hand = draft.give.view(ui, viewport, state);
-    root.child(ui, hand)
+    screen.root
 }
 
 /// The give row, counting the cards picked, with each resource's ratio under its card. A

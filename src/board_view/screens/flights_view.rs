@@ -4,13 +4,13 @@
 
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 
-use crate::rules::{GameState, PlayerId, TileId};
+use crate::rules::{GameState, TileId};
 
-use super::super::animation::{flight_pose, CardPose, Destination, Flight, Flights};
-use super::super::hand::{CardFace, CardId, CardPlacement, HandLayout};
-use super::super::local_seat::LocalSeat;
+use super::super::animation::{flight_pose, Flight, Flights};
+use super::super::hand::{CardFace, CardPose, DrawnCard};
+use super::super::hand_motion::HandMotion;
+use super::hand_view;
 use super::scoreboard::landing_card;
-use super::{hand_layout, hand_view};
 
 /// The cards in the air and where their tiles are on screen.
 #[derive(Clone, Copy)]
@@ -24,25 +24,18 @@ pub(in super::super) struct FlightView<'a> {
 pub(super) fn flying_cards(
     viewport: UiRect,
     state: &GameState,
-    seat: LocalSeat,
+    hand: &HandMotion,
     view: FlightView,
-) -> HandLayout {
-    let hand = hand_layout(state, seat, viewport, None);
-    let at_screen = HandAtScreen {
-        player: seat.player(state),
-        hand: &hand,
-    };
-    let cards = view
-        .flights
+) -> Vec<DrawnCard> {
+    view.flights
         .airborne()
         .filter_map(|flight| {
             let from = (view.origin)(flight.tile)?;
-            let landing = landing(viewport, state, view.flights, at_screen, flight);
+            let landing = landing(viewport, state, view.flights, hand, flight);
             let pose = flight_pose(from, landing, flight.tween.progress());
-            Some(placement(flight, pose))
+            Some(drawn(flight, pose, landing))
         })
-        .collect();
-    HandLayout { cards }
+        .collect()
 }
 
 /// The layer of flying cards, drawn like the hand's cards.
@@ -50,60 +43,36 @@ pub(super) fn layer(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
-    seat: LocalSeat,
+    hand: &HandMotion,
     view: FlightView,
 ) -> UiNodeHandle {
-    hand_view::hand(ui, viewport, &flying_cards(viewport, state, seat, view))
+    hand_view::hand(ui, viewport, &flying_cards(viewport, state, hand, view))
 }
 
-/// The hand on the screen and whose it is.
-#[derive(Clone, Copy)]
-struct HandAtScreen<'a> {
-    player: PlayerId,
-    hand: &'a HandLayout,
-}
-
-/// Where `flight` lands: its place in the hand of the player at the screen, or a small
-/// card on its receiver's scoreboard row.
+/// Where `flight` lands: its place in its receiver's hand while that is on the screen, or a
+/// small card on their scoreboard row.
 fn landing(
     viewport: UiRect,
     state: &GameState,
     flights: &Flights,
-    at_screen: HandAtScreen<'_>,
+    hand: &HandMotion,
     flight: &Flight,
 ) -> CardPose {
-    let in_hand = match flight.destination(at_screen.player) {
-        Destination::Hand => {
-            let card = flights.landing_card(flight, &state.player(flight.receiver).hand);
-            at_screen.hand.cards.iter().find(|placed| placed.id == card)
-        }
-        Destination::Scoreboard => None,
-    };
-    match in_hand {
-        Some(placed) => CardPose {
-            rect: placed.slot,
-            rotation: placed.rotation,
-        },
-        None => CardPose {
-            rect: landing_card(viewport, flight.receiver),
-            rotation: 0.0,
-        },
-    }
+    let card = flights.landing_card(flight, &state.player(flight.receiver).hand);
+    hand.place(flight.receiver, card).unwrap_or(CardPose {
+        rect: landing_card(viewport, flight.receiver),
+        rotation: 0.0,
+    })
 }
 
-fn placement(flight: &Flight, pose: CardPose) -> CardPlacement {
-    CardPlacement {
-        id: CardId {
-            face: CardFace::Resource(flight.resource),
-            copy: 0,
-        },
-        slot: pose.rect,
-        rect: pose.rect,
-        rotation: pose.rotation,
-        lift: 0.0,
-        hovered: false,
+fn drawn(flight: &Flight, pose: CardPose, landing: CardPose) -> DrawnCard {
+    DrawnCard {
+        face: CardFace::Resource(flight.resource),
+        pose,
+        scale: pose.rect.height() / landing.rect.height(),
         selected: false,
         dimmed: false,
+        opacity: 1.0,
     }
 }
 

@@ -7,15 +7,21 @@ fn dice_show_only_once_the_active_player_rolled() {
     assert_eq!(rolled_this_turn(&state), None);
     let rolled = play_until(state, |state| state.phase() == Phase::Main).unwrap();
     assert_eq!(rolled_this_turn(&rolled), rolled.last_roll());
-    assert!(status(&rolled, idle(None)).starts_with("Rolled "));
+    assert!(status(&rolled, idle(&HandMotion::default(), None)).starts_with("Rolled "));
 }
 
 #[test]
 fn status_names_the_next_step() {
     let state = after_setup(7);
-    assert_eq!(status(&state, idle(None)), "Roll the dice");
+    assert_eq!(
+        status(&state, idle(&HandMotion::default(), None)),
+        "Roll the dice"
+    );
     let main = play_until(state, |state| state.phase() == Phase::Main).unwrap();
-    assert!(status(&main, idle(Some(Placement::City))).ends_with(" · Place the city"));
+    assert!(
+        status(&main, idle(&HandMotion::default(), Some(Placement::City)))
+            .ends_with(" · Place the city")
+    );
 }
 
 #[test]
@@ -24,7 +30,10 @@ fn the_robber_move_asks_for_a_tile() {
         state.phase() == Phase::Robber(RobberStep::Move)
     })
     .expect("a 7 within 500 turns");
-    assert_eq!(status(&moving, idle(None)), "Move the robber");
+    assert_eq!(
+        status(&moving, idle(&HandMotion::default(), None)),
+        "Move the robber"
+    );
 }
 
 fn viewport(width: f32, height: f32) -> UiRect {
@@ -109,29 +118,23 @@ fn the_prompt_box_follows_its_text_and_ends_with_the_phase_button() {
 }
 
 /// The view with no dice tumbling and `build` picked.
-fn idle(build: Option<Placement>) -> TurnView {
+fn idle(hand: &HandMotion, build: Option<Placement>) -> TurnView<'_> {
     TurnView {
         seat: LocalSeat::HotSeat,
         build,
         tumbling: false,
-        hovered: None,
         spot: None,
-        arriving: ResourceCounts::default(),
-        drag: CardDrag::default(),
+        hand,
     }
 }
 
 #[test]
 fn the_roll_waits_while_the_dice_tumble() {
+    let hand = HandMotion::default();
     let state = after_setup(7);
     let tumbling = TurnView {
-        seat: LocalSeat::HotSeat,
-        build: None,
         tumbling: true,
-        hovered: None,
-        spot: None,
-        arriving: ResourceCounts::default(),
-        drag: CardDrag::default(),
+        ..idle(&hand, None)
     };
     assert_eq!(status(&state, tumbling), "Rolling…");
 }
@@ -179,35 +182,6 @@ fn the_phase_button_waits_out_the_robber() {
 }
 
 #[test]
-fn the_hand_leaves_out_the_cards_still_flying_to_it() {
-    let state = after_setup(7);
-    let viewport = UiRect {
-        min: UiPoint::ZERO,
-        max: UiPoint::new(1920.0, 1080.0),
-    };
-    let held = state.player(state.active_player()).hand;
-    let resource = Resource::ALL
-        .into_iter()
-        .find(|&resource| held.get(resource) > 0)
-        .expect("setup paid out some cards");
-    let mut arriving = ResourceCounts::default();
-    arriving.add(resource, 1);
-    let turn = TurnView {
-        arriving,
-        ..idle(None)
-    };
-    let all = hand_layout(&state, LocalSeat::HotSeat, viewport, None);
-    let drawn = landed_hand(&state, viewport, turn);
-    assert_eq!(drawn.cards.len(), all.cards.len() - 1);
-    let last_copy = held.get(resource) - 1;
-    assert!(drawn
-        .cards
-        .iter()
-        .all(|card| !(card.id.face == hand::CardFace::Resource(resource)
-            && card.id.copy == last_copy)));
-}
-
-#[test]
 fn an_own_screen_shows_its_players_hand_on_every_turn() {
     let state = after_setup(7);
     let viewport = UiRect {
@@ -235,8 +209,11 @@ fn every_prompt_fits_its_box_on_one_line() {
         assert!(width <= PROMPT_MAX_WIDTH, "{prompt:?} is {width} wide");
     };
     play_until(after_setup(7), |state| {
-        fits(&status(state, idle(None)));
-        fits(&status(state, idle(Some(Placement::Settlement))));
+        fits(&status(state, idle(&HandMotion::default(), None)));
+        fits(&status(
+            state,
+            idle(&HandMotion::default(), Some(Placement::Settlement)),
+        ));
         fits(&waiting::note(state, false));
         fits(&waiting::note(state, true));
         false

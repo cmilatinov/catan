@@ -10,7 +10,7 @@ use nalgebra_glm::{vec4, Vec3};
 
 use crate::rules::{Event, PlayerId, Resource, ResourceCounts, TileId};
 
-use super::hand::{CardFace, CardId};
+use super::hand::{centre, CardFace, CardId, CardPose};
 
 /// How long a card takes from its tile to its receiver, in seconds.
 const FLIGHT_SECONDS: f32 = 0.8;
@@ -113,25 +113,6 @@ pub(super) struct Flight {
     pub(super) tween: Tween,
 }
 
-/// Where a flying card lands: the fanned hand when its receiver is the player at the
-/// screen, their scoreboard row otherwise.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Destination {
-    Hand,
-    Scoreboard,
-}
-
-impl Flight {
-    /// Where this card lands while `player` is at the screen.
-    pub(super) fn destination(&self, player: PlayerId) -> Destination {
-        if self.receiver == player {
-            Destination::Hand
-        } else {
-            Destination::Scoreboard
-        }
-    }
-}
-
 /// Every card in the air, in take-off order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Flights {
@@ -220,13 +201,6 @@ pub(super) fn in_flight(card: CardId, hand: &ResourceCounts, arriving: &Resource
     }
 }
 
-/// Where a card is drawn: its rect and its clockwise tilt about its centre.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct CardPose {
-    pub(super) rect: UiRect,
-    pub(super) rotation: f32,
-}
-
 /// Where a card flying from `from` to land as `landing` is `progress` of the way: it
 /// takes off small and tilted, arcs up over the straight line and grows into the place
 /// it lands on.
@@ -297,13 +271,6 @@ pub(super) fn screen_point(
 
 fn lerp(from: f32, to: f32, progress: f32) -> f32 {
     from + (to - from) * progress
-}
-
-fn centre(rect: UiRect) -> UiPoint {
-    UiPoint::new(
-        (rect.min.x + rect.max.x) * 0.5,
-        (rect.min.y + rect.max.y) * 0.5,
-    )
 }
 
 #[cfg(test)]

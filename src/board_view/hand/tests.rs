@@ -128,12 +128,83 @@ fn a_hovered_card_lifts_enlarges_and_draws_on_top() {
     assert!(card.rect.height() > card.slot.height() * 1.2);
     assert!(card.rect.width() > card.slot.width() * 1.2);
     assert_eq!(card.rotation, 0.0);
-    assert_eq!(hand.paint_order().last().map(|card| card.id), Some(hovered));
     let others = hand.cards.iter().filter(|card| !card.hovered);
     assert!(others.clone().all(|card| card.lift == 0.0));
     let rested = layout(&cards, area(), None);
     assert_eq!(rested.cards[2].rect, rested.cards[2].slot);
     assert_eq!(rested.cards[2].lift, 0.0);
+}
+
+#[test]
+fn a_hovered_card_pushes_its_neighbours_aside_less_the_further_they_are() {
+    let cards = resources(7);
+    let hand = layout(&cards, area(), Some(cards[2]));
+    let push = |index: usize| {
+        let card = hand.cards[index];
+        card.rect.min.x - card.slot.min.x
+    };
+    assert!((push(1) + 58.0).abs() < 1e-2);
+    assert!((push(3) - 58.0).abs() < 1e-2);
+    assert!((push(4) - 29.0).abs() < 1e-2);
+    let rested = layout(&cards, area(), None);
+    let slots = |hand: &HandLayout| hand.cards.iter().map(|card| card.slot).collect::<Vec<_>>();
+    assert_eq!(slots(&hand), slots(&rested), "the slots stand still");
+}
+
+#[test]
+fn sweeping_the_pointer_passes_the_hover_from_card_to_card_without_flicker() {
+    let cards = resources(7);
+    let rested = layout(&cards, area(), None);
+    let from = rested.cards[0].slot.min.x + 8.0;
+    let to = rested.cards[6].slot.max.x - 8.0;
+    for y in [930.0, 1000.0, 1079.0] {
+        let mut hovered = None;
+        let mut seen: Vec<CardId> = Vec::new();
+        let mut x = from;
+        while x < to {
+            let point = UiPoint::new(x, y);
+            hovered = layout(&cards, area(), hovered).card_at(point);
+            let still = layout(&cards, area(), hovered).card_at(point);
+            assert_eq!(
+                still, hovered,
+                "a resting pointer keeps its card at {point:?}"
+            );
+            let card = hovered.expect("a card all along the hand");
+            if seen.last() != Some(&card) {
+                seen.push(card);
+            }
+            x += 1.0;
+        }
+        assert_eq!(seen, cards, "each card once, in order, at height {y}");
+    }
+}
+
+#[test]
+fn the_hand_closes_round_a_held_card_and_opens_when_it_returns() {
+    let cards = resources(7);
+    let held = HeldCard {
+        id: cards[3],
+        centre: UiPoint::new(500.0, 400.0),
+        lean: 0.2,
+    };
+    let hand = layout_around(&cards, area(), held);
+    let (out, rest): (Vec<CardPlacement>, Vec<CardPlacement>) =
+        hand.cards.iter().partition(|card| card.held);
+    let six = layout(&resources(6), area(), None);
+    let slots = |cards: &[CardPlacement]| cards.iter().map(|card| card.rect).collect::<Vec<_>>();
+    assert_eq!(slots(&rest), slots(&six.cards), "no gap is left");
+    assert!(rest.iter().all(|card| card.id != cards[3]));
+    let [out] = out.as_slice() else {
+        panic!("one held card, found {out:?}");
+    };
+    assert_eq!(out.id, cards[3]);
+    assert_eq!(out.rotation, 0.2);
+    assert!((centre(out.rect).x - 500.0).abs() < 0.01);
+    assert!((centre(out.rect).y - 400.0).abs() < 0.01);
+    assert_eq!(hand.card_at(held.centre), None, "it covers nothing");
+    let returned = layout(&cards, area(), None);
+    assert_eq!(returned.cards.len(), 7);
+    assert!(step(&returned) > 0.0);
 }
 
 #[test]
