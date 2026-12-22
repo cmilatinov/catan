@@ -157,14 +157,16 @@ fn engine_assets() -> &'static TestAssets {
     ASSETS.get_or_init(TestAssets::engine)
 }
 
-/// A copy of the game's models and of the images beside them.
+/// A copy of the game's models and of the images the board is made of.
 fn game_assets() -> &'static Path {
     static ASSETS: OnceLock<PathBuf> = OnceLock::new();
     ASSETS.get_or_init(|| {
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-assets");
         copy_files(&source, &target);
-        copy_files(&source.join("models"), &target.join("models"));
+        for folder in ["models", "textures"] {
+            copy_files(&source.join(folder), &target.join(folder));
+        }
         target
     })
 }
