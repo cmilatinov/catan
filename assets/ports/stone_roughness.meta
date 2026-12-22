@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "734089c2-8b4b-d4b9-a139-06b638d4e970",
+    "name": "ports/stone_roughness",
+    "display_name": "stone_roughness",
+    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+  },
+  "inner": []
+}

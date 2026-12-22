@@ -135,16 +135,34 @@ everyone.
 
 ## Table and lamp models
 
-`assets/models/table.glb` and `assets/models/lamp.glb` are generated, not modelled
-by hand. To change them, edit `examples/table_model/` and run:
+`assets/models/table.glb` and `assets/models/lamp.glb` are built by
+[Blender](https://www.blender.org) 5.2, not modelled by hand. The scripts in
+`tools/art/table/` model detailed parts, bake their colour, relief, roughness and
+occlusion onto the game's meshes, and pack the maps into the models. To change
+them, edit the scripts and run:
 
 ```
-cargo run --example table_model
+blender --background --factory-startup --python-exit-code 1 --python tools/art/table/build.py
 ```
 
-The table's materials read the textures in `assets/textures` by relative path, so
-keep the model and the textures where they are. The glTF import keeps the
-textures' repeat wrapping, which a texture loaded on its own does not.
+Add `-- table` or `-- lamp` to build one of them, and `--maps <folder>` after it to
+keep the maps as JPEGs too. The bakes use an NVIDIA GPU when there is one. Keep the
+names of the meshes and materials: `table.cxscene` finds them by name.
+
+## Tile, token and port art
+
+The pictures in `assets/tiles`, `assets/tokens` and `assets/ports`, their normal and
+roughness maps and `assets/models/port.obj` are rendered from 3D scenes that
+`tools/art/board` builds in Blender 5.2. To change them, edit the scripts and run, from
+this directory:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/art/board/render.py
+```
+
+`-- --only tiles/forest,tokens` renders some of them, and `-- --scale 0.5 --samples 16
+--out <directory>` makes quick previews elsewhere. The scenes use fixed seeds, so a rerun
+draws the same pictures.
 
 ## Piece models
 
@@ -182,13 +200,3 @@ those, and add `--samples 16 --out <folder>` for a quick look in another folder.
 The game only reads the pictures. To use a picture of your own for one of these cards,
 save it over the card's file, 1024 pixels square and framed like `assets/card_knight.png`,
 and remove the card from `cards.py` and its scene from `scenes.py`.
-
-## Asset credits
-
-These assets come from [Poly Haven](https://polyhaven.com) under
-[CC0](https://polyhaven.com/license):
-
-| Asset | Used for | Source |
-| --- | --- | --- |
-| Dark Wood texture, 2k (`assets/textures/dark_wood_*`) | The table's wood | https://polyhaven.com/a/dark_wood |
-| Stretch Poplin texture, 2k (`assets/textures/stretch_poplin_*`) | The table's felt, tinted green | https://polyhaven.com/a/stretch_poplin |

@@ -1,0 +1,9 @@
+{
+  "main": {
+    "id": "089a81ce-200b-bf8e-78a2-b1134f4de270",
+    "name": "ports/wood_color",
+    "display_name": "wood_color",
+    "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+  },
+  "inner": []
+}

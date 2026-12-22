@@ -7,6 +7,18 @@
   },
   "inner": [
     {
+      "id": "b7ff7147-5315-064b-8c50-e852780ac10a",
+      "name": "lamp_bulb",
+      "display_name": "lamp_bulb",
+      "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+    },
+    {
+      "id": "1dad3bea-4863-b721-ec2c-b3f43c74aca8",
+      "name": "lamp_fittings",
+      "display_name": "lamp_fittings",
+      "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+    },
+    {
       "id": "a68ad998-4c18-33be-783e-a7c5b79d983a",
       "name": "lamp_shade",
       "display_name": "lamp_shade",
@@ -19,16 +31,16 @@
       "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
     },
     {
-      "id": "1dad3bea-4863-b721-ec2c-b3f43c74aca8",
-      "name": "lamp_fittings",
-      "display_name": "lamp_fittings",
-      "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+      "id": "ece48642-24dd-adc6-8bd9-91a96323f996",
+      "name": "lamp_bulb_1",
+      "display_name": "lamp_bulb_1",
+      "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
     },
     {
-      "id": "b7ff7147-5315-064b-8c50-e852780ac10a",
-      "name": "lamp_bulb",
-      "display_name": "lamp_bulb",
-      "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
+      "id": "26f4d001-3677-e550-1915-1d231711a469",
+      "name": "lamp_brass",
+      "display_name": "lamp_brass",
+      "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
     },
     {
       "id": "0ce87f92-9bc4-c2cf-cc3f-fe4e1b38156c",
@@ -43,16 +55,46 @@
       "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
     },
     {
-      "id": "26f4d001-3677-e550-1915-1d231711a469",
-      "name": "lamp_brass",
-      "display_name": "lamp_brass",
-      "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
+      "id": "f51c2bae-92e7-4f39-85d0-eaddbc479d4c",
+      "name": "lamp_fittings_base_colour",
+      "display_name": "lamp_fittings_base_colour",
+      "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
     },
     {
-      "id": "ece48642-24dd-adc6-8bd9-91a96323f996",
-      "name": "lamp_bulb_1",
-      "display_name": "lamp_bulb_1",
-      "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
+      "id": "c7b74193-5eca-5e8c-644f-fb9b5dd68914",
+      "name": "lamp_fittings_occlusion_roughness_metallic",
+      "display_name": "lamp_fittings_occlusion_roughness_metallic",
+      "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+    },
+    {
+      "id": "49970d89-3362-b624-361c-f261640d3e14",
+      "name": "lamp_fittings_normal",
+      "display_name": "lamp_fittings_normal",
+      "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+    },
+    {
+      "id": "5983bb9b-a497-1e4b-d61b-366f2f309873",
+      "name": "lamp_shade_base_colour",
+      "display_name": "lamp_shade_base_colour",
+      "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+    },
+    {
+      "id": "d76b195f-0ac8-45dd-b750-c91724dd0356",
+      "name": "lamp_shade_occlusion_roughness_metallic",
+      "display_name": "lamp_shade_occlusion_roughness_metallic",
+      "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+    },
+    {
+      "id": "0e47aa7b-7121-fa06-360d-ec227fa7b5bb",
+      "name": "lamp_shade_normal",
+      "display_name": "lamp_shade_normal",
+      "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
+    },
+    {
+      "id": "19a5b748-e625-a363-14ea-43ce14f276d2",
+      "name": "lamp_shade_emission",
+      "display_name": "lamp_shade_emission",
+      "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
     }
   ]
 }
