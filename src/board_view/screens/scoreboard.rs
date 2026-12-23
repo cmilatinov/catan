@@ -10,7 +10,9 @@ use crate::rules::{GameState, PlayerId};
 
 use super::super::animation::Flights;
 use super::super::hand;
-use super::super::style::{BACKGROUND, BORDER, LABEL, MUTED, MUTED_FOREGROUND, NOTE, PRIMARY};
+use super::super::style::{
+    TextStyle, BACKGROUND, BORDER, LABEL, MUTED, MUTED_FOREGROUND, NOTE, PRIMARY,
+};
 use super::awards::Award;
 use super::turn::TurnView;
 use super::{color_swatch, corners, hud_scale, scaled, Align, Screen, MARGIN};
@@ -24,7 +26,7 @@ const NAME_X: f32 = 34.0;
 /// The outlined card in front of the card count.
 const CARD_X: f32 = 152.0;
 const CARD_WIDTH: f32 = 11.0;
-const CARD_HEIGHT: f32 = 15.0;
+const CARD_HEIGHT: f32 = 16.0;
 const CARD_LINE: f32 = 1.5;
 const COUNT_X: f32 = 168.0;
 const COUNT_WIDTH: f32 = 20.0;
@@ -32,6 +34,10 @@ const POINTS_X: f32 = 188.0;
 const POINTS_WIDTH: f32 = 20.0;
 const AWARD_SIZE: f32 = 16.0;
 const GAP: f32 = 6.0;
+/// How far a line of text moves up to center its capitals and digits, as a share of the font
+/// size. In the HUD's font, Barlow, they sit 0.05 below the middle of the line. The renderer
+/// snaps lines to whole pixels, and at the usual window sizes 0.03 lands closest.
+const CAPITAL_LIFT: f32 = 0.03;
 /// The height of a card landing on a row.
 const LANDING_HEIGHT: f32 = 34.0;
 
@@ -104,6 +110,12 @@ pub(super) fn scoreboard(
     screen.root
 }
 
+/// The box of a line of text in `style` that puts the middle of its capitals and digits on
+/// the middle of the row from `top`, where the badge, the card and the awards are.
+fn line_box(left: f32, top: f32, width: f32, style: TextStyle) -> [f32; 4] {
+    [left, top - CAPITAL_LIFT * style.size, width, ROW_HEIGHT]
+}
+
 fn row(
     screen: &mut Screen<'_>,
     state: &GameState,
@@ -120,7 +132,7 @@ fn row(
     let swatch = [PADDING, swatch_top, SWATCH_SIZE, SWATCH_SIZE];
     screen.panel(swatch, color_swatch(player.color));
     let marks = marks(screen, state, id, top);
-    let name = [NAME_X, top, marks - GAP - NAME_X, ROW_HEIGHT];
+    let name = line_box(NAME_X, top, marks - GAP - NAME_X, LABEL);
     let name_style = if turn.seat.owner() == Some(id) {
         LABEL.colored(PRIMARY)
     } else {
@@ -132,9 +144,9 @@ fn row(
     screen.thick_outline(card, MUTED_FOREGROUND, CARD_LINE);
     // A card still flying to the player counts once it lands.
     let landed = player.hand.total() - flights.arriving(id).total();
-    let count = [COUNT_X, top, COUNT_WIDTH, ROW_HEIGHT];
+    let count = line_box(COUNT_X, top, COUNT_WIDTH, NOTE);
     screen.text(count, landed.to_string(), NOTE);
-    let points = [POINTS_X, top, POINTS_WIDTH, ROW_HEIGHT];
+    let points = line_box(POINTS_X, top, POINTS_WIDTH, LABEL);
     let total = points_shown(state, id, turn).to_string();
     screen.aligned_text(points, total, LABEL, Align::Right);
 }
