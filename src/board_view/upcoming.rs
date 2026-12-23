@@ -9,6 +9,7 @@ use calyx_engine::assets::{Asset, AssetRegistry, BackgroundLoad};
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
 use calyx_engine::utils::TypeUuid;
 
+use super::chat::Chat;
 use super::local_seat::LocalSeat;
 use super::moves::Move;
 use super::screens::starting;
@@ -63,6 +64,8 @@ pub(super) struct Upcoming {
     pub(super) seat: LocalSeat,
     /// The moves the online game made since, for the board to show once it is there.
     pub(super) arrived: VecDeque<Move>,
+    /// What the players already said.
+    pub(super) chat: Chat,
     frames: u32,
 }
 
@@ -72,6 +75,7 @@ impl Upcoming {
             state,
             seat,
             arrived: VecDeque::new(),
+            chat: Chat::default(),
             frames: 0,
         }
     }

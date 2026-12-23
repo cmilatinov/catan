@@ -14,7 +14,7 @@ use super::colors::{ColorRow, COLOR_SIDE};
 use super::map_row::{map_row, MAP_ROW_HEIGHT};
 use super::NAME_MAX_CHARS;
 
-pub(super) const START: &str = "setup-start";
+const START: &str = "setup-start";
 pub(super) const BACK: &str = "setup-back";
 
 /// How many play until the player picks another number.
@@ -126,6 +126,13 @@ impl Setup {
                 }
             }
         }
+    }
+
+    /// Whether the player asks for the game to start, with the button or with Enter in a name.
+    pub(super) fn starts(&self, input: &Input) -> bool {
+        let mut players = (0..self.playing).map(PlayerId::from_index);
+        let entered = players.any(|player| input.hud_submitted(&name_id(player)).is_some());
+        entered || input.hud_clicked(START)
     }
 
     /// The setup of a game on a map in `style`, which lies on the table.

@@ -72,6 +72,8 @@ pub enum OnlineEvent {
         action: Action,
         refusal: ActionRefusal,
     },
+    /// `player` said `text` to everyone.
+    Said { player: PlayerId, text: String },
     /// Another player already has the color this machine asked for.
     ColorTaken { color: PlayerColor },
 }
@@ -274,6 +276,7 @@ impl OnlineSession {
                 Some(OnlineEvent::Refused { action, refusal })
             }
             Notice::ColorTaken { color } => Some(OnlineEvent::ColorTaken { color }),
+            Notice::Said { player, text } => Some(OnlineEvent::Said { player, text }),
             Notice::JoinRefused { refusal } => {
                 self.ending = Some(Ending::Refused { refusal });
                 None
@@ -402,6 +405,15 @@ impl OnlineSession {
             Machine::Client { client, .. } => client.request_action(action, recording),
         }
         true
+    }
+
+    /// Says `text` to every player of the match. It comes back as an event on every machine,
+    /// this one included.
+    pub fn say(&mut self, text: String) {
+        match &mut self.machine {
+            Machine::Host(host) => host.say(text),
+            Machine::Client { client, .. } => client.say(text),
+        }
     }
 
     /// Leaves the lobby or the match and closes the connection: a host ends it for

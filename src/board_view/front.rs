@@ -158,7 +158,7 @@ impl FrontScreen {
                 if input.hud_clicked(setup::BACK) {
                     self.open_menu();
                 }
-                if input.hud_clicked(setup::START) {
+                if self.setup.starts(input) {
                     return Some(FrontCommand::StartLocal);
                 }
                 MapCommand::clicked(input).map(|command| FrontCommand::Map { command })

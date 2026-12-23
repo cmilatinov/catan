@@ -17,7 +17,7 @@ use calyx_engine::test_support::{
 use calyx_engine::ui::{
     PaintCommand, Theme, UiArena, UiFrame, UiInput, UiPoint, UiRect, UiRuntime, UiSize,
 };
-use egui::{Event, PointerButton, Pos2, Vec2};
+use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
 use nalgebra::UnitQuaternion;
 use nalgebra_glm::Vec3;
 
@@ -130,6 +130,21 @@ impl Table {
         let start = Instant::now();
         while self.game().is_none() {
             assert!(start.elapsed() < Duration::from_secs(60), "no game started");
+            self.step();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.step_until_the_board_rests();
+    }
+
+    /// Steps until the board has moved from beside the menu to its place, so a point on the screen
+    /// stays over the same point of the board.
+    fn step_until_the_board_rests(&mut self) {
+        let start = Instant::now();
+        while !self.camera_rests() {
+            assert!(
+                start.elapsed() < Duration::from_secs(60),
+                "the board never rests"
+            );
             self.step();
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -250,6 +265,60 @@ impl Table {
         self.runner.enqueue_event(Event::Text(text.to_owned()));
         self.step();
         self.step();
+    }
+
+    /// Presses and lets go of `key`, as a keyboard does.
+    pub(super) fn press_key(&mut self, key: Key) {
+        self.runner.press_key(key);
+        self.step();
+        self.runner.release_key(key);
+        self.step();
+        self.step();
+    }
+
+    /// Turns the wheel by `points` with the pointer at `at`, positive away from the player.
+    pub(super) fn scroll_at(&mut self, at: Pos2, points: f32) {
+        self.runner.move_pointer(at);
+        self.step();
+        self.step();
+        self.runner.enqueue_event(Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: Vec2::new(0.0, points),
+            modifiers: Modifiers::NONE,
+        });
+        for _ in 0..20 {
+            self.step();
+        }
+    }
+
+    fn camera_rests(&self) -> bool {
+        let scene = self.runner.scene();
+        scene
+            .read_component(self.camera, ComponentOrbitCamera::rests)
+            .expect("the orbit camera")
+    }
+
+    /// How far the camera is from what it looks at.
+    pub(super) fn camera_distance(&self) -> f32 {
+        let scene = self.runner.scene();
+        scene
+            .read_component(self.camera, |rig: &ComponentOrbitCamera| rig.distance)
+            .expect("the orbit camera")
+    }
+
+    /// What the chat holds, from the oldest entry on.
+    pub(super) fn chat(&self) -> Vec<String> {
+        self.read(|board| board.session.as_ref().map(|session| session.chat.texts()))
+            .unwrap_or_default()
+    }
+
+    pub(super) fn chat_is_open(&self) -> bool {
+        self.read(|board| {
+            board
+                .session
+                .as_ref()
+                .is_some_and(|session| session.chat.is_open())
+        })
     }
 
     pub(super) fn names(&self) -> Vec<String> {

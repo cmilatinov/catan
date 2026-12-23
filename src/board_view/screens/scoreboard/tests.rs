@@ -1,6 +1,7 @@
 use calyx_engine::ui::{PaintCommand, TextLabel, Theme, UiColor, UiInput, UiRuntime};
 
 use super::*;
+use crate::board_view::chat::Chat;
 use crate::board_view::hand::HandLayout;
 use crate::board_view::hand_motion::{HandMotion, ShownHand};
 use crate::board_view::local_seat::LocalSeat;
@@ -66,6 +67,7 @@ fn drawn(
         tumbling: false,
         spot: None,
         chart: false,
+        chat: &Chat::default(),
         hand,
     };
     let mut ui = UiArena::default();

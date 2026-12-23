@@ -230,6 +230,12 @@ impl ComponentOrbitCamera {
         self.drawn_aside = self.aside + if settled { 0.0 } else { left };
     }
 
+    /// Whether neither the drift nor a step aside moves the camera now.
+    #[cfg(test)]
+    pub(crate) fn rests(&self) -> bool {
+        !self.drifting && self.drift == 0.0 && self.drawn_aside == self.aside
+    }
+
     /// The yaw the camera is drawn at: `yaw`, turned by the drift.
     fn drawn_yaw(&self) -> f32 {
         self.yaw + self.drift

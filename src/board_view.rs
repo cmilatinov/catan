@@ -29,6 +29,9 @@ use crate::rules::{
 mod animation;
 mod bank_trade;
 mod card_drag;
+mod chat;
+#[cfg(test)]
+mod chat_flow_tests;
 mod development;
 mod dice_view;
 mod front;
@@ -67,6 +70,7 @@ use std::collections::VecDeque;
 use animation::Flights;
 use bank_trade::BankDialog;
 use card_drag::{CardDrag, Release};
+use chat::Chat;
 use development::{CardPlay, DevelopmentDialog};
 use dice_view::DiceView;
 use front::{FrontCommand, FrontScreen, LobbyCommand};
@@ -164,6 +168,8 @@ struct BoardSession {
     spot: Option<HudSpot>,
     /// Whether the chart of the rolls is open.
     chart: bool,
+    /// What the players said and did.
+    chat: Chat,
     /// The produced cards on their way to their receivers.
     flights: Flights,
     /// The development cards just played, shown over the table one after the other.
@@ -310,6 +316,9 @@ impl BoardSession {
     /// steps and the highlights of the next choice.
     fn show(&mut self, view: &mut BoardView<'_>, events: &[Event]) {
         self.build = None;
+        for entry in chat::describe(&self.state, self.seat, events) {
+            self.chat.add(entry);
+        }
         self.flights.start(events);
         self.reveal_plays(events);
         self.pieces.show(view, self.state.grid(), events);
@@ -568,6 +577,7 @@ impl BoardSession {
             tumbling: self.throwing(),
             spot: self.spot,
             chart: self.chart,
+            chat: &self.chat,
             hand: &self.hand,
         };
         let origin = |tile| self.tile_on_screen(scene, viewport, tile);
@@ -668,7 +678,7 @@ impl BoardSession {
 
     /// Whether the pointer is over a part of the HUD that covers the board.
     fn pointer_on_hud(&self, input: &Input) -> bool {
-        screens::pointer_on_hud(input, &self.state, self.seat, self.chart)
+        screens::pointer_on_hud(input, &self.state, self.seat, self.chart, &self.chat)
     }
 
     /// The choice on the board a click would take now: none while the pointer is over the
@@ -714,7 +724,8 @@ impl ComponentHud for BoardController {
                 Some(session) => match session.state.phase() {
                     Phase::GameOver { winner } => {
                         let played = session.played.shown();
-                        screens::win(ui, viewport, &session.state, session.seat, winner, played)
+                        let (state, chat) = (&session.state, &session.chat);
+                        screens::win(ui, viewport, state, session.seat, winner, played, chat)
                     }
                     _ => session.play_screen(ui, viewport, ctx.scene),
                 },
@@ -742,16 +753,11 @@ fn create_root(ctx: &mut ComponentEventContext<'_>) -> GameObject {
 /// of the setup or the lobby, so its whole map shows.
 const MENU_BOARD_ASIDE: f32 = 0.14;
 
-/// Lets the main camera drift from side to side with the board beside the menu, or brings it
-/// back to where it was.
-fn drift_camera(scene: &mut Scene, drifting: bool) {
-    let Some((object, _)) = scene.main_camera() else {
-        return;
-    };
-    scene.write_component::<ComponentOrbitCamera, _>(object, |rig| {
-        rig.drifting = drifting;
-        rig.aside = if drifting { MENU_BOARD_ASIDE } else { 0.0 };
-    });
+/// Lets `write` change how the main camera moves.
+fn steer_camera(scene: &mut Scene, write: impl FnOnce(&mut ComponentOrbitCamera)) {
+    if let Some((object, _)) = scene.main_camera() {
+        scene.write_component(object, write);
+    }
 }
 
 impl BoardController {
@@ -771,7 +777,12 @@ impl BoardController {
             self.ensure_backdrop(ctx);
         }
         self.start_upcoming(ctx);
-        drift_camera(ctx.scene, self.session.is_none());
+        let drifting = self.session.is_none();
+        steer_camera(ctx.scene, |rig| {
+            rig.drifting = drifting;
+            rig.aside = if drifting { MENU_BOARD_ASIDE } else { 0.0 };
+        });
+        self.update_chat(resources, input);
         let seconds = resources.time.delta_time;
         match self.session.as_ref().map(|session| session.state.phase()) {
             None if paused || self.starting() => {}
@@ -786,6 +797,21 @@ impl BoardController {
                 }
             }
             Some(_) => self.play(ctx, (!paused).then_some(input), seconds),
+        }
+    }
+
+    /// The chat of the game on the table, also while it is paused or won.
+    fn update_chat(&mut self, resources: &mut Resources, input: &Input) {
+        if let Some(session) = &mut self.session {
+            let (state, chat) = (&session.state, &mut session.chat);
+            let message = chat.update(input, &mut resources.input);
+            match (message, session.seat) {
+                (Some(message), LocalSeat::HotSeat) => {
+                    chat.say(state, state.active_player(), &message);
+                }
+                (Some(message), LocalSeat::Fixed(_)) => self.online.say(message),
+                (None, _) => {}
+            }
         }
     }
 
@@ -867,6 +893,7 @@ impl BoardController {
         match Self::spawn_session(ctx, upcoming.state, seat) {
             Ok(mut session) => {
                 session.arrived = upcoming.arrived;
+                session.chat = upcoming.chat;
                 self.begin(ctx, session);
             }
             Err(error) => self.board_failed(seat, error.as_ref()),
@@ -984,6 +1011,13 @@ impl BoardController {
                         session.arrived.push_back(next);
                     }
                 }
+                OnlineEvent::Said { player, text } => {
+                    if let Some(upcoming) = &mut self.upcoming {
+                        upcoming.chat.say(&upcoming.state, player, &text);
+                    } else if let Some(session) = &mut self.session {
+                        session.chat.say(&session.state, player, &text);
+                    }
+                }
                 OnlineEvent::Refused { action, refusal } => {
                     if let Some(session) = &mut self.session {
                         session.thrown = None;
@@ -1079,6 +1113,7 @@ impl BoardController {
             hovered: None,
             spot: None,
             chart: false,
+            chat: Chat::default(),
             flights: Flights::default(),
             played: PlayedCards::default(),
             drag: CardDrag::default(),

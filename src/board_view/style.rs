@@ -95,6 +95,8 @@ pub(super) const LABEL: TextStyle = TextStyle::new(UiFont::Medium, 16.0, FOREGRO
 pub(super) const NOTE: TextStyle = TextStyle::new(UiFont::Regular, 16.0, MUTED_FOREGROUND);
 /// Small print: column headers and the captions under cards.
 pub(super) const CAPTION: TextStyle = TextStyle::new(UiFont::Regular, 14.0, MUTED_FOREGROUND);
+/// The name of a player in small print, in their color.
+pub(super) const CAPTION_NAME: TextStyle = TextStyle::new(UiFont::Medium, 14.0, FOREGROUND);
 /// What a mouse button does, beside its icon.
 pub(super) const HINT: TextStyle = TextStyle::new(UiFont::Regular, 12.0, MUTED_FOREGROUND);
 /// The count on a badge.
