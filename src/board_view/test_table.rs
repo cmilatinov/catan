@@ -197,6 +197,26 @@ impl Table {
         self.step();
     }
 
+    /// Presses the left button at `from`, drags to `to` in a few frames and keeps the button
+    /// down.
+    pub(super) fn drag(&mut self, from: Pos2, to: Pos2) {
+        self.runner.move_pointer(from);
+        self.runner
+            .press_pointer_button(from, PointerButton::Primary);
+        self.step();
+        for along in [0.3, 0.6, 1.0] {
+            self.point_at(from + (to - from) * along);
+        }
+    }
+
+    /// Lets go of the left button at `at`.
+    pub(super) fn let_go_at(&mut self, at: Pos2) {
+        self.runner
+            .release_pointer_button(at, PointerButton::Primary);
+        self.step();
+        self.step();
+    }
+
     /// Clicks at `at` and returns what the game asked of its host.
     pub(super) fn press_at(&mut self, at: Pos2) -> Vec<HostCommand> {
         self.runner.move_pointer(at);

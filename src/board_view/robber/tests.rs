@@ -2,6 +2,7 @@ use super::*;
 use calyx_engine::ui::{UiPoint, UiSize};
 
 use crate::board_view::hand::{self, CardFace, HandLayout};
+use crate::board_view::screens::hand_area;
 use crate::board_view::test_games::{after_setup, play_out_robber, play_until};
 use crate::rules::ResourceCounts;
 
@@ -10,8 +11,7 @@ const HOT_SEAT: LocalSeat = LocalSeat::HotSeat;
 impl RobberDialog {
     /// The only hand the dialog shows, if any.
     fn shown_hand(&self, state: &GameState, seat: LocalSeat) -> Option<PlayerId> {
-        let viewport = viewport();
-        match self.hand(state, seat, viewport) {
+        match self.hand(state, seat) {
             Some(DialogHand::Shown(shown)) => Some(shown.player),
             Some(DialogHand::Covered) | None => None,
         }
@@ -120,22 +120,21 @@ fn viewport() -> UiRect {
 
 /// The discarding hand as the dialog lays it out, with no card under the pointer.
 fn discard_layout(dialog: &RobberDialog, state: &GameState) -> HandLayout {
-    match dialog.followed(state, HOT_SEAT) {
-        RobberDialog::Discarding(hand) => hand.layout(state, viewport()),
-        other => panic!("expected the discard dialog, found {other:?}"),
-    }
+    let Some(DialogHand::Shown(picked)) = dialog.hand(state, HOT_SEAT) else {
+        panic!("expected the discard dialog, found {dialog:?}");
+    };
+    let cards = hand::cards_of(state, picked.player);
+    picked.mark(hand::layout(&cards, hand_area(viewport()), None))
 }
 
 /// Clicks the card at `index` in the discarding hand, near its left edge where no other
 /// card covers it, the way a player's click reaches the dialog.
 fn click_card(dialog: &mut RobberDialog, state: &mut GameState, index: usize) -> CardId {
-    let card = discard_layout(dialog, state).cards[index];
+    let layout = discard_layout(dialog, state);
+    let card = layout.cards[index];
     let middle = (card.rect.min.y + card.rect.max.y) * 0.5;
-    let pointer = HudPointer {
-        viewport: viewport(),
-        at: UiPoint::new(card.rect.min.x + 6.0, middle),
-    };
-    let click = dialog.card_click(state, &pointer);
+    let at = UiPoint::new(card.rect.min.x + 6.0, middle);
+    let click = layout.card_at(at).and_then(|card| dialog.card_click(card));
     assert_eq!(click, Some(RobberClick::Card(card.id)));
     dialog.handle(state, click.unwrap());
     card.id
