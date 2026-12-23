@@ -106,10 +106,12 @@ impl Tooltip {
     /// The tooltip with its top left at `at`, as a full-viewport layer.
     fn draw(self, ui: &mut UiArena, viewport: UiRect, at: UiPoint) -> UiNodeHandle {
         let mut screen = Screen::new(ui, viewport, (at.x, at.y), hud_scale(viewport));
-        screen.frame(WIDTH, self.height());
+        // A long name widens the tooltip, the one place that shows all of it.
+        let width = WIDTH.max(screen.text_width(&self.title, TITLE) + 2.0 * PADDING);
+        screen.frame(width, self.height());
         let line = |index: usize| {
             let top = PADDING + LINE_HEIGHT * index as f32;
-            [PADDING, top, WIDTH - 2.0 * PADDING, LINE_HEIGHT]
+            [PADDING, top, width - 2.0 * PADDING, LINE_HEIGHT]
         };
         screen.text(line(0), self.title, TITLE);
         let costs_top = PADDING + LINE_HEIGHT * (1 + self.lines.len()) as f32 + GAP;

@@ -19,11 +19,16 @@ fn names_typed_in_the_setup_reach_the_players() {
     table.click("setup-name-0");
     table.type_text("Alice");
     table.click("setup-name-1");
-    table.type_text("Bob the unreasonably long");
+    table.type_text("Bob the unreasonably long, whose name ends after fifty characters");
     table.click("setup-4-players");
     assert_eq!(
         table.names(),
-        ["Alice", "Bob the unre", "Player 3", "Player 4"]
+        [
+            "Alice",
+            "Bob the unreasonably long, whose name ends after f",
+            "Player 3",
+            "Player 4"
+        ]
     );
 }
 

@@ -1,6 +1,7 @@
 //! The online lobby: who is in and with which color, until the host starts or this
 //! machine leaves. While a join is on its way it shows only that.
 
+use std::borrow::Cow;
 use std::net::SocketAddr;
 
 use calyx_engine::input::Input;
@@ -10,8 +11,10 @@ use crate::online::{LobbyPlayer, MAX_LOBBY_PLAYERS};
 use crate::rules::game::MIN_PLAYERS;
 use crate::rules::PlayerColor;
 
-use super::super::screens::{color_name, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
-use super::super::style::{color_swatch, FOREGROUND, LABEL, NOTE, TITLE};
+use super::super::screens::{
+    color_name, short_name, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
+};
+use super::super::style::{color_swatch, LABEL, NOTE, TITLE};
 use super::colors::{ColorRow, COLOR_SIDE};
 
 const START: &str = "lobby-start";
@@ -23,6 +26,10 @@ const LINE_HEIGHT: f32 = 24.0;
 const PLAYERS_TOP: f32 = 84.0;
 const PLAYER_STEP: f32 = 28.0;
 const COLORS_LEFT: f32 = 214.0;
+/// The room for a player's name, clear of the mark on the own line.
+const NAME_WIDTH: f32 = INNER - 22.0 - YOU_WIDTH - 8.0;
+/// The room for the mark on the line of the player at this machine.
+const YOU_WIDTH: f32 = 32.0;
 
 /// What the lobby screen shows of an online game that has not started.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,7 +143,7 @@ fn open(
 
 /// One seat's line: its player, or that it is still open.
 fn player_line(screen: &mut Screen<'_>, top: f32, player: Option<&LobbyPlayer>, own: &LobbyPlayer) {
-    let name = [DIALOG_PADDING + 22.0, top, INNER - 22.0, LINE_HEIGHT];
+    let name = [DIALOG_PADDING + 22.0, top, NAME_WIDTH, LINE_HEIGHT];
     let Some(player) = player else {
         screen.text(name, "Open seat", NOTE);
         return;
@@ -144,14 +151,10 @@ fn player_line(screen: &mut Screen<'_>, top: f32, player: Option<&LobbyPlayer>, 
     let swatch = [DIALOG_PADDING, top + 6.0, 12.0, 12.0];
     screen.panel(swatch, color_swatch(player.color));
     if player.name == own.name {
-        screen.text(
-            name,
-            format!("{} (you)", player.name),
-            LABEL.colored(FOREGROUND),
-        );
-    } else {
-        screen.text(name, player.name.as_str(), LABEL);
+        let left = DIALOG_PADDING + INNER - YOU_WIDTH;
+        screen.text([left, top, YOU_WIDTH, LINE_HEIGHT], "You", NOTE);
     }
+    screen.text(name, player.name.as_str(), LABEL);
 }
 
 /// The buttons from `top`: Leave, and on the host Start, which takes clicks while
@@ -169,8 +172,11 @@ fn can_start(players: &[LobbyPlayer]) -> bool {
     (MIN_PLAYERS..=MAX_LOBBY_PLAYERS).contains(&players.len())
 }
 
-fn host_name(players: &[LobbyPlayer]) -> &str {
-    players.first().map_or("", |host| host.name.as_str())
+/// The host's name, shortened for a sentence.
+fn host_name(players: &[LobbyPlayer]) -> Cow<'_, str> {
+    players
+        .first()
+        .map_or(Cow::default(), |host| short_name(&host.name))
 }
 
 /// What the lobby waits for.

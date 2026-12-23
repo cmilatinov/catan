@@ -1,5 +1,7 @@
 //! Score, turn and win screens, and the drawing every screen and dialog shares.
 
+use std::borrow::Cow;
+
 use calyx_engine::input::Input;
 use calyx_engine::ui::{
     Border, CornerRadius, EdgeInsets, PointerEvents, StylePatch, TextField, UiArena, UiColor,
@@ -380,9 +382,22 @@ pub(super) fn dialog_title(
     screen.text([DIALOG_PADDING + 22.0, 16.0, 520.0, 24.0], text, TITLE);
 }
 
-/// The name `player` goes by.
-pub(super) fn player_label(state: &GameState, player: PlayerId) -> &str {
-    &state.player(player).name
+/// The longest name that text with other words around it has room for.
+const SHORT_NAME_CHARS: usize = 12;
+
+/// The name of `player` for a sentence or a button: shortened, so the words after it still
+/// fit.
+pub(super) fn player_label(state: &GameState, player: PlayerId) -> Cow<'_, str> {
+    short_name(&state.player(player).name)
+}
+
+/// `name`, or its start and an ellipsis when it is longer than [`SHORT_NAME_CHARS`].
+pub(super) fn short_name(name: &str) -> Cow<'_, str> {
+    if name.chars().count() <= SHORT_NAME_CHARS {
+        return Cow::Borrowed(name);
+    }
+    let start: String = name.chars().take(SHORT_NAME_CHARS - 1).collect();
+    Cow::Owned(format!("{}…", start.trim_end()))
 }
 
 pub(super) fn color_name(color: PlayerColor) -> &'static str {
@@ -730,5 +745,14 @@ mod tests {
             victory_point_cards_note(&state, winner),
             "Including 2 victory point cards"
         );
+    }
+
+    #[test]
+    fn a_long_name_is_shortened_and_a_short_one_is_not() {
+        assert_eq!(short_name("Twelve chars"), "Twelve chars");
+        assert_eq!(short_name("Thirteen char"), "Thirteen ch…");
+        assert_eq!(short_name("Alexandra The Great"), "Alexandra T…");
+        assert_eq!(short_name("Constantin of Somewhere"), "Constantin…");
+        assert_eq!(short_name("éééééééééééé"), "éééééééééééé");
     }
 }

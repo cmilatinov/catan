@@ -1,6 +1,6 @@
 use super::*;
 use crate::board_view::pieces::Placement;
-use crate::board_view::test_games::after_setup;
+use crate::board_view::test_games::{after_setup, after_setup_with_long_names};
 
 fn viewport() -> UiRect {
     UiRect::from_min_size(UiPoint::ZERO, UiSize::new(1920.0, 1080.0))
@@ -64,4 +64,12 @@ fn the_pointer_finds_the_row_icon_or_button_under_it() {
     let button = at(action_column::item_rect(viewport, ColumnItem::Trade));
     let trade = HudSpot::Item(ColumnItem::Trade);
     assert_eq!(HudSpot::at(&state, &button), Some(trade));
+}
+
+#[test]
+fn a_player_tooltip_has_the_whole_name() {
+    let state = after_setup_with_long_names(7);
+    let player = PlayerId::from_index(0);
+    let name = &state.player(player).name;
+    assert!(Tooltip::player(&state, player).title.starts_with(name));
 }

@@ -15,6 +15,7 @@ use crate::rules::{GameState, PlayerColor, PlayerId};
 use super::front::LobbyView;
 use super::moves::Move;
 use super::randomness;
+use super::screens::player_label;
 
 /// The online game of this machine, if it has one.
 #[derive(Default)]
@@ -215,9 +216,9 @@ impl OnlineGame {
 
 /// Names the `dropped` players the game waits for, if any.
 fn paused_note(game: &GameState, dropped: &[PlayerId]) -> Option<OnlineNote> {
-    let names: Vec<&str> = dropped
+    let names: Vec<_> = dropped
         .iter()
-        .map(|&player| game.player(player).name.as_str())
+        .map(|&player| player_label(game, player))
         .collect();
     (!names.is_empty()).then(|| OnlineNote {
         title: "Game paused",

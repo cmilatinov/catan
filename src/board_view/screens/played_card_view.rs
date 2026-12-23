@@ -93,7 +93,7 @@ fn caption_rect(viewport: UiRect, text: f32) -> UiRect {
 /// Who played what. On a player's own screen they are "You".
 fn line(state: &GameState, seat: LocalSeat, play: Play) -> String {
     let name = if is_own(seat, play.player) {
-        "You"
+        "You".into()
     } else {
         player_label(state, play.player)
     };

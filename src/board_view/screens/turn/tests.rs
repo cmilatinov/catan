@@ -1,7 +1,7 @@
 use calyx_engine::ui::UiArena;
 
 use super::*;
-use crate::board_view::test_games::{after_setup, play_until};
+use crate::board_view::test_games::{after_setup, after_setup_with_long_names, play_until};
 
 /// How wide `text` is as a label, in HUD units.
 fn label_width(text: &str) -> f32 {
@@ -230,7 +230,7 @@ fn every_prompt_fits_its_box_on_one_line() {
         let width = text + 2.0 * PROMPT_PADDING;
         assert!(width <= PROMPT_MAX_WIDTH, "{prompt:?} is {width} wide");
     };
-    play_until(after_setup(7), |state| {
+    let prompts_fit = |state: &GameState| {
         fits(&status(state, idle(&HandMotion::default(), None)));
         fits(&status(
             state,
@@ -239,5 +239,7 @@ fn every_prompt_fits_its_box_on_one_line() {
         fits(&waiting::note(state, false));
         fits(&waiting::note(state, true));
         false
-    });
+    };
+    play_until(after_setup(7), prompts_fit);
+    play_until(after_setup_with_long_names(7), prompts_fit);
 }

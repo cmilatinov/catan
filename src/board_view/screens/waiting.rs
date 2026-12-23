@@ -35,12 +35,21 @@ pub(super) fn note(state: &GameState, tumbling: bool) -> String {
     }
 }
 
+/// The most characters a list of names has room for in the prompt.
+const NAMES_MAX_CHARS: usize = 26;
+
+/// The names of `players`, or how many they are when the list is too long for the prompt.
 fn names(state: &GameState, players: &[PlayerId]) -> String {
-    let names: Vec<&str> = players
+    let names: Vec<_> = players
         .iter()
         .map(|&player| player_label(state, player))
         .collect();
-    names.join(", ")
+    let list = names.join(", ");
+    if list.chars().count() <= NAMES_MAX_CHARS {
+        list
+    } else {
+        format!("{} players", players.len())
+    }
 }
 
 #[cfg(test)]
