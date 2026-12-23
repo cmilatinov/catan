@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use super::hex::{EdgeId, HexGrid, TileId};
 use super::rng::{Rng, Seed};
 
+pub mod balance;
+
 /// A resource card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Resource {
@@ -114,6 +116,41 @@ pub struct Tile {
     pub token: Option<u32>,
 }
 
+/// How the land and the numbers of a map are laid out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MapStyle {
+    /// Spread out, so no place on the map is much better than the rest; see [`balance`].
+    #[default]
+    Balanced,
+    /// As shuffled. Only two reds, 6 and 8, never touch.
+    Random,
+}
+
+impl MapStyle {
+    pub const ALL: [Self; 2] = [Self::Balanced, Self::Random];
+}
+
+/// What a map is drawn from. The same choice gives the same map and game on every machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct MapChoice {
+    pub seed: Seed,
+    pub style: MapStyle,
+}
+
+impl MapChoice {
+    /// The map shuffled from `seed`.
+    pub fn random(seed: Seed) -> Self {
+        Self {
+            seed,
+            style: MapStyle::Random,
+        }
+    }
+}
+
+/// How many deals of the numbers a balanced map tries on one layout of its land before it
+/// shuffles the land again.
+const DEALS_PER_LAND: u32 = 4;
+
 /// A generated board. Tile, corner and edge ids are those of [`HexGrid::standard`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Board {
@@ -124,12 +161,43 @@ pub struct Board {
 }
 
 impl Board {
-    /// Generates a board from a fresh generator for `seed`.
+    /// Generates a random board from a fresh generator for `seed`.
     pub fn from_seed(seed: Seed) -> Self {
-        Self::generate(&HexGrid::standard(), &mut Rng::new(seed))
+        Self::from_choice(MapChoice::random(seed))
     }
 
-    /// Generates a standard board, drawing all its randomness from `rng`.
+    /// Generates the board of `choice` from a fresh generator.
+    pub fn from_choice(choice: MapChoice) -> Self {
+        let mut rng = Rng::new(choice.seed);
+        Self::in_style(choice.style, &HexGrid::standard(), &mut rng)
+    }
+
+    /// Generates a standard board in `style`, drawing all its randomness from `rng`.
+    pub fn in_style(style: MapStyle, grid: &HexGrid, rng: &mut Rng) -> Self {
+        match style {
+            MapStyle::Random => Self::generate(grid, rng),
+            MapStyle::Balanced => Self::generate_balanced(grid, rng),
+        }
+    }
+
+    /// Generates a balanced standard board: shuffles the land until it is spread, and swaps the
+    /// shuffled numbers until they are, as [`balance`] defines it.
+    fn generate_balanced(grid: &HexGrid, rng: &mut Rng) -> Self {
+        loop {
+            let terrain = shuffled_terrain(grid, rng);
+            if !balance::terrain_spread(grid, &terrain) {
+                continue;
+            }
+            for _ in 0..DEALS_PER_LAND {
+                let mut tiles = deal_tokens(&terrain, rng);
+                if balance::spread_numbers(grid, &mut tiles, rng) {
+                    return Self::with_tiles(tiles, grid, rng);
+                }
+            }
+        }
+    }
+
+    /// Generates a random standard board, drawing all its randomness from `rng`.
     ///
     /// Terrain is shuffled over the 19 tiles, then the tokens over the 18 non-desert tiles,
     /// redrawn until no 6 or 8 touches another 6 or 8. The robber starts on the desert.
@@ -139,35 +207,18 @@ impl Board {
     /// # Panics
     /// If `grid` is not the standard 19-tile board.
     pub fn generate(grid: &HexGrid, rng: &mut Rng) -> Self {
-        let mut terrain: Vec<Terrain> = STANDARD_TERRAIN
-            .iter()
-            .flat_map(|&(terrain, count)| std::iter::repeat_n(terrain, count))
-            .collect();
-        assert_eq!(
-            terrain.len(),
-            grid.tile_count(),
-            "the standard board needs the standard grid"
-        );
-        rng.shuffle(&mut terrain);
-
-        let tokens = loop {
-            let mut tokens = STANDARD_TOKENS;
-            rng.shuffle(&mut tokens);
-            let mut draw = tokens.into_iter();
-            let placed: Vec<Option<u32>> = terrain
-                .iter()
-                .map(|&t| (t != Terrain::Desert).then(|| draw.next().unwrap()))
-                .collect();
-            if red_numbers_apart(grid, &placed) {
-                break placed;
+        let terrain = shuffled_terrain(grid, rng);
+        loop {
+            let tiles = deal_tokens(&terrain, rng);
+            let tokens: Vec<Option<u32>> = tiles.iter().map(|tile| tile.token).collect();
+            if red_numbers_apart(grid, &tokens) {
+                return Self::with_tiles(tiles, grid, rng);
             }
-        };
+        }
+    }
 
-        let tiles: Vec<Tile> = terrain
-            .iter()
-            .zip(tokens)
-            .map(|(&terrain, token)| Tile { terrain, token })
-            .collect();
+    /// The board of `tiles`, with the robber on the desert and shuffled ports.
+    fn with_tiles(tiles: Vec<Tile>, grid: &HexGrid, rng: &mut Rng) -> Self {
         let robber = grid
             .tiles()
             .find(|tile| tiles[tile.index()].terrain == Terrain::Desert)
@@ -183,6 +234,33 @@ impl Board {
     pub fn tile(&self, tile: TileId) -> &Tile {
         &self.tiles[tile.index()]
     }
+}
+
+fn shuffled_terrain(grid: &HexGrid, rng: &mut Rng) -> Vec<Terrain> {
+    let mut terrain: Vec<Terrain> = STANDARD_TERRAIN
+        .iter()
+        .flat_map(|&(terrain, count)| std::iter::repeat_n(terrain, count))
+        .collect();
+    assert_eq!(
+        terrain.len(),
+        grid.tile_count(),
+        "the standard board needs the standard grid"
+    );
+    rng.shuffle(&mut terrain);
+    terrain
+}
+
+/// Shuffles the number tokens over the tiles of `terrain` other than the desert.
+fn deal_tokens(terrain: &[Terrain], rng: &mut Rng) -> Vec<Tile> {
+    let mut tokens = STANDARD_TOKENS;
+    rng.shuffle(&mut tokens);
+    let mut draw = tokens.into_iter();
+    let deal = |&terrain: &Terrain| Tile {
+        terrain,
+        token: (terrain != Terrain::Desert)
+            .then(|| draw.next().expect("a token for every tile but the desert")),
+    };
+    terrain.iter().map(deal).collect()
 }
 
 fn red_numbers_apart(grid: &HexGrid, tokens: &[Option<u32>]) -> bool {

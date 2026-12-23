@@ -8,11 +8,12 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
 
 use crate::online::{LobbyPlayer, MAX_LOBBY_PLAYERS};
 use crate::rules::game::MIN_PLAYERS;
-use crate::rules::PlayerColor;
+use crate::rules::{MapStyle, PlayerColor};
 
 use super::super::screens::{color_name, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
 use super::super::style::{color_swatch, LABEL, NOTE, TITLE};
 use super::colors::{ColorRow, COLOR_SIDE};
+use super::map_row::{map_row, style_name, MapCommand, MAP_ROW_HEIGHT};
 
 const START: &str = "lobby-start";
 const LEAVE: &str = "lobby-leave";
@@ -38,6 +39,8 @@ pub(in super::super) enum LobbyView {
         players: Vec<LobbyPlayer>,
         /// The player at this machine.
         own: LobbyPlayer,
+        /// How the map on the table is laid out.
+        style: MapStyle,
         /// The address friends join at, on the host's machine.
         shared: Option<SocketAddr>,
     },
@@ -47,6 +50,7 @@ pub(in super::super) enum LobbyView {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in super::super) enum LobbyCommand {
     ChooseColor { color: PlayerColor },
+    Map { command: MapCommand },
     Start,
     Leave,
 }
@@ -60,6 +64,9 @@ impl LobbyView {
         if input.hud_clicked(START) {
             return Some(LobbyCommand::Start);
         }
+        if let Some(command) = MapCommand::clicked(input) {
+            return Some(LobbyCommand::Map { command });
+        }
         PlayerColor::ALL
             .into_iter()
             .find(|&color| input.hud_clicked(&color_id(color)))
@@ -72,8 +79,9 @@ impl LobbyView {
             Self::Open {
                 players,
                 own,
+                style,
                 shared,
-            } => open(ui, viewport, players, own, *shared),
+            } => open(ui, viewport, players, own, *style, *shared),
         }
     }
 }
@@ -96,11 +104,13 @@ fn open(
     viewport: UiRect,
     players: &[LobbyPlayer],
     own: &LobbyPlayer,
+    style: MapStyle,
     shared: Option<SocketAddr>,
 ) -> UiNodeHandle {
     // Every seat keeps its line, so the panel does not move as players come and go.
     let colors = PLAYERS_TOP + PLAYER_STEP * MAX_LOBBY_PLAYERS as f32 + 8.0;
-    let status = colors + COLOR_SIDE + 8.0;
+    let map = colors + COLOR_SIDE + 8.0;
+    let status = map + MAP_ROW_HEIGHT + 8.0;
     let buttons = status + LINE_HEIGHT + 8.0;
     let height = buttons + BUTTON_HEIGHT + DIALOG_PADDING;
     let mut screen = Screen::beside_board(ui, viewport, WIDTH, height);
@@ -129,6 +139,19 @@ fn open(
     };
     row.draw(&mut screen, UiPoint::new(COLORS_LEFT, colors));
     let hosting = shared.is_some();
+    if hosting {
+        map_row(&mut screen, map, WIDTH, style);
+    } else {
+        let line = [DIALOG_PADDING, map, 180.0, MAP_ROW_HEIGHT];
+        screen.text(line, "Map", LABEL);
+        let right = [
+            COLORS_LEFT,
+            map,
+            WIDTH - DIALOG_PADDING - COLORS_LEFT,
+            MAP_ROW_HEIGHT,
+        ];
+        screen.text(right, style_name(style), NOTE);
+    }
     screen.text(
         [DIALOG_PADDING, status, INNER, LINE_HEIGHT],
         status_line(players, hosting),

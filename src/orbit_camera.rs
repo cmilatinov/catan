@@ -22,6 +22,9 @@ const DRIFT_EASE_RATE: f32 = 4.0;
 /// The drift, in degrees, below which the camera counts as back in place.
 const DRIFT_SETTLED: f32 = 0.01;
 
+/// The step aside, in view widths, below which the camera counts as back in place.
+const ASIDE_SETTLED: f32 = 0.0001;
+
 /// How much further a drag up or down moves the view than one sideways, at most. The flatter the
 /// camera looks, the further away the table under the pointer is.
 const MAX_PAN_STRETCH: f32 = 2.0;
@@ -83,6 +86,15 @@ pub struct ComponentOrbitCamera {
     #[serde(skip)]
     #[reflect_skip]
     pub drifting: bool,
+    /// How far right of the middle the target is to be drawn, in view widths, so a panel on
+    /// the left leaves it in sight.
+    #[serde(skip)]
+    #[reflect_skip]
+    pub aside: f32,
+    /// How far aside it is drawn now, on its way to `aside`.
+    #[serde(skip)]
+    #[reflect_skip]
+    drawn_aside: f32,
     /// How long the camera has drifted, in seconds.
     #[serde(skip)]
     #[reflect_skip]
@@ -111,6 +123,8 @@ impl Default for ComponentOrbitCamera {
             max_pan: 7.0,
             pan: Vec3::zeros(),
             drifting: false,
+            aside: 0.0,
+            drawn_aside: 0.0,
             drifted_for: 0.0,
             drift: 0.0,
         }
@@ -136,6 +150,7 @@ impl ComponentUpdate for ComponentOrbitCamera {
             rig.pan(pan.x, pan.y);
             rig.zoom(scroll);
             rig.advance_drift(resources.time.delta_time);
+            rig.step_aside(resources.time.delta_time);
             rig.camera_transform()
         }) else {
             return;
@@ -208,6 +223,13 @@ impl ComponentOrbitCamera {
         }
     }
 
+    /// Eases the target towards where `aside` wants it drawn.
+    fn step_aside(&mut self, seconds: f32) {
+        let left = (self.drawn_aside - self.aside) * (-DRIFT_EASE_RATE * seconds).exp();
+        let settled = left.abs() < ASIDE_SETTLED;
+        self.drawn_aside = self.aside + if settled { 0.0 } else { left };
+    }
+
     /// The yaw the camera is drawn at: `yaw`, turned by the drift.
     fn drawn_yaw(&self) -> f32 {
         self.yaw + self.drift
@@ -226,7 +248,7 @@ impl ComponentOrbitCamera {
     }
 
     /// The camera's position: on the sphere around the point it looks at, with the
-    /// pitch and distance clamped.
+    /// pitch and distance clamped, and then as far left as it draws the target aside.
     pub fn camera_position(&self) -> Vec3 {
         let yaw = self.drawn_yaw().to_radians();
         let pitch = self.clamp_pitch(self.pitch).to_radians();
@@ -236,11 +258,14 @@ impl ComponentOrbitCamera {
             pitch.sin(),
             -yaw.cos() * pitch.cos(),
         );
-        self.focus() + back * distance
+        let left = vec3(-yaw.cos(), 0.0, yaw.sin());
+        let aside = left * (self.drawn_aside * distance * self.pan_sensitivity);
+        self.focus() + back * distance + aside
     }
 
     /// The camera's transform: at [`Self::camera_position`], its forward
-    /// (+Z) axis on the point it looks at and its up axis upright.
+    /// (+Z) axis on the point it looks at, or beside it while that is drawn aside, and its up
+    /// axis upright.
     pub fn camera_transform(&self) -> Transform {
         let pitch = self.clamp_pitch(self.pitch).to_radians();
         Transform::from_components(

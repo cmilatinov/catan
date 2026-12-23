@@ -8,6 +8,8 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use calyx_engine::net::Network;
 
+use crate::rules::MapChoice;
+
 use super::{OnlineSession, OpenError};
 
 /// The port a host opens and a client joins when none is named.
@@ -77,11 +79,11 @@ impl Launch {
         }))
     }
 
-    /// Opens the session: a lobby, or a join that is still on its way.
-    pub fn open(&self, network: &mut Network) -> Result<OnlineSession, OpenError> {
+    /// Opens the session: a lobby for a match on `map`, or a join that is still on its way.
+    pub fn open(&self, network: &mut Network, map: MapChoice) -> Result<OnlineSession, OpenError> {
         let name = self.name.clone();
         match self.opening {
-            Opening::Host { address } => OnlineSession::host(network, address, name),
+            Opening::Host { address } => OnlineSession::host(network, address, name, map),
             Opening::Join { address } => OnlineSession::join(network, address, name),
         }
     }

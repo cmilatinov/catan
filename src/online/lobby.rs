@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::rules::game::{MAX_PLAYERS, MIN_PLAYERS};
-use crate::rules::{PlayerColor, PlayerId};
+use crate::rules::{MapChoice, PlayerColor, PlayerId};
 
 use super::message::Seat;
 use super::transport::PeerId;
@@ -60,10 +60,12 @@ struct LobbyMember {
 #[derive(Debug, Clone)]
 pub(super) struct Lobby {
     members: Vec<LobbyMember>,
+    /// The map the match will be on.
+    pub(super) map: MapChoice,
 }
 
 impl Lobby {
-    pub(super) fn new(host_name: String) -> Self {
+    pub(super) fn new(host_name: String, map: MapChoice) -> Self {
         Self {
             members: vec![LobbyMember {
                 member: Member::Host,
@@ -72,6 +74,7 @@ impl Lobby {
                     color: PlayerColor::ALL[0],
                 },
             }],
+            map,
         }
     }
 

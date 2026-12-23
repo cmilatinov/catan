@@ -25,7 +25,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::board::{Board, Resource};
+use super::board::{Board, MapChoice, Resource};
 use super::hex::{CornerId, EdgeId, HexGrid, TileId};
 use super::rng::{Rng, Seed, ThrowSeed};
 
@@ -997,15 +997,21 @@ impl GameState {
         Self::with_seats(&seats, seed)
     }
 
-    /// A new game for one player per seat, in seat order, on a board drawn from `seed`.
+    /// A new game for one player per seat, in seat order, on a random board drawn from `seed`.
     /// The first player starts setup.
     pub fn with_seats(seats: &[Seat], seed: Seed) -> Result<Self, NewGameError> {
+        Self::on_map(seats, MapChoice::random(seed))
+    }
+
+    /// A new game for one player per seat, in seat order, on the map of `choice`. The rest of
+    /// the game's randomness follows from its seed too. The first player starts setup.
+    pub fn on_map(seats: &[Seat], choice: MapChoice) -> Result<Self, NewGameError> {
         let colors: Vec<PlayerColor> = seats.iter().map(|seat| seat.color).collect();
         check_colors(&colors)?;
 
         let grid = HexGrid::standard();
-        let mut rng = Rng::new(seed);
-        let board = Board::generate(&grid, &mut rng);
+        let mut rng = Rng::new(choice.seed);
+        let board = Board::in_style(choice.style, &grid, &mut rng);
         let development_deck = development::shuffled_deck(&mut rng);
         let players = seats
             .iter()
@@ -1021,7 +1027,7 @@ impl GameState {
 
         Ok(Self {
             grid,
-            seed,
+            seed: choice.seed,
             rng,
             board,
             players,

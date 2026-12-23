@@ -133,7 +133,7 @@ fn messages_survive_serialization() {
     let table = Table::started();
     let state = table.host_state();
     let host_message = HostMessage::CatchUp {
-        seed: state.seed(),
+        map: state.map(),
         seats: state.seats().to_vec(),
         log: vec![SequencedAction {
             sequence: 0,

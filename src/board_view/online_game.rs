@@ -10,11 +10,10 @@ use calyx_engine::net::Network;
 use crate::online_session::{
     shared_address, Ending, Launch, OnlineEvent, OnlineSession, OpenError, Opening,
 };
-use crate::rules::{GameState, PlayerColor, PlayerId};
+use crate::rules::{GameState, MapChoice, PlayerColor, PlayerId};
 
 use super::front::LobbyView;
 use super::moves::Move;
-use super::randomness;
 use super::screens::player_label;
 
 /// The online game of this machine, if it has one.
@@ -77,9 +76,14 @@ impl OnlineGame {
         })
     }
 
-    /// Opens the lobby `launch` asks for, or starts to join it.
-    pub(super) fn open(&mut self, launch: &Launch, network: &mut Network) -> Result<(), OpenError> {
-        self.session = Some(launch.open(network)?);
+    /// Opens the lobby `launch` asks for, for a match on `map`, or starts to join it.
+    pub(super) fn open(
+        &mut self,
+        launch: &Launch,
+        network: &mut Network,
+        map: MapChoice,
+    ) -> Result<(), OpenError> {
+        self.session = Some(launch.open(network, map)?);
         self.address = match launch.opening {
             Opening::Host { .. } => network.host_addr().map(shared_address),
             Opening::Join { address } => Some(address),
@@ -126,8 +130,20 @@ impl OnlineGame {
         let Some(session) = &mut self.session else {
             return;
         };
-        if let Err(refusal) = session.start(randomness::game_seed()) {
+        if let Err(refusal) = session.start() {
             eprintln!("Catan could not start the online game: {refusal:?}");
+        }
+    }
+
+    /// The map of the lobby, while this machine is in one that goes on.
+    pub(super) fn lobby_map(&self) -> Option<MapChoice> {
+        let session = self.session.as_ref()?;
+        session.lobby_map().filter(|_| session.ending().is_none())
+    }
+
+    pub(super) fn choose_map(&mut self, map: MapChoice) {
+        if let Some(session) = &mut self.session {
+            session.choose_map(map);
         }
     }
 
@@ -144,12 +160,14 @@ impl OnlineGame {
             return None;
         }
         let address = self.address?;
-        let Some((players, own)) = session.lobby().zip(session.lobby_player()) else {
+        let in_lobby = session.lobby().zip(session.lobby_player());
+        let Some(((players, own), map)) = in_lobby.zip(session.lobby_map()) else {
             return Some(LobbyView::Joining { address });
         };
         Some(LobbyView::Open {
             players,
             own,
+            style: map.style,
             shared: session.is_host().then_some(address),
         })
     }

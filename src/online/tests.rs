@@ -1,7 +1,7 @@
 //! Matches played in one process over the in-memory transport. Tests drive machines
 //! through their public calls and assert on each machine's notices and game state.
 
-use crate::rules::{Action, Dice, PlayerId, Seed, SetupStep};
+use crate::rules::{Action, Dice, MapChoice, MapStyle, PlayerId, Seed, SetupStep};
 
 use super::*;
 
@@ -11,7 +11,10 @@ mod play;
 mod rejoin;
 mod trade_and_discard;
 
-pub(super) const SEED: Seed = Seed(7);
+pub(super) const MAP: MapChoice = MapChoice {
+    seed: Seed(7),
+    style: MapStyle::Random,
+};
 pub(super) const HOST: PlayerId = PlayerId(0);
 pub(super) const ALICE: PlayerId = PlayerId(1);
 pub(super) const BOB: PlayerId = PlayerId(2);
@@ -63,7 +66,7 @@ struct Table {
 impl Table {
     fn lobby() -> Self {
         let network = MemoryNetwork::new();
-        let host = Host::open(network.host(), "Hana".to_string());
+        let host = Host::open(network.host(), "Hana".to_string(), MAP);
         let alice = connect(&network, "Alice");
         let bob = connect(&network, "Bob");
         let mut table = Self {
@@ -79,7 +82,7 @@ impl Table {
 
     fn started() -> Self {
         let mut table = Self::lobby();
-        table.host.start(SEED).expect("three players can start");
+        table.host.start().expect("three players can start");
         table.settle();
         table.take_notices();
         table

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::rules::{Action, PlayerColor, PlayerId, Seed};
+use crate::rules::{Action, MapChoice, PlayerColor, PlayerId};
 
 use super::lobby::LobbyPlayer;
 use super::match_state::MatchState;
@@ -25,6 +25,7 @@ enum Stage {
     Joining,
     Lobby {
         players: Vec<LobbyPlayer>,
+        map: MapChoice,
     },
     Playing(Box<Playing>),
     /// The join was refused, the client left, or the match ended.
@@ -77,7 +78,15 @@ impl<T: Transport> Client<T> {
 
     pub fn lobby(&self) -> Option<&[LobbyPlayer]> {
         match &self.stage {
-            Stage::Lobby { players } => Some(players),
+            Stage::Lobby { players, .. } => Some(players),
+            _ => None,
+        }
+    }
+
+    /// The map of the lobby, while this client is in it.
+    pub fn lobby_map(&self) -> Option<MapChoice> {
+        match &self.stage {
+            Stage::Lobby { map, .. } => Some(*map),
             _ => None,
         }
     }
@@ -130,53 +139,55 @@ impl<T: Transport> Client<T> {
 
     fn handle(&mut self, message: HostMessage) {
         match message {
-            HostMessage::Joined { players } => self.joined(players),
+            HostMessage::Joined { players, map } => self.joined(players, map),
             HostMessage::JoinRefused { refusal } => {
                 if matches!(self.stage, Stage::Joining) {
                     self.stage = Stage::Ended;
                     self.notices.push(Notice::JoinRefused { refusal });
                 }
             }
-            HostMessage::LobbyUpdate { players } => self.lobby_update(players),
+            HostMessage::LobbyUpdate { players, map } => self.lobby_update(players, map),
             HostMessage::ColorTaken { color } => self.notices.push(Notice::ColorTaken { color }),
-            HostMessage::Start { seed, seats } => self.start(seed, seats),
+            HostMessage::Start { map, seats } => self.start(map, seats),
             HostMessage::Sequenced { action } => self.sequenced(action),
             HostMessage::Refused { action, refusal } => {
                 self.notices.push(Notice::Refused { action, refusal })
             }
             HostMessage::CatchUp {
-                seed,
+                map,
                 seats,
                 log,
                 dropped,
-            } => self.catch_up(seed, seats, log, dropped),
+            } => self.catch_up(map, seats, log, dropped),
             HostMessage::Paused { dropped } => self.pause(dropped),
             HostMessage::Resumed => self.pause(Vec::new()),
             HostMessage::HostLeft => self.end(EndReason::HostLeft),
         }
     }
 
-    fn joined(&mut self, players: Vec<LobbyPlayer>) {
+    fn joined(&mut self, players: Vec<LobbyPlayer>, map: MapChoice) {
         if matches!(self.stage, Stage::Joining) {
             self.stage = Stage::Lobby {
                 players: players.clone(),
+                map,
             };
             self.notices.push(Notice::Lobby { players });
         }
     }
 
-    fn lobby_update(&mut self, update: Vec<LobbyPlayer>) {
-        if let Stage::Lobby { players } = &mut self.stage {
+    fn lobby_update(&mut self, update: Vec<LobbyPlayer>, drawn: MapChoice) {
+        if let Stage::Lobby { players, map } = &mut self.stage {
             *players = update.clone();
+            *map = drawn;
             self.notices.push(Notice::Lobby { players: update });
         }
     }
 
-    fn start(&mut self, seed: Seed, seats: Vec<Seat>) {
+    fn start(&mut self, map: MapChoice, seats: Vec<Seat>) {
         if !matches!(self.stage, Stage::Lobby { .. }) {
             return;
         }
-        self.enter_match(MatchState::start(seed, seats).ok(), Vec::new());
+        self.enter_match(MatchState::start(map, seats).ok(), Vec::new());
         if let Some(state) = self.match_state() {
             let seats = state.seats().to_vec();
             self.notices.push(Notice::Started { seats });
@@ -185,7 +196,7 @@ impl<T: Transport> Client<T> {
 
     fn catch_up(
         &mut self,
-        seed: Seed,
+        map: MapChoice,
         seats: Vec<Seat>,
         log: Vec<SequencedAction>,
         dropped: Vec<PlayerId>,
@@ -193,7 +204,7 @@ impl<T: Transport> Client<T> {
         if !matches!(self.stage, Stage::Joining) {
             return;
         }
-        self.enter_match(MatchState::replay(seed, seats, log).ok(), dropped);
+        self.enter_match(MatchState::replay(map, seats, log).ok(), dropped);
         if let Some(state) = self.match_state() {
             let seats = state.seats().to_vec();
             self.notices.push(Notice::CaughtUp { seats });

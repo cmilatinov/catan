@@ -91,6 +91,12 @@ border on the edge of that frame. The border follows the card at any tilt.
 - Hints are small and muted. A player looks for them when stuck; they should not be the
   first thing anyone reads.
 
+## Before a game
+
+The map on the table behind the setup and the lobby is the one the game starts on, for every
+player in the lobby, so a map nobody likes is changed before the game and not regretted after.
+Only the host of an online game changes it.
+
 ## Panels that stay open
 
 What a player watches over several turns, such as the chart of the dice rolls, opens and closes

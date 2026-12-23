@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::rules::{Action, Event, PlayerColor, PlayerId, Rejection, Seed};
+use crate::rules::{Action, Event, MapChoice, PlayerColor, PlayerId, Rejection};
 
 use super::lobby::{JoinRefusal, LobbyPlayer};
 
@@ -75,21 +75,23 @@ pub enum ClientMessage {
 /// A message from the host to one client or to all of them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum HostMessage {
-    /// The join was accepted; the lobby as it now stands.
+    /// The join was accepted; the lobby as it now stands, and the map the match will be on.
     Joined {
         players: Vec<LobbyPlayer>,
+        map: MapChoice,
     },
     JoinRefused {
         refusal: JoinRefusal,
     },
     LobbyUpdate {
         players: Vec<LobbyPlayer>,
+        map: MapChoice,
     },
     ColorTaken {
         color: PlayerColor,
     },
     Start {
-        seed: Seed,
+        map: MapChoice,
         seats: Vec<Seat>,
     },
     Sequenced {
@@ -101,7 +103,7 @@ pub enum HostMessage {
     },
     /// A rejoining client's catch-up: the whole match so far and the seats still away.
     CatchUp {
-        seed: Seed,
+        map: MapChoice,
         seats: Vec<Seat>,
         log: Vec<SequencedAction>,
         dropped: Vec<PlayerId>,
@@ -117,7 +119,7 @@ pub enum HostMessage {
 /// What happened on this machine, for its game to show, in order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
-    /// The lobby changed, or this client entered it.
+    /// The lobby or its map changed, or this client entered it.
     Lobby {
         players: Vec<LobbyPlayer>,
     },
