@@ -25,6 +25,7 @@ use super::style::{
 mod action_column;
 mod awards;
 mod button;
+mod card_shape;
 mod flights_view;
 mod footer;
 mod hand_view;
@@ -45,7 +46,7 @@ pub(super) use resource_row::{ResourceRow, RowCards};
 pub(super) use scoreboard::scoreboard_rect;
 pub(super) use tooltip::HudSpot;
 pub(super) use turn::{
-    hand_area, play_hand, resource_name, HudPointer, OwedDiscard, TurnCommand, TurnView,
+    hand_area, play_hand, resource_name, HudPointer, OwedDiscard, TurnCommand, TurnView, SORT_HAND,
 };
 
 /// The dialogs that can open during play.

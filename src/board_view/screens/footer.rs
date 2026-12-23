@@ -27,6 +27,7 @@ pub(in super::super) enum MouseButton {
     Left,
     Right,
     LeftDrag,
+    MiddleDrag,
 }
 
 impl MouseButton {
@@ -36,6 +37,7 @@ impl MouseButton {
             MouseButton::Left => "icons/mouse_left",
             MouseButton::Right => "icons/mouse_right",
             MouseButton::LeftDrag => "icons/mouse_left_drag",
+            MouseButton::MiddleDrag => "icons/mouse_middle_drag",
         }
     }
 }

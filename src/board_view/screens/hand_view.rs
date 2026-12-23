@@ -13,11 +13,40 @@ use super::super::style::{
     BORDER, BORDER_WIDTH, CARD_ART_TINT, CARD_DIMMED_TINT, CARD_FRAME, CARD_SELECTED,
     CARD_SELECTED_WIDTH,
 };
+use super::card_shape::{art_area, CardShape, Cut, Look};
 
-/// Where the card sits in its art texture, which is square with the card in the middle:
-/// the card's share of the texture's width and height.
-const ART_CARD_WIDTH: f32 = 848.0 / 1024.0;
-const ART_CARD_HEIGHT: f32 = 993.0 / 1024.0;
+/// The width and height of every card's art texture, in pixels.
+const TEXTURE_SIDE: f32 = 1024.0;
+
+/// Where a card sits in its art texture, in pixels.
+struct ArtCard {
+    left: f32,
+    top: f32,
+    width: f32,
+    height: f32,
+}
+
+/// Most of the cards.
+const ART_CARD: ArtCard = ArtCard {
+    left: 86.0,
+    top: 15.0,
+    width: 852.0,
+    height: 994.0,
+};
+/// The sheep, which is narrower and off to the right.
+const SHEEP_CARD: ArtCard = ArtCard {
+    left: 107.0,
+    top: 18.0,
+    width: 828.0,
+    height: 994.0,
+};
+/// The cowboy and the soldier, which are a little larger.
+const LARGE_CARD: ArtCard = ArtCard {
+    left: 84.0,
+    top: 13.0,
+    width: 856.0,
+    height: 998.0,
+};
 
 /// The exponent that turns a stored color into linear light.
 const GAMMA: f32 = 2.2;
@@ -33,11 +62,12 @@ pub(in super::super) fn hand(
         .width(ui, UiLength::Px(viewport.width()))
         .height(ui, UiLength::Px(viewport.height()))
         .pointer_events(ui, PointerEvents::None);
-    for card in cards {
+    for (index, card) in cards.iter().enumerate() {
+        let cuts = Cut::all(card.pose, &cards[index + 1..]);
         let nodes = [
-            card_back(ui, card),
+            card_back(ui, card, cuts.clone()),
             card_node(ui, card),
-            card_edge(ui, card),
+            card_edge(ui, card, cuts),
         ];
         root.children(ui, nodes);
         if card.selected {
@@ -53,40 +83,38 @@ fn selected_outline(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
     let width = CARD_SELECTED_WIDTH * card.scale;
     let rect = card.pose.rect;
     let size = UiSize::new(rect.width() + width, rect.height() + width);
-    tilted(ui, card, centred(rect, size)).style(
-        ui,
-        StylePatch {
-            border: Some(Border::solid(faded(CARD_SELECTED, card.opacity), width)),
-            ..Default::default()
-        },
-    )
+    let border = Border::solid(faded(CARD_SELECTED, card.opacity), width);
+    let outline = CardShape::from(Look::Edged(border));
+    shaped(ui, card, centred(rect, size), outline)
 }
 
-/// The card's square of frame color, which fills the rounded corners of its art.
-fn card_back(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
+/// The card's frame, which its art lies in.
+fn card_back(ui: &mut UiArena, card: &DrawnCard, cuts: Vec<Cut>) -> UiNodeHandle {
     let frame = if card.dimmed {
         dimmed(CARD_FRAME)
     } else {
         CARD_FRAME
     };
-    tilted(ui, card, card.pose.rect).style(
-        ui,
-        StylePatch {
-            background: Some(faded(frame, card.opacity)),
-            ..Default::default()
-        },
-    )
+    let look = Look::Filled(faded(frame, card.opacity));
+    shaped(ui, card, card.pose.rect, CardShape { look, cuts })
 }
 
 /// The thin border around a card.
-fn card_edge(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
-    tilted(ui, card, card.pose.rect).style(
-        ui,
-        StylePatch {
-            border: Some(Border::solid(faded(BORDER, card.opacity), BORDER_WIDTH)),
-            ..Default::default()
-        },
-    )
+fn card_edge(ui: &mut UiArena, card: &DrawnCard, cuts: Vec<Cut>) -> UiNodeHandle {
+    let border = Border::solid(faded(BORDER, card.opacity), BORDER_WIDTH);
+    let look = Look::Edged(border);
+    shaped(ui, card, card.pose.rect, CardShape { look, cuts })
+}
+
+/// `shape` over `rect`, a part of `card`, with the card's tilt.
+fn shaped(ui: &mut UiArena, card: &DrawnCard, rect: UiRect, shape: CardShape) -> UiNodeHandle {
+    let node = tilted(ui, card, rect);
+    let shape = ui
+        .alloc_node(shape)
+        .width(ui, UiLength::Px(rect.width()))
+        .height(ui, UiLength::Px(rect.height()))
+        .pointer_events(ui, PointerEvents::None);
+    node.child(ui, shape)
 }
 
 /// `color` as the dimmed tint shows it, which multiplies the art's colors.
@@ -146,9 +174,20 @@ fn development_art(card: DevelopmentCard) -> &'static str {
     }
 }
 
+/// Where the card of `face` sits in its art texture.
+fn art_card(face: CardFace) -> ArtCard {
+    match face {
+        CardFace::Resource(Resource::Sheep) => SHEEP_CARD,
+        CardFace::Development(DevelopmentCard::Knight(Knight::Cowboy | Knight::Soldier)) => {
+            LARGE_CARD
+        }
+        CardFace::Resource(_) | CardFace::Development(_) => ART_CARD,
+    }
+}
+
 /// A card drawn from its art texture, which reaches past the card on every side.
 fn card_node(ui: &mut UiArena, card: &DrawnCard) -> UiNodeHandle {
-    let texture_rect = art_rect(card.pose.rect);
+    let texture_rect = art_rect(card.face, card.pose.rect);
     let size = texture_rect.size();
     let node = tilted(ui, card, texture_rect);
     let tint = if card.dimmed {
@@ -205,14 +244,13 @@ fn placed(ui: &mut UiArena, node: UiNodeHandle, rect: UiRect) -> UiNodeHandle {
     .pointer_events(ui, PointerEvents::None)
 }
 
-/// Where a card's art texture is drawn so the card in it fills `card`: the texture reaches
-/// past the card on every side.
-pub(super) fn art_rect(card: UiRect) -> UiRect {
-    let size = UiSize::new(
-        card.width() / ART_CARD_WIDTH,
-        card.height() / ART_CARD_HEIGHT,
-    );
-    centred(card, size)
+/// Where the art texture of `face` is drawn so the card in it lies in the frame of the card at
+/// `card`: the texture reaches past the card on every side.
+pub(super) fn art_rect(face: CardFace, card: UiRect) -> UiRect {
+    let (area, art) = (art_area(card), art_card(face));
+    let (across, down) = (area.width() / art.width, area.height() / art.height);
+    let min = UiPoint::new(area.min.x - art.left * across, area.min.y - art.top * down);
+    UiRect::from_min_size(min, UiSize::new(TEXTURE_SIDE * across, TEXTURE_SIDE * down))
 }
 
 /// A rect of `size` with the same centre as `rect`.

@@ -490,18 +490,32 @@ fn only_the_active_players_own_screen_builds_an_offer() {
 }
 
 #[test]
-fn a_player_who_accepted_is_picked_with_the_last_button() {
+fn the_players_keep_their_places_in_the_pick_as_answers_come_in() {
     let (mut state, give, want) = tradeable_game();
     offer(&mut state, give, want);
+    let offer = state.pending_trade().expect("the offer is open");
+    let waiting = partners(&state, &offer);
+    let players: Vec<PlayerId> = waiting.iter().map(|partner| partner.player).collect();
+    assert_eq!(players, [FIRST, SECOND]);
+    assert_eq!(pick_id(&state, FIRST), None);
+
+    // The proposer is about to click the second player when the first accepts too.
+    for player in [SECOND, FIRST] {
+        state.apply(&Action::accept_trade(player)).unwrap();
+        assert_eq!(partners(&state, &offer), waiting);
+        let id = TradeClick::Partner(player).id();
+        assert_eq!(pick_id(&state, player), Some(id));
+    }
+}
+
+#[test]
+fn only_a_player_who_accepted_can_be_picked() {
+    let (mut state, give, want) = tradeable_game();
+    offer(&mut state, give, want);
+    assert_eq!(answer_note(&state, FIRST), "Waiting");
     state.apply(&Action::accept_trade(FIRST)).unwrap();
     state.apply(&Action::decline_trade(SECOND)).unwrap();
-    let offer = state.pending_trade().expect("the offer is still open");
-    let pick = TradeClick::Partner(FIRST).id();
-    assert_eq!(
-        partner_actions(&state, &offer),
-        [
-            FooterAction::primary("Player 3 declined", None::<String>),
-            FooterAction::primary("Trade with Player 2", Some(pick)),
-        ]
-    );
+    assert_eq!(answer_note(&state, FIRST), "Accepted");
+    assert_eq!(answer_note(&state, SECOND), "Declined");
+    assert_eq!(pick_id(&state, SECOND), None);
 }

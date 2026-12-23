@@ -40,6 +40,23 @@ const PICTURES: [&str; 8] = [
     "textures/die_roughness",
 ];
 
+/// The art of every card. The HUD draws a picture it has yet to load as nothing, so without
+/// these the first card of a kind would show an empty frame.
+const CARDS: [&str; 12] = [
+    "card_forest",
+    "card_wheat",
+    "card_sheep",
+    "card_brick",
+    "card_stone",
+    "card_knight",
+    "card_knight_cowboy",
+    "card_knight_soldier",
+    "card_road_building",
+    "card_year_of_plenty",
+    "card_monopoly",
+    "card_victory_point",
+];
+
 /// A game that begins once it [`is ready`](Self::ready).
 pub(super) struct Upcoming {
     pub(super) state: GameState,
@@ -78,6 +95,7 @@ pub(super) fn load(assets: &AssetRegistry) -> bool {
         .filter(|name| is_loading::<Mesh>(assets, name));
     let pictures = PICTURES
         .iter()
+        .chain(&CARDS)
         .filter(|name| is_loading::<Texture>(assets, name));
     models.count() + pictures.count() > 0
 }
@@ -98,9 +116,24 @@ mod tests {
     #[test]
     fn a_game_loads_only_assets_there_are() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-        for name in MODELS.iter().chain(&PICTURES) {
+        for name in MODELS.iter().chain(&PICTURES).chain(&CARDS) {
             let meta = root.join(format!("{name}.meta"));
             assert!(meta.exists(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_game_loads_the_art_of_every_card_before_it_starts() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let files = std::fs::read_dir(root).expect("the assets are there");
+        let names = files.filter_map(|file| {
+            let name = file.ok()?.file_name().into_string().ok()?;
+            Some(name.strip_suffix(".png")?.to_owned())
+        });
+        let art: Vec<String> = names.filter(|name| name.starts_with("card_")).collect();
+        assert_eq!(art.len(), CARDS.len());
+        for name in art {
+            assert!(CARDS.contains(&name.as_str()), "{name}");
         }
     }
 }

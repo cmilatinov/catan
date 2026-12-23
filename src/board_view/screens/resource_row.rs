@@ -3,14 +3,16 @@
 //! count on each card.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{PointerEvents, StylePatch, UiColor, UiPoint, UiRect, UiSize};
+use calyx_engine::ui::{CornerRadius, PointerEvents, StylePatch, UiColor, UiPoint, UiRect, UiSize};
 
 use crate::rules::{Resource, ResourceCounts};
 
-use super::super::hand::CARD_ASPECT;
+use super::super::hand::{CardFace, CARD_ASPECT};
 use super::super::style::{
-    BADGE, BORDER, CARD_FRAME, CARD_HOVER_EDGE, CARD_VEIL, PRIMARY, SELECTED_BORDER_WIDTH,
+    BADGE, BORDER, BORDER_WIDTH, CARD_FRAME, CARD_HOVER_EDGE, CARD_VEIL, PRIMARY,
+    SELECTED_BORDER_WIDTH,
 };
+use super::card_shape::{corner_radius, CardShape, Look};
 use super::hand_view::{art_rect, resource_art};
 use super::{corners, Screen};
 
@@ -119,7 +121,7 @@ impl Screen<'_> {
         self.card_art(resource, rect);
         let takes = (cards.takes)(resource);
         if !takes {
-            self.panel(corners(rect), CARD_VEIL);
+            self.card_shape(rect, Look::Filled(CARD_VEIL));
         }
         if takes {
             self.card_button(&row.card_id(resource), rect);
@@ -130,12 +132,22 @@ impl Screen<'_> {
         }
     }
 
-    /// `resource`'s card art filling the card at `rect`, with square corners and a thin
-    /// border.
+    /// `resource`'s card at `rect`, with a thin border.
     fn card_art(&mut self, resource: Resource, rect: UiRect) {
-        self.panel(corners(rect), CARD_FRAME);
-        self.art(art_rect(rect), resource_art(resource));
-        self.outline(corners(rect), BORDER);
+        self.card_shape(rect, Look::Filled(CARD_FRAME));
+        let art = art_rect(CardFace::Resource(resource), rect);
+        self.art(art, resource_art(resource));
+        let border = self.border(BORDER, BORDER_WIDTH);
+        self.card_shape(rect, Look::Edged(border));
+    }
+
+    fn card_shape(&mut self, rect: UiRect, look: Look) {
+        let node = self.ui.alloc_node(CardShape::from(look));
+        let look = StylePatch {
+            pointer_events: Some(PointerEvents::None),
+            ..Default::default()
+        };
+        self.place(node, corners(rect), look);
     }
 
     /// A badge with `count` over the top right corner of the card at `rect`, unless it
@@ -161,6 +173,7 @@ impl Screen<'_> {
         let node = node.hover_style(self.ui, hover);
         let look = StylePatch {
             background: Some(UiColor::TRANSPARENT),
+            radius: Some(CornerRadius::all(corner_radius(rect.width()) * self.scale)),
             pointer_events: Some(PointerEvents::Auto),
             ..Default::default()
         };

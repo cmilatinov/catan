@@ -39,6 +39,10 @@ nothing is a title. A box that fits its text measures the text and never guesses
 - Equal choices, such as tabs, menu entries and players to steal from, are options: the
   chosen one is outlined in the accent, not filled.
 
+- A choice keeps its place while the dialog is open. When something changes, such as a player
+  accepting a trade, its look and the note below it change and nothing moves, so a click never
+  lands on another choice than the one meant.
+
 A button takes a role, and the role alone decides its look.
 
 A step that only asks for cards from the player's hand opens no dialog: they click the cards
@@ -53,11 +57,18 @@ until the pick is complete, and the prompt line above it says what is asked.
   where it lands. This works at any time, also in a dialog and on another player's turn.
 - The order is the player's own, on this screen only. A gained card joins its kind, or the
   right end of its group when it is the first of its kind. A card that stays keeps its place.
+- "Sort hand", beside the phase button, puts the cards of a kind together, in the same order
+  every time.
 - A development card let go over the table is played. Every other card let go there returns
   to the hand.
 - A press let go where it was made is a click, which picks a card for a step that asks for
   cards.
 - Every screen and dialog that shows a hand shows it in this order.
+
+## Cards
+
+A card is drawn the same everywhere: rounded, with a cream frame that its art lies in and a thin
+border on the edge of that frame. The border follows the card at any tilt.
 
 ## Control hints
 
@@ -65,8 +76,9 @@ until the pick is complete, and the prompt line above it says what is asked.
   it, such as a right click and "Lower count". Never write the control in words. A drag is the
   mouse button with an arrow on either side of the mouse.
 - Hints sit at the bottom left of the dialog. A step on the play screen itself, such as the
-  discard on a 7, has them in a small box at the bottom left of the screen, with the hint to
-  arrange the hand. That one shows whenever a hand with cards to arrange is on the screen.
+  discard on a 7, has them in a small box at the bottom left of the screen, with the hints to
+  move the view and to arrange the hand. That one shows whenever a hand with cards to arrange
+  is on the screen.
 - Hints are small and muted. A player looks for them when stuck; they should not be the
   first thing anyone reads.
 

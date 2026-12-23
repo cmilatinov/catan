@@ -3,8 +3,8 @@
 blender --background --factory-startup --python-exit-code 1 --python tools/art/icons/mouse.py
 
 Each icon is white on clear, so the HUD can tint it: the mouse's outline, and each of its
-two buttons to lay over the outline. The left button also comes with an arrow on either side
-of the mouse, for a drag.
+two buttons to lay over the outline. The left button and the wheel come with an arrow on either
+side of the mouse, for a drag.
 """
 
 from pathlib import Path
@@ -21,6 +21,10 @@ CORNER = 13.0
 LINE = 3.5
 # How far down the mouse its buttons reach, from its middle.
 BUTTONS_END = -2.0
+# The wheel, from the mouse's middle.
+WHEEL_Y = -10.0
+WHEEL_HALF_LENGTH = 6.0
+WHEEL_HALF_WIDTH = 3.5
 # The tips and the backs of the drag arrows, from the mouse's middle.
 ARROW_TIP = 24.0
 ARROW_BACK = 18.0
@@ -44,6 +48,11 @@ def outline(x, y):
 def button(x, y, side):
     inside = body(x, y, LINE) & (y < BUTTONS_END - LINE / 2)
     return inside & (x * side > LINE / 2)
+
+
+def wheel(x, y):
+    past_end = np.maximum(np.abs(y - WHEEL_Y) - (WHEEL_HALF_LENGTH - WHEEL_HALF_WIDTH), 0.0)
+    return np.hypot(x, past_end) <= WHEEL_HALF_WIDTH
 
 
 def arrows(x, y):
@@ -70,3 +79,4 @@ save("mouse", outline)
 save("mouse_left", lambda x, y: button(x, y, -1))
 save("mouse_right", lambda x, y: button(x, y, 1))
 save("mouse_left_drag", lambda x, y: button(x, y, -1) | arrows(x, y))
+save("mouse_middle_drag", lambda x, y: wheel(x, y) | arrows(x, y))

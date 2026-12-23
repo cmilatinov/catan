@@ -89,6 +89,7 @@ fn a_click_on_any_hud_part_is_not_a_board_pick() {
         roll_chart::icon_rect(viewport, &state),
         action_column::item_rect(viewport, ColumnItem::Trade),
         phase_rect(viewport),
+        sort_rect(viewport),
         prompt_area(viewport),
         hand_layout(&state, LocalSeat::HotSeat, viewport, None).cards[0].rect,
     ];
