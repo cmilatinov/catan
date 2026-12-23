@@ -13,7 +13,8 @@ use super::test_games::{after_setup, play_until};
 use super::test_table::Table;
 use super::BoardSession;
 use crate::rules::{
-    Action, DevelopmentCard, GameState, Phase, PlayerId, Resource, ResourceCounts, RobberStep,
+    Action, DevelopmentCard, GameState, Knight, Phase, PlayerId, Resource, ResourceCounts,
+    RobberStep,
 };
 
 fn viewport() -> UiRect {
@@ -37,7 +38,7 @@ fn dealt_game() -> GameState {
         let player = PlayerId::from_index(index);
         state.clear_hand(player);
         state.deal_resources(player, &hand);
-        state.deal_development_card(player, DevelopmentCard::Knight, 0);
+        state.deal_development_card(player, DevelopmentCard::Knight(Knight::Officer), 0);
         state.deal_development_card(player, DevelopmentCard::Monopoly, 0);
     }
     state
@@ -87,7 +88,7 @@ fn move_card(table: &mut Table, from: usize, to: usize) {
     table.let_go_at(target);
 }
 
-const KNIGHT: CardFace = CardFace::Development(DevelopmentCard::Knight);
+const KNIGHT: CardFace = CardFace::Development(DevelopmentCard::Knight(Knight::Officer));
 const MONOPOLY: CardFace = CardFace::Development(DevelopmentCard::Monopoly);
 const WOOD: CardFace = CardFace::Resource(Resource::Wood);
 const SHEEP: CardFace = CardFace::Resource(Resource::Sheep);
@@ -168,7 +169,7 @@ fn the_copy_dragged_up_is_the_one_that_leaves_even_when_the_host_answers_later()
     for later in [false, true] {
         let mut state = dealt_game();
         let player = state.active_player();
-        state.deal_development_card(player, DevelopmentCard::Knight, 0);
+        state.deal_development_card(player, DevelopmentCard::Knight(Knight::Officer), 0);
         let mut table = table_of(state, LocalSeat::HotSeat);
         if later {
             session(&mut table, |session| {
@@ -189,7 +190,7 @@ fn the_copy_dragged_up_is_the_one_that_leaves_even_when_the_host_answers_later()
         if later {
             assert_eq!(faces(&mut table), split, "it waits in the hand");
             session(&mut table, |session| {
-                let play = Action::play_knight(player);
+                let play = Action::play_knight(player, Knight::Officer);
                 session.arrived.push_back(Move::from(play));
             });
             table.step();

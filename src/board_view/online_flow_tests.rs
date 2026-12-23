@@ -247,7 +247,7 @@ fn card_play(game: &GameState) -> Option<Action> {
     let player = game.active_player();
     let card = *game.playable_development_cards().first()?;
     match card {
-        DevelopmentCard::Knight => Some(Action::play_knight(player)),
+        DevelopmentCard::Knight(knight) => Some(Action::play_knight(player, knight)),
         DevelopmentCard::RoadBuilding => Some(Action::play_road_building(player)),
         DevelopmentCard::YearOfPlenty => {
             let resource = Resource::ALL

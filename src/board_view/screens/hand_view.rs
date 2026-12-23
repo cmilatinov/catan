@@ -6,7 +6,7 @@ use calyx_engine::ui::{
     UiPoint, UiRect, UiSize, UiTransform,
 };
 
-use crate::rules::{DevelopmentCard, Resource};
+use crate::rules::{DevelopmentCard, Knight, Resource};
 
 use super::super::hand::{CardFace, DrawnCard};
 use super::super::style::{
@@ -136,7 +136,9 @@ pub(super) fn resource_art(resource: Resource) -> &'static str {
 /// whether supplied or rendered by `tools/art/cards`.
 fn development_art(card: DevelopmentCard) -> &'static str {
     match card {
-        DevelopmentCard::Knight => "card_knight",
+        DevelopmentCard::Knight(Knight::Officer) => "card_knight",
+        DevelopmentCard::Knight(Knight::Cowboy) => "card_knight_cowboy",
+        DevelopmentCard::Knight(Knight::Soldier) => "card_knight_soldier",
         DevelopmentCard::RoadBuilding => "card_road_building",
         DevelopmentCard::YearOfPlenty => "card_year_of_plenty",
         DevelopmentCard::Monopoly => "card_monopoly",

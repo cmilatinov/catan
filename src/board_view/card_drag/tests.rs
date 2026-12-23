@@ -1,12 +1,13 @@
 use super::*;
 use crate::board_view::hand::CardFace;
 use crate::rules::DevelopmentCard;
+use crate::rules::Knight;
 
 const VIEWPORT_HEIGHT: f32 = 1080.0;
 
 fn knight() -> CardId {
     CardId {
-        face: CardFace::Development(DevelopmentCard::Knight),
+        face: CardFace::Development(DevelopmentCard::Knight(Knight::Officer)),
         copy: 0,
     }
 }

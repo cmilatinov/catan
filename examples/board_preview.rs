@@ -149,7 +149,7 @@ fn play_card(state: &mut GameState, picks: &mut Rng, summary: &mut Summary) -> b
     }
     let player = state.active_player();
     let action = match pick(&playable, picks) {
-        DevelopmentCard::Knight => Action::play_knight(player),
+        DevelopmentCard::Knight(knight) => Action::play_knight(player, knight),
         DevelopmentCard::RoadBuilding => Action::play_road_building(player),
         DevelopmentCard::YearOfPlenty => Action::play_year_of_plenty(
             player,
@@ -733,18 +733,18 @@ fn render_players(s: &mut String, state: &GameState) {
 
 /// The player's unplayed development cards, like "2 knight, 1 monopoly", or "none".
 fn development_hand(state: &GameState, player: PlayerId) -> String {
-    let kinds = [
-        (DevelopmentCard::Knight, "knight"),
-        (DevelopmentCard::VictoryPoint, "victory point"),
-        (DevelopmentCard::RoadBuilding, "road building"),
-        (DevelopmentCard::YearOfPlenty, "year of plenty"),
-        (DevelopmentCard::Monopoly, "monopoly"),
+    let names = [
+        "knight",
+        "victory point",
+        "road building",
+        "year of plenty",
+        "monopoly",
     ];
     let held = state.development_cards(player);
-    let listed: Vec<String> = kinds
+    let listed: Vec<String> = names
         .into_iter()
-        .filter_map(|(card, name)| {
-            let count = held.iter().filter(|h| h.card == card).count();
+        .filter_map(|name| {
+            let count = held.iter().filter(|h| card_name(h.card) == name).count();
             (count > 0).then(|| format!("{count} {name}"))
         })
         .collect();
@@ -752,6 +752,17 @@ fn development_hand(state: &GameState, player: PlayerId) -> String {
         "none".to_string()
     } else {
         listed.join(", ")
+    }
+}
+
+/// What a development card is called. Every knight has the same name, whatever its picture.
+fn card_name(card: DevelopmentCard) -> &'static str {
+    match card {
+        DevelopmentCard::Knight(_) => "knight",
+        DevelopmentCard::VictoryPoint => "victory point",
+        DevelopmentCard::RoadBuilding => "road building",
+        DevelopmentCard::YearOfPlenty => "year of plenty",
+        DevelopmentCard::Monopoly => "monopoly",
     }
 }
 

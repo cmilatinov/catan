@@ -1,5 +1,5 @@
-"""Renders the faces of the year of plenty, monopoly and victory point
-cards to `assets/card_<name>.png`, on the knight card's frame.
+"""Renders the faces of the monopoly and victory point cards to
+`assets/card_<name>.png`, on the knight card's frame.
 
     blender --background --factory-startup --python-exit-code 1 \
         --python tools/art/cards/cards.py -- [--samples N] [--out DIR] [card ...]
@@ -52,8 +52,6 @@ class Card:
 
 
 CARDS = [
-    Card("year_of_plenty", ["YEAR OF", "PLENTY"], scenes.year_of_plenty, "#35b5b0", "#58c6bd",
-         (0, -15.5, 5.6), (0.05, 0, 2.4), 80),
     Card("monopoly", ["MONOPOLY"], scenes.monopoly, "#a866d6", "#b981e2",
          (0, -16.5, 4.6), (0, 0, 3.1), 79),
     Card("victory_point", ["VICTORY", "POINT"], scenes.victory_point, "#f6c02c", "#fbd35a",

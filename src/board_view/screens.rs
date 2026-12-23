@@ -716,7 +716,11 @@ mod tests {
             "No victory point cards"
         );
         state.deal_development_card(winner, DevelopmentCard::VictoryPoint, 0);
-        state.deal_development_card(winner, DevelopmentCard::Knight, 0);
+        state.deal_development_card(
+            winner,
+            DevelopmentCard::Knight(crate::rules::Knight::Officer),
+            0,
+        );
         assert_eq!(
             victory_point_cards_note(&state, winner),
             "Including 1 victory point card"

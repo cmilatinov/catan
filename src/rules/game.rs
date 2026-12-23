@@ -385,7 +385,7 @@ pub enum ActionKind {
     /// Buy the next card from the development deck during the main phase.
     BuyDevelopmentCard,
     /// Play an eligible knight before rolling or during the main phase.
-    PlayKnight,
+    PlayKnight { knight: Knight },
     /// Play road building: place up to two free roads next.
     PlayRoadBuilding,
     /// Play year of plenty: take `cards` from the bank, two or what the bank has left.
@@ -428,10 +428,10 @@ impl Action {
         }
     }
 
-    pub fn play_knight(player: PlayerId) -> Self {
+    pub fn play_knight(player: PlayerId, knight: Knight) -> Self {
         Self {
             player,
-            kind: ActionKind::PlayKnight,
+            kind: ActionKind::PlayKnight { knight },
         }
     }
 
@@ -587,6 +587,7 @@ pub enum Event {
     },
     KnightPlayed {
         player: PlayerId,
+        knight: Knight,
     },
     LargestArmyChanged {
         holder: PlayerId,
@@ -1200,7 +1201,9 @@ impl GameState {
             ActionKind::BuildCity { corner } => self.check_build_city(player, corner),
             ActionKind::EndTurn => self.check_phase(Phase::Main),
             ActionKind::BuyDevelopmentCard => self.check_buy_development(player),
-            ActionKind::PlayKnight => self.check_play_card(player, DevelopmentCard::Knight),
+            ActionKind::PlayKnight { knight } => {
+                self.check_play_card(player, DevelopmentCard::Knight(knight))
+            }
             ActionKind::PlayRoadBuilding => {
                 self.check_play_card(player, DevelopmentCard::RoadBuilding)
             }
@@ -1246,7 +1249,7 @@ impl GameState {
             ActionKind::BuildCity { corner } => self.build_city(player, corner),
             ActionKind::EndTurn => self.end_turn(),
             ActionKind::BuyDevelopmentCard => self.buy_development(player),
-            ActionKind::PlayKnight => self.play_knight(player),
+            ActionKind::PlayKnight { knight } => self.play_knight(player, knight),
             ActionKind::PlayRoadBuilding => self.play_road_building(player),
             ActionKind::PlayYearOfPlenty { cards } => self.play_year_of_plenty(player, &cards),
             ActionKind::PlayMonopoly { resource } => self.play_monopoly(player, resource),
@@ -1507,7 +1510,7 @@ mod turn;
 
 use development::ResumePhase;
 pub use development::{
-    DevelopmentCard, HeldDevelopmentCard, DEVELOPMENT_COST, LARGEST_ARMY_MIN_KNIGHTS,
+    DevelopmentCard, HeldDevelopmentCard, Knight, DEVELOPMENT_COST, LARGEST_ARMY_MIN_KNIGHTS,
     LARGEST_ARMY_POINTS,
 };
 pub use longest_road::{LONGEST_ROAD_MIN_LENGTH, LONGEST_ROAD_POINTS};

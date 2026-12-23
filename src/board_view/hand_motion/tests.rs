@@ -1,7 +1,7 @@
 use super::*;
 use crate::board_view::hand::{hand_cards, layout, layout_around, CardFace, HeldCard, Selection};
 use crate::board_view::hand_order::{HandOrder, Handled};
-use crate::rules::{DevelopmentCard, HeldDevelopmentCard, Resource, ResourceCounts};
+use crate::rules::{DevelopmentCard, HeldDevelopmentCard, Knight, Resource, ResourceCounts};
 
 const PLAYER: PlayerId = PlayerId(0);
 const FRAME: f32 = 1.0 / 60.0;
@@ -19,7 +19,7 @@ fn cards(wood: u32) -> Vec<CardId> {
         ..ResourceCounts::default()
     };
     let knight = HeldDevelopmentCard {
-        card: DevelopmentCard::Knight,
+        card: DevelopmentCard::Knight(Knight::Officer),
         bought_on_turn: 0,
     };
     hand_cards(&resources, &[knight])

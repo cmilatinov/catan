@@ -129,24 +129,12 @@ def bark():
     return material("bark", "#6d4526", "#3f2615", grain=4, stretch=(1, 5, 5), relief=0.8)
 
 
-def cut_wood():
-    return material("cut_wood", "#eac283", "#d09a58", grain=5)
-
-
 def iron():
     return material("iron", "#6d737d", "#4a4f58", roughness=0.38, metallic=0.8, relief=0.1)
 
 
 def gold():
     return material("gold", "#ffc83c", "#f0a51e", roughness=0.3, metallic=0.75, relief=0.03)
-
-
-def brick():
-    return material("brick", "#cf4a2c", "#a93420", grain=9, relief=0.35, variety=0.35)
-
-
-def ore():
-    return material("ore", "#98a4b4", "#66717f", grain=5, relief=0.4, variety=0.25)
 
 
 def straw():
@@ -295,16 +283,6 @@ def star(points, outer, inner):
         angle = math.pi * index / points
         corners.append((math.sin(angle) * reach, math.cos(angle) * reach))
     return corners
-
-
-def log(length, radius):
-    """A log along x with pale sawn ends."""
-    parts = [cylinder(radius, length, bark(), turn=(0, 90, 0), bevel=0.03)]
-    for end in (-1, 1):
-        for reach, surface in ((0.82, cut_wood()), (0.45, wood()), (0.33, cut_wood())):
-            parts.append(cylinder(radius * reach, 0.02, surface, turn=(0, 90, 0), bevel=0,
-                                  at=(end * (length / 2 + (1 - reach) * 0.03), 0, 0)))
-    return group(parts)
 
 
 def template(name, build):

@@ -1,6 +1,6 @@
 use super::*;
 use crate::board_view::test_games::{after_setup, play_out_robber, play_until};
-use crate::rules::{PlayerId, RobberStep};
+use crate::rules::{Knight, PlayerId, RobberStep};
 
 impl DevelopmentDialog {
     /// Clicks and applies the action the click asks for, as the session does.
@@ -79,20 +79,37 @@ fn every_button_id_is_distinct() {
 fn a_card_bought_this_turn_is_dimmed_and_falls_back() {
     let mut state = later_main_phase();
     let player = state.active_player();
-    state.deal_development_card(player, DevelopmentCard::Knight, state.turn_number());
-    assert!(!can_play(&state, in_hand(DevelopmentCard::Knight, 0)));
+    state.deal_development_card(
+        player,
+        DevelopmentCard::Knight(Knight::Officer),
+        state.turn_number(),
+    );
+    assert!(!can_play(
+        &state,
+        in_hand(DevelopmentCard::Knight(Knight::Officer), 0)
+    ));
     let mut dialog = DevelopmentDialog::default();
-    assert!(!dialog.play(&mut state, DevelopmentCard::Knight));
+    assert!(!dialog.play(&mut state, DevelopmentCard::Knight(Knight::Officer)));
     assert_eq!(state.knights_played(player), 0);
 }
 
 #[test]
 fn only_the_copies_bought_before_this_turn_are_playable() {
-    let mut state = holding(DevelopmentCard::Knight);
+    let mut state = holding(DevelopmentCard::Knight(Knight::Officer));
     let player = state.active_player();
-    state.deal_development_card(player, DevelopmentCard::Knight, state.turn_number());
-    assert!(can_play(&state, in_hand(DevelopmentCard::Knight, 0)));
-    assert!(!can_play(&state, in_hand(DevelopmentCard::Knight, 1)));
+    state.deal_development_card(
+        player,
+        DevelopmentCard::Knight(Knight::Officer),
+        state.turn_number(),
+    );
+    assert!(can_play(
+        &state,
+        in_hand(DevelopmentCard::Knight(Knight::Officer), 0)
+    ));
+    assert!(!can_play(
+        &state,
+        in_hand(DevelopmentCard::Knight(Knight::Officer), 1)
+    ));
 }
 
 #[test]
@@ -107,9 +124,9 @@ fn resource_cards_are_never_played() {
 
 #[test]
 fn a_knight_hands_over_to_the_robber_move() {
-    let mut state = holding(DevelopmentCard::Knight);
+    let mut state = holding(DevelopmentCard::Knight(Knight::Officer));
     let player = state.active_player();
-    let dialog = played(&mut state, DevelopmentCard::Knight);
+    let dialog = played(&mut state, DevelopmentCard::Knight(Knight::Officer));
     assert!(!dialog.is_open());
     assert_eq!(state.phase(), Phase::Robber(RobberStep::Move));
     assert_eq!(state.knights_played(player), 1);
@@ -124,8 +141,12 @@ fn a_knight_before_rolling_leaves_the_turn_unrolled() {
         .expect("the turn ends");
     assert_eq!(state.phase(), Phase::Roll);
     let player = state.active_player();
-    state.deal_development_card(player, DevelopmentCard::Knight, state.turn_number() - 1);
-    played(&mut state, DevelopmentCard::Knight);
+    state.deal_development_card(
+        player,
+        DevelopmentCard::Knight(Knight::Officer),
+        state.turn_number() - 1,
+    );
+    played(&mut state, DevelopmentCard::Knight(Knight::Officer));
     assert_eq!(state.phase(), Phase::Robber(RobberStep::Move));
     assert!(!state.rolled_this_turn());
     play_out_robber(&mut state);

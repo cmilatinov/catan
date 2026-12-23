@@ -106,7 +106,7 @@ fn is_own(seat: LocalSeat, player: PlayerId) -> bool {
 
 fn card_name(card: DevelopmentCard) -> &'static str {
     match card {
-        DevelopmentCard::Knight => "Knight",
+        DevelopmentCard::Knight(_) => "Knight",
         DevelopmentCard::VictoryPoint => "Victory point",
         DevelopmentCard::RoadBuilding => "Road building",
         DevelopmentCard::YearOfPlenty => "Year of plenty",

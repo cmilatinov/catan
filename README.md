@@ -198,7 +198,7 @@ blender --background --factory-startup --python-exit-code 1 --python tools/art/i
 
 ## Development card faces
 
-The year of plenty, monopoly and victory point faces are rendered from the Blender
+The monopoly and victory point faces are rendered from the Blender
 scenes in `tools/art/cards`. The other card faces are supplied pictures. With Blender
 5.2 on the `PATH`, run from this directory:
 

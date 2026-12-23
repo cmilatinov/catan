@@ -1,4 +1,5 @@
 use super::*;
+use crate::rules::Knight;
 
 /// A 1280-point wide part of a 1080-point high viewport.
 fn area() -> UiRect {
@@ -90,7 +91,7 @@ fn the_development_cards_are_a_group_on_the_left_with_a_clear_gap() {
         let hand = layout(&both_groups(wheat), area(), None);
         assert_eq!(
             hand.cards[0].id.face,
-            CardFace::Development(DevelopmentCard::Knight)
+            CardFace::Development(DevelopmentCard::Knight(Knight::Officer))
         );
         assert_eq!(
             hand.cards[1].id.face,
@@ -112,7 +113,7 @@ fn the_development_cards_are_a_group_on_the_left_with_a_clear_gap() {
 /// A knight and a monopoly card, then `wheat` wheat.
 fn both_groups(wheat: u32) -> Vec<CardId> {
     let development = [
-        held(DevelopmentCard::Knight),
+        held(DevelopmentCard::Knight(Knight::Officer)),
         held(DevelopmentCard::Monopoly),
     ];
     let resources = ResourceCounts {

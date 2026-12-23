@@ -1,5 +1,6 @@
 use super::*;
 use crate::rules::DevelopmentCard;
+use crate::rules::Knight;
 
 const EPSILON: f32 = 1e-4;
 
@@ -116,7 +117,7 @@ fn arriving_cards_take_the_last_copies_of_their_resource_in_take_off_order() {
     assert!(in_flight(card(Resource::Wheat, 1), &hand, &arriving));
     assert!(in_flight(card(Resource::Wheat, 2), &hand, &arriving));
     let knight = CardId {
-        face: CardFace::Development(DevelopmentCard::Knight),
+        face: CardFace::Development(DevelopmentCard::Knight(Knight::Officer)),
         copy: 0,
     };
     assert!(!in_flight(knight, &hand, &arriving));
