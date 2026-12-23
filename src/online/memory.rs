@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
 use super::message::{ClientMessage, HostMessage};
-use super::transport::{PeerId, Transport, TransportEvent};
+use super::transport::{AccountId, PeerId, Transport, TransportEvent};
 
 /// The shared queues between one host and its clients. Clone it to hand it around.
 #[derive(Debug, Clone, Default)]
@@ -24,7 +24,10 @@ struct Hub {
 #[derive(Debug, Clone, Copy)]
 enum End {
     Host,
-    Peer(PeerId),
+    Peer {
+        peer: PeerId,
+        account: Option<AccountId>,
+    },
 }
 
 /// One machine's end of a [`MemoryNetwork`].
@@ -47,8 +50,17 @@ impl MemoryNetwork {
         }
     }
 
-    /// Connects a new client and returns its end.
+    /// Connects a new client without an account and returns its end.
     pub fn connect(&self) -> MemoryTransport {
+        self.connect_client(None)
+    }
+
+    /// Connects a new client with `account` and returns its end.
+    pub fn connect_as(&self, account: AccountId) -> MemoryTransport {
+        self.connect_client(Some(account))
+    }
+
+    fn connect_client(&self, account: Option<AccountId>) -> MemoryTransport {
         let mut hub = self.hub.borrow_mut();
         let peer = PeerId(hub.next_peer);
         hub.next_peer += 1;
@@ -57,7 +69,7 @@ impl MemoryNetwork {
             .push_back(TransportEvent::PeerConnected { peer });
         MemoryTransport {
             hub: Rc::clone(&self.hub),
-            end: End::Peer(peer),
+            end: End::Peer { peer, account },
         }
     }
 
@@ -85,20 +97,23 @@ impl MemoryTransport {
     pub fn peer(&self) -> Option<PeerId> {
         match self.end {
             End::Host => None,
-            End::Peer(peer) => Some(peer),
+            End::Peer { peer, .. } => Some(peer),
         }
     }
 }
 
 impl Transport for MemoryTransport {
     fn send_to_host(&mut self, message: ClientMessage) {
-        let End::Peer(peer) = self.end else {
+        let End::Peer { peer, account } = self.end else {
             return;
         };
         let mut hub = self.hub.borrow_mut();
         if hub.peers.contains_key(&peer) {
-            hub.host_inbox
-                .push_back(TransportEvent::FromPeer { peer, message });
+            hub.host_inbox.push_back(TransportEvent::FromPeer {
+                peer,
+                account,
+                message,
+            });
         }
     }
 
@@ -121,7 +136,7 @@ impl Transport for MemoryTransport {
         let mut hub = self.hub.borrow_mut();
         let inbox = match self.end {
             End::Host => Some(&mut hub.host_inbox),
-            End::Peer(peer) => hub.peers.get_mut(&peer),
+            End::Peer { peer, .. } => hub.peers.get_mut(&peer),
         };
         inbox
             .map(|inbox| inbox.drain(..).collect())

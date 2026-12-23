@@ -3,6 +3,7 @@
 use calyx_engine::input::Input;
 use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiPoint, UiRect};
 
+use crate::online::NAME_MAX_CHARS;
 use crate::rules::game::{MAX_PLAYERS, MIN_PLAYERS};
 use crate::rules::{MapStyle, PlayerColor, PlayerId, Seat};
 
@@ -12,7 +13,6 @@ use super::super::screens::{
 use super::super::style::{CAPTION, FOREGROUND, NOTE, TITLE};
 use super::colors::{ColorRow, COLOR_SIDE};
 use super::map_row::{map_row, MAP_ROW_HEIGHT};
-use super::NAME_MAX_CHARS;
 
 pub(super) const START: &str = "setup-start";
 pub(super) const BACK: &str = "setup-back";

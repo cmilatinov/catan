@@ -6,11 +6,11 @@ use std::net::{Ipv4Addr, SocketAddr};
 use calyx_engine::input::Input;
 use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiRect};
 
+use crate::online::NAME_MAX_CHARS;
 use crate::online_session::{parse_address, Launch, Opening, DEFAULT_PORT};
 
 use super::super::screens::{FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
 use super::super::style::{FOREGROUND, LABEL, NOTE, TITLE};
-use super::NAME_MAX_CHARS;
 
 pub(super) const BACK: &str = "online-back";
 const SUBMIT: &str = "online-submit";

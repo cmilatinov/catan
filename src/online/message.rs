@@ -58,7 +58,8 @@ pub enum EndReason {
 /// A message from a client to the host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ClientMessage {
-    /// Join the lobby, or rejoin a dropped seat of a started match, by name.
+    /// Join the lobby as `name`, or rejoin a dropped seat of a started match. The host
+    /// finds the seat by the client's account, or by `name` for a client without one.
     Join {
         name: String,
     },
@@ -75,8 +76,10 @@ pub enum ClientMessage {
 /// A message from the host to one client or to all of them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum HostMessage {
-    /// The join was accepted; the lobby as it now stands, and the map the match will be on.
+    /// The join was accepted; the client's name in the lobby, the lobby as it now stands,
+    /// and the map the match will be on.
     Joined {
+        name: String,
         players: Vec<LobbyPlayer>,
         map: MapChoice,
     },
@@ -101,8 +104,10 @@ pub enum HostMessage {
         action: Action,
         refusal: ActionRefusal,
     },
-    /// A rejoining client's catch-up: the whole match so far and the seats still away.
+    /// A rejoining client's catch-up: the name of its seat, the whole match so far and the
+    /// seats still away.
     CatchUp {
+        name: String,
         map: MapChoice,
         seats: Vec<Seat>,
         log: Vec<SequencedAction>,

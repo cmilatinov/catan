@@ -5,6 +5,7 @@ use crate::rules::{Action, Dice, MapChoice, MapStyle, PlayerId, Seed, SetupStep}
 
 use super::*;
 
+mod accounts;
 mod engine_free;
 mod lobby;
 mod play;
@@ -45,7 +46,10 @@ struct Seated {
 }
 
 fn connect(network: &MemoryNetwork, name: &str) -> Seated {
-    let transport = network.connect();
+    join(network.connect(), name)
+}
+
+fn join(transport: MemoryTransport, name: &str) -> Seated {
     let peer = transport.peer().expect("a client end has a peer id");
     Seated {
         peer,
@@ -66,9 +70,14 @@ struct Table {
 impl Table {
     fn lobby() -> Self {
         let network = MemoryNetwork::new();
-        let host = Host::open(network.host(), "Hana".to_string(), MAP);
         let alice = connect(&network, "Alice");
         let bob = connect(&network, "Bob");
+        Self::hosted(network, alice, bob)
+    }
+
+    /// The lobby Hana opens on `network`, once it has answered both clients.
+    fn hosted(network: MemoryNetwork, alice: Seated, bob: Seated) -> Self {
+        let host = Host::open(network.host(), "Hana".to_string(), MAP);
         let mut table = Self {
             network,
             host,
