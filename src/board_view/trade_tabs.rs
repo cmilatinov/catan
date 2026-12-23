@@ -39,6 +39,8 @@ pub(super) const COUNT_HINTS: [Hint; 2] = [
 const TAB_WIDTH: f32 = 84.0;
 const TAB_HEIGHT: f32 = 28.0;
 const TAB_TOP: f32 = 14.0;
+/// Where the title of a dialog with the tabs ends.
+pub(super) const TITLE_RIGHT: f32 = WIDTH - DIALOG_PADDING - 2.0 * TAB_WIDTH - 20.0;
 
 /// Where a trade dialog `height` high is drawn: centred above the hand.
 pub(super) fn dialog_place(viewport: UiRect, state: &GameState, height: f32) -> DialogPlace {

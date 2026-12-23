@@ -329,11 +329,17 @@ fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
     let mut screen = Screen::centered(ui, viewport, STEAL_WIDTH, height);
     screen.frame(STEAL_WIDTH, height);
     let thief = state.active_player();
-    dialog_title(&mut screen, state, thief, "Steal a card from");
+    dialog_title(
+        &mut screen,
+        state,
+        thief,
+        "Steal a card from",
+        STEAL_WIDTH - DIALOG_PADDING,
+    );
     for (slot, victim) in victims.into_iter().enumerate() {
         let player = state.player(victim);
         let label = format!(
-            "{} · {} cards",
+            "{} ({} cards)",
             player_label(state, victim),
             player.hand.total()
         );
@@ -381,9 +387,15 @@ fn outcome_view(
     };
     let mut screen = Screen::centered(ui, viewport, STEAL_WIDTH, OUTCOME_HEIGHT);
     screen.frame(STEAL_WIDTH, OUTCOME_HEIGHT);
-    dialog_title(&mut screen, state, active, &title);
+    dialog_title(
+        &mut screen,
+        state,
+        active,
+        &title,
+        STEAL_WIDTH - DIALOG_PADDING,
+    );
     let width = STEAL_WIDTH - 2.0 * DIALOG_PADDING;
-    screen.text([DIALOG_PADDING, 48.0, width, 24.0], note, LABEL);
+    screen.text([DIALOG_PADDING, 44.0, width, 36.0], note, LABEL);
     let id = RobberClick::Continue.id();
     screen.footer(
         STEAL_WIDTH,
@@ -479,14 +491,15 @@ impl RobberFlow {
         &self.dialog
     }
 
-    /// Carries out this frame's robber button or tile click, or the click on `card` of the
-    /// hand, and returns the action it asks the game for, if any.
+    /// Carries out this frame's robber button, or the click on a tile of `board` if the pointer
+    /// can reach it, or the click on `card` of the hand, and returns the action it asks the game
+    /// for, if any.
     pub(super) fn update(
         &mut self,
         view: &BoardView<'_>,
         state: &GameState,
         seat: LocalSeat,
-        board: GameObject,
+        board: Option<GameObject>,
         input: &Input,
         card: Option<CardId>,
     ) -> Option<Action> {
@@ -524,7 +537,7 @@ impl RobberFlow {
         view: &BoardView<'_>,
         state: &GameState,
         seat: LocalSeat,
-        board: GameObject,
+        board: Option<GameObject>,
         input: &Input,
     ) -> Option<RobberClick> {
         let button = RobberClick::buttons(state.players().len())
@@ -539,10 +552,10 @@ impl RobberFlow {
         // A pick on release: on press, the release would land on the steal dialog the
         // move opens under the pointer and count as a click on it.
         let released = input.action(PLACE_ACTION).just_released();
-        if !picking || !released || screens::pointer_on_hud(input, state, seat) {
+        if !picking || !released {
             return None;
         }
-        let point = pick_pointer(view.scene, board, input)?;
+        let point = pick_pointer(view.scene, board?, input)?;
         pick_tile(state.grid(), point).map(RobberClick::Tile)
     }
 }

@@ -26,7 +26,7 @@ use super::style::{CAPTION, LABEL, NOTE, PRIMARY};
 use super::trade_hand::TradeHand;
 use super::trade_tabs::{
     lowering_at, row_card_at, trade_screen, trade_tabs, TradeTab, CARD_WIDTH, COUNT_HINTS,
-    RIGHT_COLUMN, WIDTH,
+    RIGHT_COLUMN, TITLE_RIGHT, WIDTH,
 };
 
 /// The trade dialog's Bank tab, which opens this dialog during the main phase.
@@ -308,7 +308,7 @@ fn dialog_view(
     let mut screen = trade_screen(ui, viewport, state, HEIGHT);
     let player = state.active_player();
     let title = format!("{} trades with the bank", player_label(state, player));
-    dialog_title(&mut screen, state, player, &title);
+    dialog_title(&mut screen, state, player, &title, TITLE_RIGHT);
     trade_tabs(&mut screen, TradeTab::Bank);
     let column = ResourceRow::width(CARD_WIDTH);
     let give = [DIALOG_PADDING, HEADER_TOP, column, 20.0];

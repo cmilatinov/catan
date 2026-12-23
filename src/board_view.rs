@@ -81,7 +81,9 @@ use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use played_card::{Play, PlayedCards};
 use player_trade::TradeDialog;
 use robber::{pick_tile, RobberDialog, RobberFlow};
-use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, CLOSE_GAME, LEAVE_ONLINE, SORT_HAND};
+use screens::{
+    Dialogs, HudPointer, HudSpot, TurnCommand, CLOSE_GAME, LEAVE_ONLINE, SORT_HAND, TOGGLE_ROLLS,
+};
 use upcoming::Upcoming;
 
 const TILE_RADIUS: f32 = 1.25;
@@ -156,6 +158,8 @@ struct BoardSession {
     hovered: Option<CardId>,
     /// The part of the HUD under the pointer, whose tooltip shows.
     spot: Option<HudSpot>,
+    /// Whether the chart of the rolls is open.
+    chart: bool,
     /// The produced cards on their way to their receivers.
     flights: Flights,
     /// The development cards just played, shown over the table one after the other.
@@ -210,6 +214,9 @@ impl BoardSession {
         if input.hud_clicked(SORT_HAND) {
             self.sort_hand();
         }
+        if input.hud_clicked(TOGGLE_ROLLS) {
+            self.chart = !self.chart;
+        }
         let hand = self.update_hand(view, input);
         self.spot = HudPointer::of(input).and_then(|pointer| HudSpot::at(&self.state, &pointer));
         if self.throwing() || hand == HandInput::Dragging {
@@ -226,9 +233,11 @@ impl BoardSession {
         self.submit_all(view, trade);
         let bank = self.bank.update(&self.state, self.seat, input, card);
         self.submit_all(view, bank);
+        // What the HUD covers of the board takes no clicks.
+        let reachable = (!self.pointer_on_hud(input)).then_some(board);
         let robber = self
             .robber
-            .update(view, &self.state, self.seat, board, input, card);
+            .update(view, &self.state, self.seat, reachable, input, card);
         self.submit_all(view, robber);
         if self.robber.holds_screen(&self.state, self.seat) || self.trading() {
             if self.build.take().is_some() {
@@ -241,10 +250,9 @@ impl BoardSession {
         }
         if let Some(command) = TurnCommand::clicked(input) {
             self.run(view, command);
-        } else if input.action(PLACE_ACTION).just_pressed()
-            && !screens::pointer_on_hud(input, &self.state, self.seat)
-        {
-            if let Some(point) = pick_pointer(view.scene, board, input) {
+        } else if input.action(PLACE_ACTION).just_pressed() {
+            let point = reachable.and_then(|board| pick_pointer(view.scene, board, input));
+            if let Some(point) = point {
                 self.place_at(view, point);
             }
         }
@@ -555,6 +563,7 @@ impl BoardSession {
             build: self.build,
             tumbling: self.throwing(),
             spot: self.spot,
+            chart: self.chart,
             hand: &self.hand,
         };
         let origin = |tile| self.tile_on_screen(scene, viewport, tile);
@@ -653,13 +662,18 @@ impl BoardSession {
         self.robber.sync_board(view, &self.state);
     }
 
+    /// Whether the pointer is over a part of the HUD that covers the board.
+    fn pointer_on_hud(&self, input: &Input) -> bool {
+        screens::pointer_on_hud(input, &self.state, self.seat, self.chart)
+    }
+
     /// The choice on the board a click would take now: none while the pointer is over the
     /// HUD or holds a card, a robber dialog is open, or the dice tumble.
     fn pointed_choice(&self, scene: &Scene, board: GameObject, input: &Input) -> Option<Choice> {
         let blocked = self.throwing()
             || self.drag.pressed().is_some()
             || *self.robber.dialog() != RobberDialog::Closed
-            || screens::pointer_on_hud(input, &self.state, self.seat);
+            || self.pointer_on_hud(input);
         if blocked {
             return None;
         }
@@ -1027,6 +1041,7 @@ impl BoardController {
             build: None,
             hovered: None,
             spot: None,
+            chart: false,
             flights: Flights::default(),
             played: PlayedCards::default(),
             drag: CardDrag::default(),

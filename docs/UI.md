@@ -28,6 +28,13 @@ a style, never a font. Body text, captions, hints and typed text are Regular. Na
 buttons are Medium. Only titles and the counts on badges are Bold: when every line is bold,
 nothing is a title. A box that fits its text measures the text and never guesses.
 
+Names show whole everywhere, however long. Text that does not fit its box shrinks a little, and
+then goes over more lines where the box is high enough. The box around a long name gets the
+height for that.
+
+Two parts of a line are joined by a comma or a colon, or the second goes in parentheses. Never
+join them with a middle dot or a dash.
+
 ## Actions
 
 - Actions sit at the bottom right of a dialog, the main one last.
@@ -57,8 +64,8 @@ until the pick is complete, and the prompt line above it says what is asked.
   where it lands. This works at any time, also in a dialog and on another player's turn.
 - The order is the player's own, on this screen only. A gained card joins its kind, or the
   right end of its group when it is the first of its kind. A card that stays keeps its place.
-- "Sort hand", beside the phase button, puts the cards of a kind together, in the same order
-  every time.
+- The sort button, beside the phase button, puts the cards of a kind together, in the same
+  order every time.
 - A development card let go over the table is played. Every other card let go there returns
   to the hand.
 - A press let go where it was made is a click, which picks a card for a step that asks for
@@ -74,13 +81,20 @@ border on the edge of that frame. The border follows the card at any tilt.
 
 - A control is explained by an icon of the mouse button or key with a short action beside
   it, such as a right click and "Lower count". Never write the control in words. A drag is the
-  mouse button with an arrow on either side of the mouse.
+  mouse button with an arrow on either side of the mouse. Those arrows are wide enough to read as
+  arrows at the size of a hint.
+- A button that is only an icon has a tooltip with its name and what it does.
 - Hints sit at the bottom left of the dialog. A step on the play screen itself, such as the
   discard on a 7, has them in a small box at the bottom left of the screen, with the hints to
-  move the view and to arrange the hand. That one shows whenever a hand with cards to arrange
-  is on the screen.
+  move and to rotate the view. Outside a discard the hint to arrange the hand joins them
+  whenever a hand with cards to arrange is on the screen.
 - Hints are small and muted. A player looks for them when stuck; they should not be the
   first thing anyone reads.
+
+## Panels that stay open
+
+What a player watches over several turns, such as the chart of the dice rolls, opens and closes
+with a click on its button. A tooltip under the pointer is only for a quick look.
 
 ## Footer
 

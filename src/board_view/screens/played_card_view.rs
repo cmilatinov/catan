@@ -32,7 +32,7 @@ pub(super) fn layer(
     seat: LocalSeat,
     reveal: &Reveal,
 ) -> UiNodeHandle {
-    let card = hand_view::hand(ui, viewport, &[drawn(viewport, reveal)]);
+    let card = hand_view::hand(ui, viewport, &[drawn(viewport, state, reveal)]);
     let caption = caption(ui, viewport, state, seat, reveal);
     ui.stack()
         .width(ui, UiLength::Px(viewport.width()))
@@ -41,9 +41,9 @@ pub(super) fn layer(
         .children(ui, [card, caption])
 }
 
-fn drawn(viewport: UiRect, reveal: &Reveal) -> DrawnCard {
+fn drawn(viewport: UiRect, state: &GameState, reveal: &Reveal) -> DrawnCard {
     let from = reveal.from.unwrap_or(CardPose {
-        rect: landing_card(viewport, reveal.play.player),
+        rect: landing_card(viewport, state, reveal.play.player),
         rotation: ROW_TILT,
     });
     DrawnCard {
@@ -93,7 +93,7 @@ fn caption_rect(viewport: UiRect, text: f32) -> UiRect {
 /// Who played what. On a player's own screen they are "You".
 fn line(state: &GameState, seat: LocalSeat, play: Play) -> String {
     let name = if is_own(seat, play.player) {
-        "You".into()
+        "You"
     } else {
         player_label(state, play.player)
     };

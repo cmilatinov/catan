@@ -16,7 +16,7 @@ fn the_scoreboard_is_a_small_panel_in_the_top_left() {
     let state = after_setup(7);
     let board = scoreboard_rect(viewport(1920.0, 1080.0), &state);
     assert_eq!(board.min, UiPoint::new(MARGIN, MARGIN));
-    assert_eq!(board.size(), UiSize::new(WIDTH, 3.0 * ROW_HEIGHT));
+    assert_eq!(board.size(), UiSize::new(MIN_WIDTH, 3.0 * ROW_HEIGHT));
 }
 
 #[test]
@@ -25,7 +25,7 @@ fn each_point_of_the_scoreboard_belongs_to_one_players_row() {
     for viewport in [viewport(1920.0, 1080.0), viewport(1280.0, 720.0)] {
         for seat in 0..state.players().len() {
             let player = PlayerId::from_index(seat);
-            let row = player_row(viewport, player);
+            let row = player_row(viewport, &state, player);
             let middle = UiPoint::new((row.min.x + row.max.x) * 0.5, (row.min.y + row.max.y) * 0.5);
             assert_eq!(row_at(viewport, &state, middle), Some(player));
         }
@@ -37,9 +37,10 @@ fn each_point_of_the_scoreboard_belongs_to_one_players_row() {
 #[test]
 fn a_card_lands_inside_its_players_row() {
     let viewport = viewport(1920.0, 1080.0);
+    let state = after_setup(7);
     let player = PlayerId::from_index(2);
-    let row = player_row(viewport, player);
-    let card = landing_card(viewport, player);
+    let row = player_row(viewport, &state, player);
+    let card = landing_card(viewport, &state, player);
     assert!(row.contains(card.min));
     assert!(card.max.x <= row.max.x && card.max.y <= row.max.y);
 }
@@ -64,6 +65,7 @@ fn drawn(
         build: None,
         tumbling: false,
         spot: None,
+        chart: false,
         hand,
     };
     let mut ui = UiArena::default();

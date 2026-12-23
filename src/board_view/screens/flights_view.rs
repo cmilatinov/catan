@@ -60,7 +60,7 @@ fn landing(
 ) -> CardPose {
     let card = flights.landing_card(flight, &state.player(flight.receiver).hand);
     hand.place(flight.receiver, card).unwrap_or(CardPose {
-        rect: landing_card(viewport, flight.receiver),
+        rect: landing_card(viewport, state, flight.receiver),
         rotation: 0.0,
     })
 }

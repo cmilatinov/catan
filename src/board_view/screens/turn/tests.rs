@@ -1,5 +1,6 @@
 use calyx_engine::ui::UiArena;
 
+use super::super::line;
 use super::*;
 use crate::board_view::test_games::{after_setup, after_setup_with_long_names, play_until};
 
@@ -28,7 +29,7 @@ fn status_names_the_next_step() {
     let main = play_until(state, |state| state.phase() == Phase::Main).unwrap();
     assert!(
         status(&main, idle(&HandMotion::default(), Some(Placement::City)))
-            .ends_with(" · Place the city")
+            .ends_with(", place the city")
     );
 }
 
@@ -117,7 +118,7 @@ fn the_prompt_box_follows_its_text_and_ends_with_the_phase_button() {
     let phase = phase_rect(viewport);
     let short = prompt_rect(viewport, label_width("Rolled 8"));
     assert_eq!(short.width(), phase.width());
-    let long = prompt_rect(viewport, label_width("Rolled 7 · Players 2, 3, 4 discard"));
+    let long = prompt_rect(viewport, label_width("Rolled 7, Players 2, 3, 4 discard"));
     assert!(long.width() > short.width() && long.width() < PROMPT_MAX_WIDTH);
     let longest = prompt_rect(viewport, label_width(&"a".repeat(200)));
     assert_eq!(longest.width(), PROMPT_MAX_WIDTH);
@@ -134,6 +135,7 @@ fn idle(hand: &HandMotion, build: Option<Placement>) -> TurnView<'_> {
         build,
         tumbling: false,
         spot: None,
+        chart: false,
         hand,
     }
 }
@@ -224,12 +226,15 @@ fn an_own_screen_shows_its_players_hand_on_every_turn() {
 }
 
 #[test]
-fn every_prompt_fits_its_box_on_one_line() {
+fn every_prompt_shows_whole_in_its_box() {
     let ui = UiArena::default();
+    let room = UiSize::new(PROMPT_MAX_WIDTH - 2.0 * PROMPT_PADDING, PROMPT_HEIGHT);
     let fits = |prompt: &str| {
-        let text = ui.measure_text(LABEL.font, LABEL.size, prompt).width;
-        let width = text + 2.0 * PROMPT_PADDING;
-        assert!(width <= PROMPT_MAX_WIDTH, "{prompt:?} is {width} wide");
+        let fitted = line::fit(&ui, LABEL.font, LABEL.size, prompt, room);
+        for line in &fitted.lines {
+            let width = ui.measure_text(LABEL.font, fitted.size, line).width;
+            assert!(width <= room.width, "{line:?} is {width} wide");
+        }
     };
     let prompts_fit = |state: &GameState| {
         fits(&status(state, idle(&HandMotion::default(), None)));
