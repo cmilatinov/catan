@@ -233,9 +233,10 @@ fn look(tone: Tone) -> TextStyle {
 /// `entry` over as many lines as it takes.
 fn wrapped(screen: &Screen<'_>, entry: &Entry) -> Vec<TextLine> {
     let mut lines = vec![TextLine::new()];
+    let mut after_space = false;
     for part in &entry.parts {
         for (index, word) in part.text.split_whitespace().enumerate() {
-            let spaced = index > 0 || part.text.starts_with(' ');
+            let spaced = index > 0 || after_space || part.text.starts_with(' ');
             let style = look(part.tone);
             let (size, width) = (style.size * screen.scale, INNER_WIDTH * screen.scale);
             let pieces = line::wrap(screen.ui, style.font, size, word, width);
@@ -243,11 +244,13 @@ fn wrapped(screen: &Screen<'_>, entry: &Entry) -> Vec<TextLine> {
                 push_word(screen, &mut lines, part, piece, spaced && index == 0);
             }
         }
+        after_space = part.text.ends_with(' ');
     }
     lines
 }
 
-/// Adds `word` of `part` to the last of `lines`, or to a new one where it does not fit.
+/// Adds `word` of `part` to the last of `lines`, or to a new one where it does not fit. A word
+/// that is not `spaced`, such as the colon after a name, takes the word before it along.
 fn push_word(
     screen: &Screen<'_>,
     lines: &mut Vec<TextLine>,
@@ -280,12 +283,39 @@ fn push_word(
             return;
         }
     }
-    lines.push(vec![Segment {
+    let width = screen.text_width(word, style);
+    let mut next = TextLine::new();
+    if !spaced {
+        next.extend(take_last_word(screen, line, INNER_WIDTH - width));
+    }
+    next.push(Segment {
         text: word.to_owned(),
         tone: part.tone,
+        left: next.last().map_or(0.0, Segment::right),
+        width,
+    });
+    lines.push(next);
+}
+
+/// Takes the last word off `line`, for the start of the next one. It stays if it is alone in its
+/// segment or wider than `most`.
+fn take_last_word(screen: &Screen<'_>, line: &mut TextLine, most: f32) -> Option<Segment> {
+    let last = line.last_mut()?;
+    let style = look(last.tone);
+    let (kept, word) = last.text.rsplit_once(' ')?;
+    let width = screen.text_width(word, style);
+    if kept.is_empty() || width > most {
+        return None;
+    }
+    let taken = Segment {
+        text: word.to_owned(),
+        tone: last.tone,
         left: 0.0,
-        width: screen.text_width(word, style),
-    }]);
+        width,
+    };
+    last.text = kept.to_owned();
+    last.width = screen.text_width(&last.text, style);
+    Some(taken)
 }
 
 #[cfg(test)]
