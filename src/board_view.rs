@@ -35,7 +35,10 @@ mod front;
 #[cfg(test)]
 mod front_flow_tests;
 mod hand;
+#[cfg(test)]
+mod hand_flow_tests;
 mod hand_motion;
+mod hand_order;
 mod highlights;
 mod local_seat;
 #[cfg(test)]
@@ -63,12 +66,13 @@ use std::collections::VecDeque;
 
 use animation::Flights;
 use bank_trade::BankDialog;
-use card_drag::CardDrag;
+use card_drag::{CardDrag, Release};
 use development::{CardPlay, DevelopmentDialog};
 use dice_view::DiceView;
 use front::{FrontCommand, FrontScreen, LobbyCommand};
-use hand::{CardFace, CardId};
+use hand::{CardFace, CardId, HandLayout, HeldCard};
 use hand_motion::{DialogHand, HandMotion, ShownHand};
+use hand_order::{HandOrders, Handled};
 use highlights::{Choice, Highlights};
 use local_seat::LocalSeat;
 use moves::{report_refusal, Move};
@@ -156,10 +160,23 @@ struct BoardSession {
     flights: Flights,
     /// The development cards just played, shown over the table one after the other.
     played: PlayedCards,
-    /// The development card being dragged out of the hand.
+    /// The card of the hand being pressed or dragged.
     drag: CardDrag,
+    /// The order each player keeps their hand in on this screen.
+    orders: HandOrders,
     /// The cards of the hand on the screen as they move.
     hand: HandMotion,
+}
+
+/// What the pointer does with the hand on the screen this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HandInput {
+    /// Nothing, so the rest of the screen takes the input.
+    Idle,
+    /// It holds a card or just dropped one.
+    Dragging,
+    /// It clicked a card.
+    Clicked(CardId),
 }
 
 impl BoardSession {
@@ -186,25 +203,29 @@ impl BoardSession {
         self.thrown = recording.filter(|recording| self.dice.play(recording));
     }
 
-    /// Carries out a HUD command or a click on the board. While the dice tumble nothing
-    /// takes input. While the cards dialog is open, the robber is out or a trade is open,
-    /// only that dialog takes input.
+    /// Carries out a HUD command or a click on the board. The hand can always be arranged.
+    /// While the dice tumble nothing else takes input. While the cards dialog is open, the
+    /// robber is out or a trade is open, only that dialog takes input.
     fn take_input(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input) {
-        self.hovered = self.hover(input);
+        let hand = self.update_hand(view, input);
         self.spot = HudPointer::of(input).and_then(|pointer| HudSpot::at(&self.state, &pointer));
-        if self.throwing() {
+        if self.throwing() || hand == HandInput::Dragging {
             return;
         }
         if self.update_development(view, input) {
             return;
         }
-        let trade = self.trade.update(&self.state, self.seat, input);
+        let card = match hand {
+            HandInput::Clicked(card) => Some(card),
+            HandInput::Idle | HandInput::Dragging => None,
+        };
+        let trade = self.trade.update(&self.state, self.seat, input, card);
         self.submit_all(view, trade);
-        let bank = self.bank.update(&self.state, self.seat, input);
+        let bank = self.bank.update(&self.state, self.seat, input, card);
         self.submit_all(view, bank);
         let robber = self
             .robber
-            .update(view, &self.state, self.seat, board, input);
+            .update(view, &self.state, self.seat, board, input, card);
         self.submit_all(view, robber);
         if self.robber.holds_screen(&self.state, self.seat) || self.trading() {
             if self.build.take().is_some() {
@@ -212,7 +233,7 @@ impl BoardSession {
             }
             return;
         }
-        if !self.seat.acts(&self.state) || self.update_drag(view, input) {
+        if !self.seat.acts(&self.state) || card.is_some() {
             return;
         }
         if let Some(command) = TurnCommand::clicked(input) {
@@ -311,42 +332,80 @@ impl BoardSession {
         self.state.phase() != phase || self.development.is_open()
     }
 
-    /// Passes the pointer to a drag of a development card out of the hand and returns
-    /// whether it took it: a press on a development card picks it up, and the card follows
-    /// the pointer until it is let go.
-    fn update_drag(&mut self, view: &mut BoardView<'_>, input: &Input) -> bool {
+    /// Passes the pointer to the hand on the screen: the card under it lifts, a press picks
+    /// it up, and it follows the pointer until it is let go.
+    fn update_hand(&mut self, view: &mut BoardView<'_>, input: &Input) -> HandInput {
         let Some(pointer) = HudPointer::of(input) else {
-            return self.drag.holding();
+            self.hovered = None;
+            return self.hand_input();
         };
         let button = input.action(PLACE_ACTION);
         if button.just_pressed() {
-            return self.grab(&pointer);
-        }
-        if !self.drag.holding() {
-            return false;
-        }
-        self.drag.follow(pointer.at);
-        if !button.pressed() {
-            if let Some(card) = self.drag.release(pointer.viewport.height()) {
-                self.play_dragged(view, card);
+            self.grab(&pointer);
+        } else if self.drag.pressed().is_some() {
+            self.drag.follow(pointer.at, pointer.viewport.height());
+            if !button.pressed() {
+                return self.let_go(view, pointer.viewport);
             }
         }
-        true
+        self.hovered = self.hover(&pointer);
+        self.hand_input()
     }
 
-    /// Picks up the development card under `pointer`, if any.
-    fn grab(&mut self, pointer: &HudPointer) -> bool {
-        let layout = screens::hand_layout(&self.state, self.seat, pointer.viewport, self.hovered);
-        let card = layout.card_at(pointer.at);
-        let held = layout
-            .cards
-            .iter()
-            .find(|placed| card == Some(placed.id) && !placed.id.is_resource());
-        if let Some(held) = held {
-            let centre = hand::centre(held.rect);
-            self.drag.grab(held.id, centre.x, pointer.at);
+    fn hand_input(&self) -> HandInput {
+        match self.drag.pressed() {
+            Some(_) => HandInput::Dragging,
+            None => HandInput::Idle,
         }
-        held.is_some()
+    }
+
+    /// Presses on the card under `pointer`, if any.
+    fn grab(&mut self, pointer: &HudPointer) {
+        let Some(shown) = self.hand_on_screen(pointer.viewport) else {
+            return;
+        };
+        let card = shown.layout.card_at(pointer.at);
+        let mut cards = shown.layout.cards.iter();
+        if let Some(placed) = cards.find(|placed| card == Some(placed.id)) {
+            let centre = hand::centre(placed.rect);
+            self.drag.grab(placed.id, centre.x, pointer.at);
+        }
+    }
+
+    /// Lets go of the pressed card: a dragged one is played when it is held over the table,
+    /// and otherwise lands in the place that is open for it.
+    fn let_go(&mut self, view: &mut BoardView<'_>, viewport: UiRect) -> HandInput {
+        let plays = self.plays_held(viewport);
+        match self.drag.release() {
+            Some(Release::Clicked(card)) => return HandInput::Clicked(card),
+            Some(Release::Dropped(held)) if plays => self.play_dragged(view, held.id),
+            Some(Release::Dropped(held)) => self.settle(held, viewport),
+            None => {}
+        }
+        HandInput::Dragging
+    }
+
+    /// Puts `held` in the place it was let go over in the hand on the screen.
+    fn settle(&mut self, held: HeldCard, viewport: UiRect) {
+        let Some(player) = self.player_on_screen() else {
+            return;
+        };
+        let cards = self.orders.cards(&self.state, player);
+        if let Some(place) = hand::landing(&cards, screens::hand_area(viewport), held) {
+            self.orders.arrange(player, held.id, place);
+        }
+    }
+
+    /// Whether letting go of the held card now plays it.
+    fn plays_held(&self, viewport: UiRect) -> bool {
+        let free = !self.throwing()
+            && !self.development.is_open()
+            && !self.robber.holds_screen(&self.state, self.seat)
+            && !self.trading();
+        let playable = |held: HeldCard| development::can_play(&self.state, held.id);
+        free && self.seat.acts(&self.state)
+            && self.drag.raised(viewport.height())
+            && self.drag.held().is_some_and(playable)
     }
 
     /// Plays `card`, let go above the hand, or leaves it to spring back when the rules refuse it.
@@ -360,6 +419,7 @@ impl BoardSession {
         if play == CardPlay::Refused {
             return;
         }
+        self.hand.play(card);
         self.build = None;
         self.refresh_hints(view);
         if let CardPlay::Act(action) = play {
@@ -368,14 +428,16 @@ impl BoardSession {
     }
 
     /// The card of the hand on the screen under the pointer, given the card hovered last
-    /// frame so a raised card keeps the hover.
-    fn hover(&self, input: &Input) -> Option<CardId> {
-        if self.drag.holding() {
+    /// frame so a raised card keeps the hover. A pressed card stays hovered until it is
+    /// dragged off.
+    fn hover(&self, pointer: &HudPointer) -> Option<CardId> {
+        if self.drag.held().is_some() {
             return None;
         }
-        let pointer = HudPointer::of(input)?;
-        screens::hand_layout(&self.state, self.seat, pointer.viewport, self.hovered)
-            .card_at(pointer.at)
+        self.drag.pressed().or_else(|| {
+            let shown = self.hand_on_screen(pointer.viewport)?;
+            shown.layout.card_at(pointer.at)
+        })
     }
 
     /// Moves the cards of the hand on the screen `seconds` on, after this frame's input and
@@ -383,11 +445,9 @@ impl BoardSession {
     /// where they belong now.
     fn move_hand(&mut self, viewport: UiRect, seconds: f32) {
         self.drag.sway(seconds, viewport.height());
-        if let Some(player) = self.hand.player() {
-            let flying = self.flying_cards(player);
-            let mut landed = hand::cards_of(&self.state, player);
-            landed.retain(|card| !flying.contains(card));
-            self.hand.keep(&landed);
+        self.follow_hands();
+        if self.hand.player() != self.player_on_screen() {
+            self.drag = CardDrag::default();
         }
         match self.hand_on_screen(viewport) {
             Some(shown) => {
@@ -397,6 +457,26 @@ impl BoardSession {
             None => self.hand.cover(),
         }
         self.hand.advance(seconds);
+    }
+
+    /// Brings every player's order up to date with their hand, and the cards on the screen
+    /// with it.
+    fn follow_hands(&mut self) {
+        let on_screen = self.hand.player();
+        for index in 0..self.state.players().len() {
+            let player = PlayerId::from_index(index);
+            if on_screen != Some(player) {
+                self.orders.follow(&self.state, player, &Handled::default());
+                continue;
+            }
+            let held = self.drag.pressed();
+            let mut offered = self.hand.offered();
+            offered.retain(|&card| held != Some(card));
+            let handled = Handled { offered, held };
+            let kept = self.orders.follow(&self.state, player, &handled);
+            self.hand.keep(&kept);
+            self.drag.keep(&kept);
+        }
     }
 
     /// The cards of `player`'s hand that are still flying to it from their tiles.
@@ -411,18 +491,45 @@ impl BoardSession {
     /// The hand the screen shows and where its cards belong: the open dialog's, or the hand
     /// of the player at the screen.
     fn hand_on_screen(&self, viewport: UiRect) -> Option<ShownHand> {
-        let (state, seat) = (&self.state, self.seat);
-        let robber = self.robber.dialog().hand(state, seat, viewport);
-        let dialog = robber
-            .or_else(|| self.trade.hand(state, seat, viewport))
-            .or_else(|| self.bank.hand(state, viewport));
-        match dialog {
-            Some(DialogHand::Shown(shown)) => Some(shown),
+        let player = self.player_on_screen()?;
+        let layout = self.lay_out(player, viewport);
+        let layout = match self.dialog_hand() {
+            Some(DialogHand::Shown(picked)) => picked.mark(layout),
+            _ => screens::play_hand(&self.state, self.seat, layout),
+        };
+        Some(ShownHand { player, layout })
+    }
+
+    /// Whose hand the screen shows.
+    fn player_on_screen(&self) -> Option<PlayerId> {
+        match self.dialog_hand() {
+            Some(DialogHand::Shown(picked)) => Some(picked.player),
             Some(DialogHand::Covered) => None,
-            None => Some(ShownHand {
-                player: seat.player(state),
-                layout: screens::play_hand(state, seat, viewport, self.hovered, self.drag.held()),
-            }),
+            None => Some(self.seat.player(&self.state)),
+        }
+    }
+
+    /// What the open dialog does with the hand, if one is open that concerns it.
+    fn dialog_hand(&self) -> Option<DialogHand> {
+        let (state, seat) = (&self.state, self.seat);
+        let robber = self.robber.dialog().hand(state, seat);
+        robber
+            .or_else(|| self.trade.hand(state, seat))
+            .or_else(|| self.bank.hand(state))
+    }
+
+    /// `player`'s hand in their order: the held card with the pointer and the others apart
+    /// where it lands, or else the hovered one raised.
+    fn lay_out(&self, player: PlayerId, viewport: UiRect) -> HandLayout {
+        let cards = self.orders.cards(&self.state, player);
+        let area = screens::hand_area(viewport);
+        match self.drag.held().filter(|held| cards.contains(&held.id)) {
+            Some(held) => {
+                let landing = hand::landing(&cards, area, held);
+                let landing = landing.filter(|_| !self.plays_held(viewport));
+                hand::layout_around(&cards, area, held, landing)
+            }
+            None => hand::layout(&cards, area, self.hovered),
         }
     }
 
@@ -540,7 +647,7 @@ impl BoardSession {
     /// HUD or holds a card, a robber dialog is open, or the dice tumble.
     fn pointed_choice(&self, scene: &Scene, board: GameObject, input: &Input) -> Option<Choice> {
         let blocked = self.throwing()
-            || self.drag.holding()
+            || self.drag.pressed().is_some()
             || *self.robber.dialog() != RobberDialog::Closed
             || screens::pointer_on_hud(input, &self.state, self.seat);
         if blocked {
@@ -913,6 +1020,7 @@ impl BoardController {
             flights: Flights::default(),
             played: PlayedCards::default(),
             drag: CardDrag::default(),
+            orders: HandOrders::default(),
             hand: HandMotion::default(),
         };
         session.refresh_hints(&mut view);

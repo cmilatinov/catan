@@ -43,8 +43,7 @@ pub(super) use resource_row::{ResourceRow, RowCards};
 pub(super) use scoreboard::scoreboard_rect;
 pub(super) use tooltip::HudSpot;
 pub(super) use turn::{
-    hand_area, hand_layout, play_hand, resource_name, HudPointer, OwedDiscard, TurnCommand,
-    TurnView,
+    hand_area, play_hand, resource_name, HudPointer, OwedDiscard, TurnCommand, TurnView,
 };
 
 /// The dialogs that can open during play.

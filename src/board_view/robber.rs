@@ -29,7 +29,7 @@ use super::local_seat::LocalSeat;
 use super::pieces::{pick_pointer, PLACE_ACTION};
 use super::screens::{
     self, dialog_title, handover, player_label, resource_name, ButtonRole, FooterAction,
-    HudPointer, OwedDiscard, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
+    OwedDiscard, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
 };
 use super::style::LABEL;
 use super::{model_transform, BoardView, Maps, ViewResult, PIECE_SCALE, TILE_RADIUS, TILE_TOP};
@@ -250,14 +250,9 @@ impl RobberDialog {
 
     /// The only hand an open dialog shows: the discarding player's, and none while the
     /// screen changes hands.
-    pub(super) fn hand(
-        &self,
-        state: &GameState,
-        seat: LocalSeat,
-        viewport: UiRect,
-    ) -> Option<DialogHand> {
+    pub(super) fn hand(&self, state: &GameState, seat: LocalSeat) -> Option<DialogHand> {
         match self.followed(state, seat) {
-            Self::Discarding(hand) => Some(DialogHand::Shown(hand.shown(state, viewport))),
+            Self::Discarding(hand) => Some(DialogHand::Shown(hand.shown())),
             Self::PassTo { .. } | Self::PassBack => Some(DialogHand::Covered),
             Self::Closed | Self::Outcome(_) => None,
         }
@@ -271,19 +266,10 @@ impl RobberDialog {
         }
     }
 
-    /// Follows the pointer over the discarding hand.
-    fn hover(&mut self, state: &GameState, pointer: Option<&HudPointer>) {
-        if let Self::Discarding(hand) = self {
-            hand.hover(state, pointer);
-        }
-    }
-
-    /// The card of the discarding hand under `pointer`, as a click.
-    fn card_click(&self, state: &GameState, pointer: &HudPointer) -> Option<RobberClick> {
-        match self {
-            Self::Discarding(hand) => hand.card_click(state, pointer),
-            _ => None,
-        }
+    /// The click on `card` of the discarding hand, which takes only resources.
+    fn card_click(&self, card: CardId) -> Option<RobberClick> {
+        let picks = matches!(self, Self::Discarding(_)) && card.is_resource();
+        picks.then_some(RobberClick::Card(card))
     }
 
     pub(super) fn hud(
@@ -493,8 +479,8 @@ impl RobberFlow {
         &self.dialog
     }
 
-    /// Carries out this frame's robber button, card or tile click, and returns the action
-    /// it asks the game for, if any.
+    /// Carries out this frame's robber button or tile click, or the click on `card` of the
+    /// hand, and returns the action it asks the game for, if any.
     pub(super) fn update(
         &mut self,
         view: &BoardView<'_>,
@@ -502,11 +488,13 @@ impl RobberFlow {
         seat: LocalSeat,
         board: GameObject,
         input: &Input,
+        card: Option<CardId>,
     ) -> Option<Action> {
         self.dialog.follow(state, seat);
-        let pointer = HudPointer::of(input);
-        self.dialog.hover(state, pointer.as_ref());
-        let click = self.click(view, state, seat, board, input)?;
+        let click = match card {
+            Some(card) => self.dialog.card_click(card),
+            None => self.click(view, state, seat, board, input),
+        }?;
         self.dialog.clicked(state, seat, click)
     }
 
@@ -544,13 +532,7 @@ impl RobberFlow {
         if button.is_some() {
             return button;
         }
-        if input.action(PLACE_ACTION).just_pressed() {
-            let card =
-                HudPointer::of(input).and_then(|pointer| self.dialog.card_click(state, &pointer));
-            if card.is_some() {
-                return card;
-            }
-        }
+
         let picking = seat.acts(state)
             && state.phase() == Phase::Robber(RobberStep::Move)
             && self.dialog == RobberDialog::Closed;

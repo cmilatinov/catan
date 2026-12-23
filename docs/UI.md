@@ -45,12 +45,28 @@ A step that only asks for cards from the player's hand opens no dialog: they cli
 in the hand, and the button at the bottom right of the screen submits them. It takes no click
 until the pick is complete, and the prompt line above it says what is asked.
 
+## The hand
+
+- Development cards are a group of their own on the left, with a gap to the resources that
+  stays open however full the hand is.
+- The player drags a card along the hand to arrange its group. The other cards slide apart
+  where it lands. This works at any time, also in a dialog and on another player's turn.
+- The order is the player's own, on this screen only. A gained card joins its kind, or the
+  right end of its group when it is the first of its kind. A card that stays keeps its place.
+- A development card let go over the table is played. Every other card let go there returns
+  to the hand.
+- A press let go where it was made is a click, which picks a card for a step that asks for
+  cards.
+- Every screen and dialog that shows a hand shows it in this order.
+
 ## Control hints
 
 - A control is explained by an icon of the mouse button or key with a short action beside
-  it, such as a right click and "Lower count". Never write the control in words.
+  it, such as a right click and "Lower count". Never write the control in words. A drag is the
+  mouse button with an arrow on either side of the mouse.
 - Hints sit at the bottom left of the dialog. A step on the play screen itself, such as the
-  discard on a 7, has them in a small box at the bottom left of the screen.
+  discard on a 7, has them in a small box at the bottom left of the screen, with the hint to
+  arrange the hand. That one shows whenever a hand with cards to arrange is on the screen.
 - Hints are small and muted. A player looks for them when stuck; they should not be the
   first thing anyone reads.
 

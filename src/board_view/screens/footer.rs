@@ -21,19 +21,21 @@ const HINT_GAP: f32 = 14.0;
 /// The space between the sides of a box of hints and the hints.
 const HINT_PADDING: f32 = 12.0;
 
-/// The mouse button a hint explains.
+/// The mouse button a hint explains, and whether the mouse moves while it is down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in super::super) enum MouseButton {
     Left,
     Right,
+    LeftDrag,
 }
 
 impl MouseButton {
-    /// The texture of the pressed button, drawn over the mouse's outline.
+    /// The texture of the pressed button and the movement, drawn over the mouse's outline.
     fn icon(self) -> &'static str {
         match self {
             MouseButton::Left => "icons/mouse_left",
             MouseButton::Right => "icons/mouse_right",
+            MouseButton::LeftDrag => "icons/mouse_left_drag",
         }
     }
 }

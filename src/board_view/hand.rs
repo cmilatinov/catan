@@ -1,7 +1,8 @@
 //! The active player's hand as a fan of cards along the bottom of the screen. The layout
 //! is pure: it turns the hand's cards, the area the hand may fill and the hovered or held
 //! card into where each card belongs, so it is tested without rendering. The cards on the
-//! screen spring towards those places; see `hand_motion`.
+//! screen spring towards those places; see `hand_motion`. The player arranges the cards by
+//! dragging; see `hand_order`.
 //!
 //! A step that asks for cards, such as the discard on a 7 or a trade, holds a
 //! [`Selection`]: the player clicks cards to raise them as selected and clicks again to
@@ -25,6 +26,12 @@ impl CardId {
     pub(super) fn is_resource(self) -> bool {
         !self.face.is_development()
     }
+
+    /// Whether the two cards are in the same group of the hand, so either can take the
+    /// other's place.
+    pub(super) fn groups_with(self, other: Self) -> bool {
+        self.is_resource() == other.is_resource()
+    }
 }
 
 impl CardFace {
@@ -33,16 +40,17 @@ impl CardFace {
     }
 }
 
-/// One card in the hand: its face and which copy of that face it is, counted from the
-/// left. It names the same card from frame to frame while the hand does not change.
+/// One card in the hand: its face and which copy of that face it is, counted from the one
+/// held longest. It names the same card from frame to frame while the hand does not change,
+/// wherever the player puts it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct CardId {
     pub(super) face: CardFace,
     pub(super) copy: u32,
 }
 
-/// The cards of a hand in fan order: resources in [`Resource::ALL`] order, then the
-/// development cards in the order they were bought.
+/// The cards of a hand before the player arranges it: the development cards in the order
+/// they were bought, then the resources in [`Resource::ALL`] order.
 pub(super) fn hand_cards(
     resources: &ResourceCounts,
     development: &[HeldDevelopmentCard],
@@ -53,10 +61,10 @@ pub(super) fn hand_cards(
     let development_faces = development
         .iter()
         .map(|held| CardFace::Development(held.card));
-    numbered(resource_faces.chain(development_faces))
+    numbered(development_faces.chain(resource_faces))
 }
 
-/// `player`'s whole hand in fan order.
+/// `player`'s whole hand, before they arrange it.
 pub(super) fn cards_of(state: &GameState, player: PlayerId) -> Vec<CardId> {
     hand_cards(&state.player(player).hand, state.development_cards(player))
 }
@@ -280,7 +288,7 @@ impl HandLayout {
     pub(super) fn selecting(mut self, selection: &Selection) -> Self {
         for card in &mut self.cards {
             card.selected = selection.contains(card.id);
-            if card.selected && !card.hovered {
+            if card.selected && !card.hovered && !card.held {
                 let aside = card.rect.min.x - card.slot.min.x;
                 let resting = card.resting();
                 let min = UiPoint::new(resting.min.x + aside, resting.min.y);
@@ -316,9 +324,9 @@ mod metrics {
     pub(super) const CARD_ASPECT: f32 = 848.0 / 993.0;
     /// The widest step between neighbouring cards, as a share of a card's width.
     pub(super) const MAX_STEP: f32 = 0.62;
-    /// The extra space between the last resource and the first development card, as a
-    /// share of a card's width.
-    pub(super) const DEVELOPMENT_GAP: f32 = 0.3;
+    /// The empty space between the development cards and the resources, as a share of a
+    /// card's width. It stays open however tight the cards of a group are squeezed.
+    pub(super) const GROUP_GAP: f32 = 0.3;
     /// The widest the fan grows before it squeezes its cards tighter.
     pub(super) const MAX_FAN_WIDTH: f32 = 860.0;
     /// The space between the fan and the area's sides.
@@ -332,7 +340,8 @@ mod metrics {
     /// How much bigger a hovered card is drawn.
     pub(super) const HOVER_SCALE: f32 = 1.6;
     /// How far a hovered card pushes its neighbours aside. A card further away moves by
-    /// this divided by its distance in cards.
+    /// this divided by its distance in cards. The space a held card lands in pushes the
+    /// same way.
     pub(super) const HOVER_PUSH: f32 = 58.0;
     /// How much bigger a held card is drawn.
     pub(super) const HELD_SCALE: f32 = 1.12;
@@ -347,7 +356,8 @@ struct Fan {
     scale: f32,
     card: UiSize,
     step: f32,
-    development_gap: f32,
+    /// How much further than a step the resources are from the development cards.
+    parting: f32,
     left: f32,
     centre: f32,
     bottom: f32,
@@ -358,23 +368,25 @@ impl Fan {
         let scale = area.height() / REFERENCE_HEIGHT;
         let height = metrics::CARD_HEIGHT * scale;
         let card = UiSize::new(height * metrics::CARD_ASPECT, height);
-        let development_gap = if mixed(cards) {
-            metrics::DEVELOPMENT_GAP * card.width
+        let mixed = mixed(cards);
+        // From one group's last card to the other's first, where both groups are there.
+        let across = if mixed {
+            card.width * (1.0 + metrics::GROUP_GAP)
         } else {
             0.0
         };
         let room =
             (area.width() - 2.0 * metrics::MARGIN * scale).min(metrics::MAX_FAN_WIDTH * scale);
-        let steps = cards.len().saturating_sub(1) as f32;
-        let squeezed = (room - card.width - development_gap) / steps.max(1.0);
+        let steps = cards.len().saturating_sub(1 + usize::from(mixed)) as f32;
+        let squeezed = (room - card.width - across) / steps.max(1.0);
         let step = squeezed.min(metrics::MAX_STEP * card.width).max(0.0);
-        let width = card.width + development_gap + step * steps;
+        let width = card.width + across + step * steps;
         let centre = (area.min.x + area.max.x) * 0.5;
         Self {
             scale,
             card,
             step,
-            development_gap,
+            parting: if mixed { across - step } else { 0.0 },
             left: centre - width * 0.5,
             centre,
             bottom: area.max.y - metrics::BOTTOM_MARGIN * scale,
@@ -383,12 +395,12 @@ impl Fan {
 
     /// The resting place of the card at `index`.
     fn slot(&self, index: usize, card: CardId) -> Slot {
-        let gap = if card.face.is_development() {
-            self.development_gap
+        let parting = if card.is_resource() {
+            self.parting
         } else {
             0.0
         };
-        let left = self.left + self.step * index as f32 + gap;
+        let left = self.left + self.step * index as f32 + parting;
         let radius = metrics::ARC_RADIUS * self.scale;
         let tilt = ((left + self.card.width * 0.5 - self.centre) / radius).asin();
         let drop = radius * (1.0 - tilt.cos());
@@ -407,6 +419,45 @@ impl Fan {
         let bottom = self.bottom - metrics::HOVER_LIFT * self.scale;
         let min = UiPoint::new(centre(slot).x - size.width * 0.5, bottom - size.height);
         beside(UiRect::from_min_size(min, size), 0.0, area)
+    }
+
+    /// The card `id` at `index`, pushed aside by what is at `opening`, if anything: the
+    /// hovered card, or the space a held card lands in.
+    fn resting(
+        &self,
+        index: usize,
+        id: CardId,
+        opening: Option<usize>,
+        area: UiRect,
+    ) -> CardPlacement {
+        let slot = self.slot(index, id);
+        let distance = opening.map_or(0, |opening| index as i32 - opening as i32);
+        let rect = beside(slot.rect, self.push(distance), area);
+        CardPlacement {
+            id,
+            slot: slot.rect,
+            slot_rotation: slot.tilt,
+            rect,
+            rotation: slot.tilt,
+            lift: slot.rect.max.y - rect.max.y,
+            hovered: false,
+            held: false,
+            selected: false,
+            dimmed: false,
+        }
+    }
+
+    /// The card `id` at `index` while it is hovered.
+    fn hovered(&self, index: usize, id: CardId, area: UiRect) -> CardPlacement {
+        let resting = self.resting(index, id, None, area);
+        let rect = self.raised(resting.slot, area);
+        CardPlacement {
+            rect,
+            rotation: 0.0,
+            lift: resting.slot.max.y - rect.max.y,
+            hovered: true,
+            ..resting
+        }
     }
 
     /// How far a card `distance` cards right of the hovered one moves aside.
@@ -455,44 +506,59 @@ pub(super) fn layout(cards: &[CardId], area: UiRect, hovered: Option<CardId>) ->
     let cards = cards
         .iter()
         .enumerate()
-        .map(|(index, &id)| {
-            let slot = fan.slot(index, id);
-            let distance = raised.map_or(0, |raised| index as i32 - raised as i32);
-            let (rect, rotation) = if raised == Some(index) {
-                (fan.raised(slot.rect, area), 0.0)
-            } else {
-                (beside(slot.rect, fan.push(distance), area), slot.tilt)
-            };
-            CardPlacement {
-                id,
-                slot: slot.rect,
-                slot_rotation: slot.tilt,
-                rect,
-                rotation,
-                lift: slot.rect.max.y - rect.max.y,
-                hovered: raised == Some(index),
-                held: false,
-                selected: false,
-                dimmed: false,
-            }
+        .map(|(index, &id)| match raised {
+            Some(raised) if raised == index => fan.hovered(index, id, area),
+            opening => fan.resting(index, id, opening, area),
         })
         .collect();
     HandLayout { cards }
 }
 
-/// Lays `cards` out like [`layout`] while the player holds one of them: the others close
-/// the gap it left, and the held card belongs under the pointer.
-pub(super) fn layout_around(cards: &[CardId], area: UiRect, held: HeldCard) -> HandLayout {
+/// Lays `cards` out like [`layout`] while the player holds one of them under the pointer.
+/// The others slide apart round the place `landing`, counted from the left, or close up
+/// where the held card does not come back to the hand.
+pub(super) fn layout_around(
+    cards: &[CardId],
+    area: UiRect,
+    held: HeldCard,
+    landing: Option<usize>,
+) -> HandLayout {
     let rest: Vec<CardId> = cards
         .iter()
         .copied()
         .filter(|&card| card != held.id)
         .collect();
-    let mut layout = layout(&rest, area, None);
-    if rest.len() < cards.len() {
-        layout.cards.push(held_placement(held, area));
+    let mut hand = match landing {
+        Some(landing) => layout_apart(&Fan::new(cards, area), &rest, area, landing),
+        None => layout(&rest, area, None),
+    };
+    hand.cards.push(held_placement(held, area));
+    hand
+}
+
+/// `rest` in the slots of `fan`, apart round the empty slot at `landing`.
+fn layout_apart(fan: &Fan, rest: &[CardId], area: UiRect, landing: usize) -> HandLayout {
+    let place = |(index, &id): (usize, &CardId)| {
+        let index = index + usize::from(index >= landing);
+        fan.resting(index, id, Some(landing), area)
+    };
+    HandLayout {
+        cards: rest.iter().enumerate().map(place).collect(),
     }
-    layout
+}
+
+/// Where in `cards`, counted from the left, `held` lands when it is let go: the nearest place
+/// of its group. The places stand still while the others slide apart, so it never flickers.
+pub(super) fn landing(cards: &[CardId], area: UiRect, held: HeldCard) -> Option<usize> {
+    let fan = Fan::new(cards, area);
+    let off = |index, id| (centre(fan.slot(index, id).rect).x - held.centre.x).abs();
+    cards
+        .iter()
+        .enumerate()
+        .filter(|(_, card)| card.groups_with(held.id))
+        .map(|(index, &id)| (index, off(index, id)))
+        .min_by(|(_, one), (_, other)| one.total_cmp(other))
+        .map(|(index, _)| index)
 }
 
 fn held_placement(held: HeldCard, area: UiRect) -> CardPlacement {

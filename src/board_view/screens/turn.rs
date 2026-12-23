@@ -1,7 +1,7 @@
 //! The active player's turn: the phase button in the bottom right that rolls or ends the
 //! turn, the prompt line above it that says what to do next, and their hand fanned out
-//! along the bottom, from which they drag development cards to play them. A player who must
-//! discard after a 7 gets the same button and prompt for it, whoever's turn it is.
+//! along the bottom, which they arrange and play development cards from by dragging. A player
+//! who must discard after a 7 gets the same button and prompt for it, whoever's turn it is.
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
@@ -9,7 +9,7 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
 use crate::rules::{Dice, GameState, Phase, PlayerId, Resource, RobberStep, SetupStep};
 
 use super::super::development;
-use super::super::hand::{self, CardFace, CardId, HandLayout, HeldCard};
+use super::super::hand::{self, CardFace, CardId, HandLayout};
 use super::super::hand_motion::HandMotion;
 use super::super::local_seat::LocalSeat;
 use super::super::pieces::Placement;
@@ -36,6 +36,11 @@ const PROMPT_PADDING: f32 = 12.0;
 const DISCARD_HINT: Hint = Hint {
     button: MouseButton::Left,
     action: "Pick or put back",
+};
+/// What dragging a card along the hand does.
+const ARRANGE_HINT: Hint = Hint {
+    button: MouseButton::LeftDrag,
+    action: "Arrange hand",
 };
 
 /// A turn button the player clicked.
@@ -149,7 +154,8 @@ pub(in super::super) fn hand_area(viewport: UiRect) -> UiRect {
     }
 }
 
-/// The hand of the player at `seat` laid out in `viewport`, with `hovered` raised.
+/// The hand of the player at `seat` laid out in `viewport` as if they never arranged it, with
+/// `hovered` raised. However they arrange it, it covers the same part of the screen.
 pub(in super::super) fn hand_layout(
     state: &GameState,
     seat: LocalSeat,
@@ -160,23 +166,13 @@ pub(in super::super) fn hand_layout(
     hand::layout(&cards, hand_area(viewport), hovered)
 }
 
-/// Where the cards of the hand of the player at `seat` belong in `viewport`: the held card
-/// with the pointer or else the hovered one raised, and the development cards that cannot
-/// be played this turn dimmed.
+/// `layout` of the hand of the player at `seat` with the development cards that cannot be
+/// played this turn dimmed.
 pub(in super::super) fn play_hand(
     state: &GameState,
     seat: LocalSeat,
-    viewport: UiRect,
-    hovered: Option<CardId>,
-    held: Option<HeldCard>,
+    layout: HandLayout,
 ) -> HandLayout {
-    let layout = match held {
-        Some(held) => {
-            let cards = hand::cards_of(state, seat.player(state));
-            hand::layout_around(&cards, hand_area(viewport), held)
-        }
-        None => hand_layout(state, seat, viewport, hovered),
-    };
     layout.dimming(|card| match card.face {
         CardFace::Resource(_) => true,
         CardFace::Development(_) => seat.acts(state) && development::can_play(state, card),
@@ -229,7 +225,16 @@ pub(super) fn controls(
     if !prompt.is_empty() {
         prompt_line(&mut screen, viewport, prompt);
     }
+    if turn.hand.arrangeable() {
+        screen.hint_box(hint_corner(viewport), &[ARRANGE_HINT]);
+    }
     screen.root
+}
+
+/// The bottom left of the box of hints in `viewport`, in HUD units: the bottom left corner,
+/// level with the phase button.
+fn hint_corner(viewport: UiRect) -> UiPoint {
+    UiPoint::new(MARGIN, phase_rect(viewport).max.y)
 }
 
 /// The discard after a 7 that the player at the screen owes.
@@ -268,7 +273,7 @@ pub(super) fn discard_controls(
     let role = ButtonRole::Primary;
     screen.button(corners(button), &discard.label(), id, role);
     prompt_line(&mut screen, viewport, discard.prompt());
-    screen.hint_box(UiPoint::new(MARGIN, button.max.y), &[DISCARD_HINT]);
+    screen.hint_box(hint_corner(viewport), &[DISCARD_HINT, ARRANGE_HINT]);
     screen.root
 }
 

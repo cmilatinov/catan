@@ -85,26 +85,80 @@ fn the_seven_card_fan_tightens_on_a_narrow_area() {
 }
 
 #[test]
-fn development_cards_follow_the_resources_after_a_gap() {
+fn the_development_cards_are_a_group_on_the_left_with_a_clear_gap() {
+    for wheat in [2, 18] {
+        let hand = layout(&both_groups(wheat), area(), None);
+        assert_eq!(
+            hand.cards[0].id.face,
+            CardFace::Development(DevelopmentCard::Knight)
+        );
+        assert_eq!(
+            hand.cards[1].id.face,
+            CardFace::Development(DevelopmentCard::Monopoly)
+        );
+        assert!(hand.cards[2].id.is_resource());
+        let empty = hand.cards[2].slot.min.x - hand.cards[1].slot.max.x;
+        assert!(empty > 40.0, "{empty} is empty between the groups");
+        let within = hand.cards[1].slot.min.x - hand.cards[0].slot.min.x;
+        let after = hand.cards[3].slot.min.x - hand.cards[2].slot.min.x;
+        assert!((after - within).abs() < 1e-3, "one step in both groups");
+        let last = hand.cards.last().unwrap();
+        let sides = hand.cards[0].slot.min.x + last.slot.max.x;
+        assert!((sides - 1280.0).abs() < 0.1, "the whole hand is centered");
+        assert!(hand.cards[0].slot.min.x >= 0.0);
+    }
+}
+
+/// A knight and a monopoly card, then `wheat` wheat.
+fn both_groups(wheat: u32) -> Vec<CardId> {
     let development = [
         held(DevelopmentCard::Knight),
         held(DevelopmentCard::Monopoly),
     ];
     let resources = ResourceCounts {
-        wheat: 2,
+        wheat,
         ..ResourceCounts::default()
     };
-    let cards = hand_cards(&resources, &development);
-    assert_eq!(
-        cards[2].face,
-        CardFace::Development(DevelopmentCard::Knight)
-    );
-    let hand = layout(&cards, area(), None);
-    let within = hand.cards[1].slot.min.x - hand.cards[0].slot.min.x;
-    let across = hand.cards[2].slot.min.x - hand.cards[1].slot.min.x;
-    let after = hand.cards[3].slot.min.x - hand.cards[2].slot.min.x;
-    assert!(across > within + 1.0);
-    assert!((after - within).abs() < 1e-3);
+    hand_cards(&resources, &development)
+}
+
+/// `card` held with its center at `x`, just above the hand.
+fn held_at(card: CardId, x: f32) -> HeldCard {
+    HeldCard {
+        id: card,
+        centre: UiPoint::new(x, 900.0),
+        lean: 0.0,
+    }
+}
+
+#[test]
+fn the_cards_slide_apart_where_a_held_card_lands() {
+    let cards = resources(7);
+    let rested = layout(&cards, area(), None);
+    let over = held_at(cards[1], centre(rested.cards[4].slot).x + 10.0);
+    let landing = landing(&cards, area(), over);
+    assert_eq!(landing, Some(4));
+    let hand = layout_around(&cards, area(), over, landing);
+    let rest: Vec<&CardPlacement> = hand.cards.iter().filter(|card| !card.held).collect();
+    let ids: Vec<CardId> = rest.iter().map(|card| card.id).collect();
+    let mut without = cards.clone();
+    without.remove(1);
+    assert_eq!(ids, without, "the others keep their order");
+    let (before, after) = (rest[3], rest[4]);
+    assert_eq!(before.slot, rested.cards[3].slot);
+    assert_eq!(after.slot, rested.cards[5].slot);
+    let open = after.rect.min.x - before.rect.min.x;
+    assert!(open > 2.5 * step(&rested), "{open} is open");
+}
+
+#[test]
+fn a_held_card_lands_only_within_its_group() {
+    let cards = both_groups(3);
+    let lands = |card, x| landing(&cards, area(), held_at(card, x)).unwrap();
+    assert_eq!(lands(cards[0], 1200.0), 1, "a development card stays left");
+    assert_eq!(lands(cards[0], 0.0), 0);
+    assert_eq!(lands(cards[4], 0.0), 2, "a resource stays right");
+    assert_eq!(lands(cards[2], 1200.0), 4);
 }
 
 #[test]
@@ -187,7 +241,7 @@ fn the_hand_closes_round_a_held_card_and_opens_when_it_returns() {
         centre: UiPoint::new(500.0, 400.0),
         lean: 0.2,
     };
-    let hand = layout_around(&cards, area(), held);
+    let hand = layout_around(&cards, area(), held, None);
     let (out, rest): (Vec<CardPlacement>, Vec<CardPlacement>) =
         hand.cards.iter().partition(|card| card.held);
     let six = layout(&resources(6), area(), None);

@@ -3,7 +3,8 @@
 blender --background --factory-startup --python-exit-code 1 --python tools/art/icons/mouse.py
 
 Each icon is white on clear, so the HUD can tint it: the mouse's outline, and each of its
-two buttons to lay over the outline.
+two buttons to lay over the outline. The left button also comes with an arrow on either side
+of the mouse, for a drag.
 """
 
 from pathlib import Path
@@ -20,6 +21,9 @@ CORNER = 13.0
 LINE = 3.5
 # How far down the mouse its buttons reach, from its middle.
 BUTTONS_END = -2.0
+# The tips and the backs of the drag arrows, from the mouse's middle.
+ARROW_TIP = 24.0
+ARROW_BACK = 18.0
 
 
 def body(x, y, inset):
@@ -42,6 +46,11 @@ def button(x, y, side):
     return inside & (x * side > LINE / 2)
 
 
+def arrows(x, y):
+    from_tip = ARROW_TIP - np.abs(x)
+    return (np.abs(x) >= ARROW_BACK) & (np.abs(y) <= from_tip)
+
+
 def save(name, shape):
     steps = (np.arange(SIDE * SAMPLES) + 0.5) / SAMPLES - SIDE / 2
     x, y = np.meshgrid(steps, steps)
@@ -60,3 +69,4 @@ def save(name, shape):
 save("mouse", outline)
 save("mouse_left", lambda x, y: button(x, y, -1))
 save("mouse_right", lambda x, y: button(x, y, 1))
+save("mouse_left_drag", lambda x, y: button(x, y, -1) | arrows(x, y))

@@ -202,32 +202,36 @@ impl OfferDraft {
 }
 
 impl TradeDialog {
-    /// Follows the pointer over the proposer's hand, carries out the trade click made this
-    /// frame and returns the action it asks the game for, if any.
+    /// Carries out the trade click made this frame, or the click on `card` of the hand, and
+    /// returns the action it asks the game for, if any.
     pub(super) fn update(
         &mut self,
         state: &GameState,
         seat: LocalSeat,
         input: &Input,
+        card: Option<CardId>,
     ) -> Option<Action> {
         if let Self::Building(draft) = self {
-            draft.give.hover(state, input);
             if let Some(point) = lowering_at(state, input, HEIGHT) {
                 draft.lower_at(point);
             }
         }
-        let click = self.click(state, input)?;
+        let click = self.click(state, input, card)?;
         self.clicked(state, seat, click)
     }
 
-    /// The click made this frame: a HUD element, or a press on a card of the hand.
-    fn click(&self, state: &GameState, input: &Input) -> Option<TradeClick> {
+    /// The click made this frame: a HUD element, or `card` of the hand.
+    fn click(&self, state: &GameState, input: &Input, card: Option<CardId>) -> Option<TradeClick> {
         let hud =
             TradeClick::all(state.players().len()).find(|click| input.hud_clicked(&click.id()));
-        hud.or_else(|| match self {
-            Self::Building(draft) => draft.give.pressed(state, input).map(TradeClick::Card),
-            _ => None,
-        })
+        hud.or_else(|| self.card_click(card?))
+    }
+
+    /// The click on `card` of the hand, which takes only resources and only while the
+    /// proposer builds an offer.
+    fn card_click(&self, card: CardId) -> Option<TradeClick> {
+        let picks = matches!(self, Self::Building(_)) && card.is_resource();
+        picks.then_some(TradeClick::Card(card))
     }
 
     /// Carries out `click` and returns the action it asks the game for, if any. The dialog
@@ -306,18 +310,13 @@ impl TradeDialog {
 
     /// The only hand the open dialog shows: the proposer's while building or choosing, the
     /// answering player's while they answer, and none while the screen changes hands.
-    pub(super) fn hand(
-        &self,
-        state: &GameState,
-        seat: LocalSeat,
-        viewport: UiRect,
-    ) -> Option<DialogHand> {
+    pub(super) fn hand(&self, state: &GameState, seat: LocalSeat) -> Option<DialogHand> {
         let mut dialog = self.clone();
         dialog.follow(state, seat);
-        let hand_of = |player| TradeHand::new(player).shown(state, viewport);
+        let hand_of = |player| TradeHand::new(player).shown();
         match dialog {
             Self::Closed => None,
-            Self::Building(draft) => Some(DialogHand::Shown(draft.give.shown(state, viewport))),
+            Self::Building(draft) => Some(DialogHand::Shown(draft.give.shown())),
             Self::Choosing => Some(DialogHand::Shown(hand_of(state.active_player()))),
             Self::Responding { player } => Some(DialogHand::Shown(hand_of(player))),
             Self::PassTo { .. } | Self::PassBack => Some(DialogHand::Covered),
