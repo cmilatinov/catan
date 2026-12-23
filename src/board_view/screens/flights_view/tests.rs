@@ -9,7 +9,8 @@ use crate::board_view::hand_motion::ShownHand;
 use crate::board_view::local_seat::LocalSeat;
 use crate::board_view::player_trade::TradeDialog;
 use crate::board_view::robber::RobberDialog;
-use crate::board_view::screens::{hand_layout, play, Dialogs, TurnView};
+use crate::board_view::screens::turn::hand_layout;
+use crate::board_view::screens::{play, Dialogs, TurnView};
 use crate::board_view::test_games::after_setup;
 use crate::rules::{Event, PlayerId};
 

@@ -219,21 +219,21 @@ impl BankTrade {
 }
 
 impl BankDialog {
-    /// Follows the pointer over the hand, carries out the bank click made this frame and
+    /// Carries out the bank click made this frame, or the click on `card` of the hand, and
     /// returns the action it asks the game for, if any.
     pub(super) fn update(
         &mut self,
         state: &GameState,
         seat: LocalSeat,
         input: &Input,
+        card: Option<CardId>,
     ) -> Option<Action> {
         if let Self::Open(draft) = self {
-            draft.give.hover(state, input);
             if let Some(point) = lowering_at(state, input, HEIGHT) {
                 draft.lower_at(state, point);
             }
         }
-        let click = self.click(state, input)?;
+        let click = self.click(input, card)?;
         self.clicked(state, seat, click)
     }
 
@@ -246,13 +246,17 @@ impl BankDialog {
         }
     }
 
-    /// The click made this frame: a HUD element, or a press on a card of the hand.
-    fn click(&self, state: &GameState, input: &Input) -> Option<BankClick> {
+    /// The click made this frame: a HUD element, or `card` of the hand.
+    fn click(&self, input: &Input, card: Option<CardId>) -> Option<BankClick> {
         let hud = BankClick::all().find(|click| input.hud_clicked(&click.id()));
-        hud.or_else(|| match self {
-            Self::Open(draft) => draft.give.pressed(state, input).map(BankClick::Card),
-            Self::Closed => None,
-        })
+        hud.or_else(|| self.card_click(card?))
+    }
+
+    /// The click on `card` of the hand, which takes only resources and only while the dialog
+    /// is open.
+    fn card_click(&self, card: CardId) -> Option<BankClick> {
+        let picks = matches!(self, Self::Open(_)) && card.is_resource();
+        picks.then_some(BankClick::Card(card))
     }
 
     fn clicked(&mut self, state: &GameState, seat: LocalSeat, click: BankClick) -> Option<Action> {
@@ -271,10 +275,10 @@ impl BankDialog {
     }
 
     /// The hand the open dialog picks cards from.
-    pub(super) fn hand(&self, state: &GameState, viewport: UiRect) -> Option<DialogHand> {
+    pub(super) fn hand(&self, state: &GameState) -> Option<DialogHand> {
         match self {
             Self::Open(draft) if state.phase() == Phase::Main => {
-                Some(DialogHand::Shown(draft.give.shown(state, viewport)))
+                Some(DialogHand::Shown(draft.give.shown()))
             }
             Self::Open(_) | Self::Closed => None,
         }

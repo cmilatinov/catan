@@ -1,8 +1,8 @@
 use super::*;
 use calyx_engine::ui::UiSize;
 
-use crate::board_view::hand::CardFace;
-use crate::board_view::screens::{self, HudPointer};
+use crate::board_view::hand::{self, CardFace, HandLayout};
+use crate::board_view::screens::{self, hand_area};
 use crate::board_view::trade_tabs::dialog_place;
 use crate::rules::{PlayerColor, Seed, SetupStep};
 
@@ -11,8 +11,7 @@ const HOT_SEAT: LocalSeat = LocalSeat::HotSeat;
 impl TradeDialog {
     /// The only hand the dialog shows, if any.
     fn shown_hand(&self, state: &GameState) -> Option<PlayerId> {
-        let viewport = viewport();
-        match self.hand(state, HOT_SEAT, viewport) {
+        match self.hand(state, HOT_SEAT) {
             Some(DialogHand::Shown(shown)) => Some(shown.player),
             Some(DialogHand::Covered) | None => None,
         }
@@ -102,7 +101,7 @@ fn viewport() -> UiRect {
 /// its left edge where no other card covers it, the way a player's click reaches the
 /// dialog. Returns the card clicked.
 fn click_card(dialog: &mut TradeDialog, state: &mut GameState, resource: Resource) -> CardId {
-    let layout = draft(dialog).give.layout(state, viewport());
+    let layout = hand_of(dialog, state);
     let card = layout
         .cards
         .iter()
@@ -120,7 +119,7 @@ fn click_card(dialog: &mut TradeDialog, state: &mut GameState, resource: Resourc
 
 /// Clicks the given card `card` of the proposer's hand again, where it is raised.
 fn click_given(dialog: &mut TradeDialog, state: &mut GameState, card: CardId) {
-    let layout = draft(dialog).give.layout(state, viewport());
+    let layout = hand_of(dialog, state);
     let placed = layout
         .cards
         .iter()
@@ -136,15 +135,21 @@ fn click_given(dialog: &mut TradeDialog, state: &mut GameState, card: CardId) {
 }
 
 fn click_at(dialog: &mut TradeDialog, state: &mut GameState, x: f32, y: f32) {
-    let pointer = HudPointer {
-        viewport: viewport(),
-        at: UiPoint::new(x, y),
-    };
-    let card = draft(dialog)
-        .give
-        .card_at(state, &pointer)
+    let card = hand_of(dialog, state)
+        .card_at(UiPoint::new(x, y))
         .expect("the click lands on a card");
+    let click = dialog.card_click(card);
+    assert_eq!(click, Some(TradeClick::Card(card)));
     dialog.handle(state, TradeClick::Card(card));
+}
+
+/// The hand the dialog shows, with the cards given raised.
+fn hand_of(dialog: &TradeDialog, state: &GameState) -> HandLayout {
+    let Some(DialogHand::Shown(picked)) = dialog.hand(state, HOT_SEAT) else {
+        panic!("the dialog shows a hand");
+    };
+    let cards = hand::cards_of(state, picked.player);
+    picked.mark(hand::layout(&cards, hand_area(viewport()), None))
 }
 
 /// Right clicks the middle of `resource`'s card in the row at `at`.

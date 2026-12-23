@@ -36,12 +36,9 @@ fn session<R>(table: &mut Table, write: impl FnOnce(&mut BoardSession) -> R) -> 
 
 /// The discarding hand's layout, if one is open.
 fn layout(table: &mut Table) -> Option<hand::HandLayout> {
-    session(table, |session| {
-        let dialog = session.robber.dialog();
-        match dialog.hand(&session.state, session.seat, viewport())? {
-            DialogHand::Shown(shown) => Some(shown.layout),
-            DialogHand::Covered => None,
-        }
+    session(table, |session| match session.dialog_hand()? {
+        DialogHand::Shown(_) => Some(session.hand_on_screen(viewport())?.layout),
+        DialogHand::Covered => None,
     })
 }
 

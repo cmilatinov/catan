@@ -1,8 +1,8 @@
 use super::*;
 use calyx_engine::ui::UiSize;
 
-use crate::board_view::hand::CardFace;
-use crate::board_view::screens::HudPointer;
+use crate::board_view::hand::{self, CardFace, HandLayout};
+use crate::board_view::screens::hand_area;
 use crate::board_view::test_games::{after_setup, play_until};
 
 impl BankDialog {
@@ -69,23 +69,30 @@ fn viewport() -> UiRect {
 /// Clicks the first card of `resource` in the hand that is not given yet, near its left
 /// edge where no other card covers it, the way a player's click reaches the dialog.
 fn click_card(dialog: &mut BankDialog, state: &mut GameState, resource: Resource) {
-    let layout = draft(dialog).give.layout(state, viewport());
+    let layout = hand_of(dialog, state);
     let card = layout
         .cards
         .iter()
         .find(|card| card.id.face == CardFace::Resource(resource) && !card.selected)
         .copied()
         .expect("a card of the resource not given yet");
-    let pointer = HudPointer {
-        viewport: viewport(),
-        at: UiPoint::new(
-            card.rect.min.x + 6.0,
-            (card.rect.min.y + card.rect.max.y) * 0.5,
-        ),
-    };
-    let clicked = draft(dialog).give.card_at(state, &pointer);
-    assert_eq!(clicked, Some(card.id));
+    let at = UiPoint::new(
+        card.rect.min.x + 6.0,
+        (card.rect.min.y + card.rect.max.y) * 0.5,
+    );
+    assert_eq!(layout.card_at(at), Some(card.id));
+    let click = dialog.card_click(card.id);
+    assert_eq!(click, Some(BankClick::Card(card.id)));
     dialog.handle(state, BankClick::Card(card.id));
+}
+
+/// The active player's hand as the dialog shows it.
+fn hand_of(dialog: &BankDialog, state: &GameState) -> HandLayout {
+    let Some(DialogHand::Shown(picked)) = dialog.hand(state) else {
+        panic!("the dialog shows a hand to give from");
+    };
+    let cards = hand::cards_of(state, picked.player);
+    picked.mark(hand::layout(&cards, hand_area(viewport()), None))
 }
 
 #[test]

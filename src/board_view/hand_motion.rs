@@ -10,7 +10,10 @@ use calyx_engine::ui::{UiPoint, UiRect, UiSize};
 
 use crate::rules::PlayerId;
 
-use super::hand::{self, CardId, CardPlacement, CardPose, DrawnCard, HandLayout, REFERENCE_HEIGHT};
+use super::hand::{
+    self, CardId, CardPlacement, CardPose, DrawnCard, HandLayout, Selection, REFERENCE_HEIGHT,
+};
+use super::hand_order::KeptCards;
 use super::spring::{Spring, SpringKind, SpringTarget};
 
 /// How a card moves within the hand.
@@ -44,11 +47,29 @@ pub(super) struct ShownHand {
     pub(super) layout: HandLayout,
 }
 
+/// A hand a dialog shows to pick resource cards from or to look at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PickedHand {
+    pub(super) player: PlayerId,
+    /// The cards picked so far.
+    pub(super) selection: Selection,
+}
+
+impl PickedHand {
+    /// `layout` with the picked cards raised and the development cards, which no dialog
+    /// takes, dimmed.
+    pub(super) fn mark(&self, layout: HandLayout) -> HandLayout {
+        layout
+            .selecting(&self.selection)
+            .dimming(CardId::is_resource)
+    }
+}
+
 /// What an open dialog does with the hand.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum DialogHand {
-    /// It shows this hand to pick cards from or to look at.
-    Shown(ShownHand),
+    /// It shows this hand.
+    Shown(PickedHand),
     /// It hides every hand while the screen passes to another player.
     Covered,
 }
@@ -78,33 +99,33 @@ impl HandMotion {
         placed.map(CardPlacement::pose)
     }
 
-    /// Sends the cards that are no longer in `hand`, the cards the player on the screen has
-    /// now, to the table. The rest keep moving under their new ids.
-    pub(super) fn keep(&mut self, hand: &[CardId]) {
-        while let Some(index) = self.surplus(hand) {
-            self.leaving.push(self.cards.remove(index));
-        }
-        let faces = self.cards.iter().map(|card| card.target.id.face);
-        let ids = hand::numbered(faces);
-        for (card, id) in self.cards.iter_mut().zip(ids) {
-            card.target.id = id;
-        }
+    /// Whether the hand on the screen has cards to arrange.
+    pub(super) fn arrangeable(&self) -> bool {
+        let shown = self.shown.as_ref();
+        shown.is_some_and(|shown| shown.layout.cards.len() > 1)
     }
 
-    /// The card to send away first, if there are more of its face than `hand` holds: the
-    /// one the player held or selected, or else the last copy.
-    fn surplus(&self, hand: &[CardId]) -> Option<usize> {
-        let count = |face| hand.iter().filter(|card| card.face == face).count();
-        let drawn = |face| {
-            let same = self.cards.iter().filter(|card| card.target.id.face == face);
-            same.count()
-        };
+    /// The cards the player held or picked when the hand was last shown.
+    pub(super) fn offered(&self) -> Vec<CardId> {
         self.cards
             .iter()
-            .enumerate()
-            .filter(|(_, card)| drawn(card.target.id.face) > count(card.target.id.face))
-            .max_by_key(|(_, card)| (card.target.held, card.target.selected))
-            .map(|(index, _)| index)
+            .filter(|card| card.target.held || card.target.selected)
+            .map(|card| card.target.id)
+            .collect()
+    }
+
+    /// Sends the cards of the hand on the screen that are not in `kept` to the table. The
+    /// rest keep moving under their new ids.
+    pub(super) fn keep(&mut self, kept: &KeptCards) {
+        for mut card in std::mem::take(&mut self.cards) {
+            match kept.now(card.target.id) {
+                Some(id) => {
+                    card.target.id = id;
+                    self.cards.push(card);
+                }
+                None => self.leaving.push(card),
+            }
+        }
     }
 
     /// Moves the cards towards `shown` in `viewport`, without the cards `awaited` that are
