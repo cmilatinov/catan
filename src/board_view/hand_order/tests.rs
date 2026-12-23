@@ -149,6 +149,15 @@ fn a_card_in_the_players_hand_is_the_last_of_its_kind_to_leave() {
 }
 
 #[test]
+fn a_sorted_hand_has_its_kinds_together_behind_the_development_cards() {
+    let monopoly = development(DevelopmentCard::Monopoly, 0);
+    let mut order = order_of(&[monopoly, knight(0), sheep(0), wood(0), sheep(1), wood(1)]);
+    order.sort();
+    let sorted = [knight(0), monopoly, wood(0), wood(1), sheep(0), sheep(1)];
+    assert_eq!(order.cards, sorted);
+}
+
+#[test]
 fn every_player_keeps_their_own_order() {
     let mut state = after_setup(7);
     let (first, second) = (PlayerId(0), PlayerId(1));

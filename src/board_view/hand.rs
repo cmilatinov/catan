@@ -41,6 +41,22 @@ impl CardFace {
         self == other || (knight(self) && knight(other))
     }
 
+    /// The place of this kind of card in a sorted hand.
+    pub(super) fn rank(self) -> usize {
+        match self {
+            Self::Development(DevelopmentCard::Knight(_)) => 0,
+            Self::Development(DevelopmentCard::RoadBuilding) => 1,
+            Self::Development(DevelopmentCard::YearOfPlenty) => 2,
+            Self::Development(DevelopmentCard::Monopoly) => 3,
+            Self::Development(DevelopmentCard::VictoryPoint) => 4,
+            Self::Resource(Resource::Wood) => 5,
+            Self::Resource(Resource::Wheat) => 6,
+            Self::Resource(Resource::Sheep) => 7,
+            Self::Resource(Resource::Brick) => 8,
+            Self::Resource(Resource::Stone) => 9,
+        }
+    }
+
     fn is_development(self) -> bool {
         matches!(self, Self::Development(_))
     }

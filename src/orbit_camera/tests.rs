@@ -1,4 +1,6 @@
-use super::ComponentOrbitCamera;
+use super::{pan_drag, ComponentOrbitCamera};
+use calyx_engine::input::{Input, InputState};
+use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Sense, Vec2};
 use nalgebra_glm::{vec3, Vec3};
 
 const EPS: f32 = 1e-4;
@@ -154,4 +156,97 @@ fn the_drift_stays_near_where_the_camera_was() {
     assert!(turns.iter().all(|turn| turn.abs() <= super::DRIFT_REACH));
     assert!(turns.iter().any(|&turn| turn > 20.0));
     assert!(turns.iter().any(|&turn| turn < -20.0));
+}
+
+#[test]
+fn a_pan_moves_the_view_with_the_pointer_and_leaves_the_angle_alone() {
+    let mut rig = rig();
+    let before = rig.camera_transform();
+    // At yaw 0 the camera looks along +Z, so the table goes right when the view goes left.
+    rig.pan(0.1, 0.0);
+    let moved = rig.camera_position() - before.position;
+    let right = before.right();
+    assert_close(moved, right * -(0.1 * 10.0 * rig.pan_sensitivity));
+    assert_close(rig.camera_transform().forward(), before.forward());
+
+    // Dragging down brings the far side of the table nearer.
+    let sideways = rig.camera_position();
+    rig.pan(0.0, 0.1);
+    let moved = rig.camera_position() - sideways;
+    assert!(moved.z > 0.0 && moved.x.abs() < EPS && moved.y.abs() < EPS);
+}
+
+#[test]
+fn a_pan_stays_within_its_limit() {
+    let mut rig = rig();
+    rig.max_pan = 3.0;
+    for _ in 0..20 {
+        rig.pan(0.5, -0.5);
+    }
+    assert!((rig.pan.magnitude() - 3.0).abs() < EPS);
+    rig.pan(-0.1, 0.0);
+    assert!(rig.pan.magnitude() < 3.0, "it comes back at once");
+}
+
+#[test]
+fn a_zoom_keeps_the_point_the_camera_looks_at() {
+    let mut rig = rig();
+    rig.pan(0.1, 0.2);
+    let focus = rig.focus();
+    rig.zoom(40.0);
+    assert_close(rig.focus(), focus);
+}
+
+#[test]
+fn a_drifting_camera_returns_to_the_target() {
+    let mut rig = rig();
+    rig.pan(0.2, 0.2);
+    rig.drifting = true;
+    rig.pan(0.2, 0.2);
+    for _ in 0..200 {
+        rig.advance_drift(0.05);
+    }
+    assert!(rig.pan.magnitude() < EPS);
+}
+
+#[test]
+fn only_the_middle_button_pans() {
+    for (button, pans) in [
+        (PointerButton::Middle, true),
+        (PointerButton::Secondary, false),
+        (PointerButton::Primary, false),
+    ] {
+        let context = egui::Context::default();
+        let mut state = InputState::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(200.0, 100.0));
+        let mut frame = |event: Event| {
+            context.begin_pass(RawInput {
+                screen_rect: Some(screen),
+                events: vec![event],
+                ..Default::default()
+            });
+            let panned = egui::CentralPanel::default().show(&context, |ui| {
+                let surface = ui.interact(screen, ui.id().with("game"), Sense::click_and_drag());
+                pan_drag(&Input::from_ctx(&context, Some(&surface), &mut state, true))
+            });
+            let _ = context.end_pass();
+            panned.inner
+        };
+        let start = Pos2::new(50.0, 50.0);
+        frame(Event::PointerMoved(start));
+        frame(Event::PointerButton {
+            pos: start,
+            button,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        });
+        frame(Event::PointerMoved(Pos2::new(70.0, 50.0)));
+        let panned = frame(Event::PointerMoved(Pos2::new(90.0, 60.0)));
+        let expected = if pans {
+            Vec2::new(0.1, 0.05)
+        } else {
+            Vec2::ZERO
+        };
+        assert!((panned - expected).length() < EPS, "{button:?}: {panned:?}");
+    }
 }

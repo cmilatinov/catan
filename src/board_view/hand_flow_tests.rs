@@ -9,12 +9,13 @@ use super::moves::Move;
 
 use super::bank_trade::BANK_OPEN;
 use super::player_trade::TRADE_OPEN;
+use super::screens::SORT_HAND;
 use super::test_games::{after_setup, play_until};
 use super::test_table::Table;
 use super::BoardSession;
 use crate::rules::{
-    Action, DevelopmentCard, GameState, Knight, Phase, PlayerId, Resource, ResourceCounts,
-    RobberStep,
+    Action, DevelopmentCard, GameState, Knight, Phase, PlanePoint, PlayerId, Resource,
+    ResourceCounts, RobberStep,
 };
 
 fn viewport() -> UiRect {
@@ -124,6 +125,28 @@ fn dragging_a_card_sideways_moves_it_and_opens_a_space_on_the_way() {
     assert_eq!(faces(&mut table), arranged);
     assert!(layout(&mut table).cards.iter().all(|card| !card.held));
     assert_eq!(table.game().unwrap().phase(), Phase::Main, "nothing played");
+}
+
+#[test]
+fn the_sort_button_puts_an_arranged_hand_back_in_order() {
+    let mut table = table_of(dealt_game(), LocalSeat::HotSeat);
+    let sorted = faces(&mut table);
+    move_card(&mut table, 5, 2);
+    move_card(&mut table, 0, 1);
+    assert_ne!(faces(&mut table), sorted);
+    table.click(SORT_HAND);
+    assert_eq!(faces(&mut table), sorted);
+}
+
+#[test]
+fn a_moved_view_keeps_the_table_under_the_pointer() {
+    let mut table = table_of(dealt_game(), LocalSeat::HotSeat);
+    let middle = PlanePoint::new(0.0, 0.0);
+    let before = table.on_screen(middle);
+    let drag = egui::vec2(90.0, 60.0);
+    table.pan_view(drag);
+    let moved = table.on_screen(middle) - before;
+    assert!((moved - drag).length() < 20.0, "{moved:?} after {drag:?}");
 }
 
 #[test]

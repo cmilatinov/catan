@@ -81,7 +81,7 @@ use pieces::{pick_pointer, BoardPieces, Placement, PLACE_ACTION};
 use played_card::{Play, PlayedCards};
 use player_trade::TradeDialog;
 use robber::{pick_tile, RobberDialog, RobberFlow};
-use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, CLOSE_GAME, LEAVE_ONLINE};
+use screens::{Dialogs, HudPointer, HudSpot, TurnCommand, CLOSE_GAME, LEAVE_ONLINE, SORT_HAND};
 use upcoming::Upcoming;
 
 const TILE_RADIUS: f32 = 1.25;
@@ -207,6 +207,9 @@ impl BoardSession {
     /// While the dice tumble nothing else takes input. While the cards dialog is open, the
     /// robber is out or a trade is open, only that dialog takes input.
     fn take_input(&mut self, view: &mut BoardView<'_>, board: GameObject, input: &Input) {
+        if input.hud_clicked(SORT_HAND) {
+            self.sort_hand();
+        }
         let hand = self.update_hand(view, input);
         self.spot = HudPointer::of(input).and_then(|pointer| HudSpot::at(&self.state, &pointer));
         if self.throwing() || hand == HandInput::Dragging {
@@ -393,6 +396,13 @@ impl BoardSession {
         let cards = self.orders.cards(&self.state, player);
         if let Some(place) = hand::landing(&cards, screens::hand_area(viewport), held) {
             self.orders.arrange(player, held.id, place);
+        }
+    }
+
+    /// Sorts the hand on the screen.
+    fn sort_hand(&mut self) {
+        if let Some(player) = self.player_on_screen() {
+            self.orders.sort(player);
         }
     }
 

@@ -23,8 +23,8 @@ use super::hand::CardId;
 use super::hand_motion::DialogHand;
 use super::local_seat::LocalSeat;
 use super::screens::{
-    dialog_title, handover, player_label, FooterAction, ResourceRow, RowCards, Screen,
-    BUTTON_HEIGHT, DIALOG_PADDING,
+    color_swatch, dialog_title, handover, player_label, ButtonRole, FooterAction, ResourceRow,
+    RowCards, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
 };
 use super::style::{CAPTION, LABEL, NOTE};
 use super::trade_hand::TradeHand;
@@ -41,6 +41,16 @@ const ROW_TOP: f32 = 78.0;
 const STATUS_TOP: f32 = 140.0;
 const BUTTON_TOP: f32 = 172.0;
 const HEIGHT: f32 = BUTTON_TOP + BUTTON_HEIGHT + DIALOG_PADDING;
+
+/// The players to trade with: a button for each, side by side, with their answer below it.
+const PARTNER_TOP: f32 = STATUS_TOP + 6.0;
+const PARTNER_GAP: f32 = 16.0;
+const PARTNER_SWATCH: f32 = 12.0;
+const PARTNER_SWATCH_GAP: f32 = 8.0;
+const ANSWER_TOP: f32 = PARTNER_TOP + BUTTON_HEIGHT + 4.0;
+const ANSWER_HEIGHT: f32 = 20.0;
+const CHOOSE_BUTTON_TOP: f32 = ANSWER_TOP + ANSWER_HEIGHT + 14.0;
+const CHOOSE_HEIGHT: f32 = CHOOSE_BUTTON_TOP + BUTTON_HEIGHT + DIALOG_PADDING;
 
 /// The row that counts the cards picked from the hand to give. A left click on one of its
 /// cards picks one more card of that resource from the hand, and a right click takes one
@@ -483,15 +493,15 @@ fn response_footer(
     screen.footer(WIDTH, BUTTON_TOP, &[], &actions);
 }
 
-/// The proposer's pick: the offer as cards, every answer, and a button to trade with each
-/// player who accepted.
+/// The proposer's pick: the offer as cards, and every other player with their answer, who can
+/// be picked once they accepted.
 fn choose_view(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
     offer: &TradeOffer,
 ) -> UiNodeHandle {
-    let mut screen = dialog_screen(ui, viewport, state);
+    let mut screen = trade_screen(ui, viewport, state, CHOOSE_HEIGHT);
     let title = format!(
         "{} picks a trade partner",
         player_label(state, offer.proposer)
@@ -500,36 +510,68 @@ fn choose_view(
     headers(&mut screen, "You give", "You get");
     screen.offer_cards(GIVE_AT, CARD_WIDTH, offer.give);
     screen.offer_cards(WANT_AT, CARD_WIDTH, offer.want);
-    screen.text(status_line(), accepted_note(state), NOTE);
+    for partner in partners(state, offer) {
+        partner_button(&mut screen, state, &partner);
+    }
     let withdraw = FooterAction::destructive("Withdraw", Some(TradeClick::Withdraw.id()));
-    let mut actions = vec![withdraw];
-    actions.extend(partner_actions(state, offer));
-    screen.footer(WIDTH, BUTTON_TOP, &[], &actions);
+    screen.footer(WIDTH, CHOOSE_BUTTON_TOP, &[], &[withdraw]);
     screen.root
 }
 
-/// One button per other player: their answer, then at the end a pick for each who accepted.
-fn partner_actions(state: &GameState, offer: &TradeOffer) -> Vec<FooterAction> {
-    let mut others: Vec<PlayerId> = (0..state.players().len())
-        .map(PlayerId::from_index)
-        .filter(|&player| player != offer.proposer)
-        .collect();
-    others.sort_by_key(|&player| state.check_confirm(player).is_ok());
-    others
-        .into_iter()
-        .map(|player| partner_action(state, player))
+/// A player the proposer may trade with, in the row of the pick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Partner {
+    player: PlayerId,
+    /// The left edge and the width of their part of the row.
+    left: f32,
+    width: f32,
+}
+
+/// Every other player in turn order from the proposer, each with an equal part of the row. The
+/// answers never move anyone: a player who accepts just as the proposer clicks would otherwise
+/// take the place of the one they meant.
+fn partners(state: &GameState, offer: &TradeOffer) -> Vec<Partner> {
+    let count = state.players().len();
+    let others = count - 1;
+    let gaps = PARTNER_GAP * others.saturating_sub(1) as f32;
+    let width = (WIDTH - 2.0 * DIALOG_PADDING - gaps) / others as f32;
+    (0..others)
+        .map(|slot| Partner {
+            player: PlayerId::from_index((offer.proposer.index() + 1 + slot) % count),
+            left: DIALOG_PADDING + (width + PARTNER_GAP) * slot as f32,
+            width,
+        })
         .collect()
 }
 
-fn partner_action(state: &GameState, player: PlayerId) -> FooterAction {
-    let name = player_label(state, player);
-    let label = match state.trade_answers().get(&player) {
-        Some(TradeAnswer::Accept) => format!("Trade with {name}"),
-        Some(TradeAnswer::Decline) => format!("{name} declined"),
-        None => format!("{name} · waiting"),
-    };
+/// `partner`'s color, a button with their name and their answer below it.
+fn partner_button(screen: &mut Screen<'_>, state: &GameState, partner: &Partner) {
+    let player = partner.player;
+    let swatch_top = PARTNER_TOP + (BUTTON_HEIGHT - PARTNER_SWATCH) * 0.5;
+    let swatch = [partner.left, swatch_top, PARTNER_SWATCH, PARTNER_SWATCH];
+    screen.panel(swatch, color_swatch(state.player(player).color));
+    let indent = PARTNER_SWATCH + PARTNER_SWATCH_GAP;
+    let (left, width) = (partner.left + indent, partner.width - indent);
+    let id = pick_id(state, player);
+    let button = [left, PARTNER_TOP, width, BUTTON_HEIGHT];
+    let role = ButtonRole::Choice { chosen: false };
+    screen.button(button, &player_label(state, player), id.as_deref(), role);
+    let answer = [left, ANSWER_TOP, width, ANSWER_HEIGHT];
+    screen.centred_text(answer, answer_note(state, player), CAPTION);
+}
+
+/// The id a click on `player` takes, once the proposer may trade with them.
+fn pick_id(state: &GameState, player: PlayerId) -> Option<String> {
     let pickable = state.check_confirm(player).is_ok();
-    FooterAction::primary(label, pickable.then(|| TradeClick::Partner(player).id()))
+    pickable.then(|| TradeClick::Partner(player).id())
+}
+
+fn answer_note(state: &GameState, player: PlayerId) -> &'static str {
+    match state.trade_answers().get(&player) {
+        Some(TradeAnswer::Accept) => "Accepted",
+        Some(TradeAnswer::Decline) => "Declined",
+        None => "Waiting",
+    }
 }
 
 fn headers(screen: &mut Screen<'_>, left: &str, right: &str) {

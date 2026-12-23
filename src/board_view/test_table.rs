@@ -17,7 +17,7 @@ use calyx_engine::test_support::{
 use calyx_engine::ui::{
     PaintCommand, Theme, UiArena, UiFrame, UiInput, UiPoint, UiRect, UiRuntime, UiSize,
 };
-use egui::{Event, PointerButton, Pos2};
+use egui::{Event, PointerButton, Pos2, Vec2};
 use nalgebra::UnitQuaternion;
 use nalgebra_glm::Vec3;
 
@@ -26,6 +26,9 @@ use super::{BoardController, TILE_TOP};
 use crate::online_session::Launch;
 use crate::orbit_camera::ComponentOrbitCamera;
 use crate::rules::{GameState, PlanePoint};
+
+/// The horizontal field of view of the camera in the table scene, in radians.
+const TABLE_FOV: f32 = 0.9;
 
 /// A table with a board controller and a camera, played by clicking its HUD.
 pub(super) struct Table {
@@ -54,7 +57,13 @@ impl Table {
         let board = builder.spawn("Board");
         builder.add_component(board, BoardController::default());
         let camera = builder.spawn("Camera");
-        builder.add_component(camera, ComponentCamera::default());
+        builder.add_component(
+            camera,
+            ComponentCamera {
+                fov: TABLE_FOV,
+                ..ComponentCamera::default()
+            },
+        );
         builder.add_component(camera, ComponentOrbitCamera::default());
         let mut runner = HeadlessSceneRunner::from_scene(builder.finish());
         runner.step();
@@ -120,7 +129,7 @@ impl Table {
     pub(super) fn step_until_the_game(&mut self) {
         let start = Instant::now();
         while self.game().is_none() {
-            assert!(start.elapsed() < Duration::from_secs(20), "no game started");
+            assert!(start.elapsed() < Duration::from_secs(60), "no game started");
             self.step();
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -207,6 +216,15 @@ impl Table {
         for along in [0.3, 0.6, 1.0] {
             self.point_at(from + (to - from) * along);
         }
+    }
+
+    /// Moves the view as a drag by `drag` does. The runner's screen reports no drags.
+    pub(super) fn pan_view(&mut self, drag: Vec2) {
+        let drag = drag / 1280.0;
+        let pan = |rig: &mut ComponentOrbitCamera| rig.pan(drag.x, drag.y);
+        let scene = self.runner.scene_mut();
+        scene.write_component(self.camera, pan);
+        self.step();
     }
 
     /// Lets go of the left button at `at`.

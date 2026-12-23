@@ -42,6 +42,11 @@ impl HandOrders {
     pub(super) fn arrange(&mut self, player: PlayerId, card: CardId, place: usize) {
         self.orders.entry(player).or_default().arrange(card, place);
     }
+
+    /// Puts the cards of `player`'s hand of one kind together, the kinds in a fixed order.
+    pub(super) fn sort(&mut self, player: PlayerId) {
+        self.orders.entry(player).or_default().sort();
+    }
 }
 
 /// What the player does with the cards of their hand as it changes, which decides the copies
@@ -159,6 +164,10 @@ impl HandOrder {
         let last = self.cards.iter().rposition(group).unwrap_or(from);
         self.cards.remove(from);
         self.cards.insert(place.clamp(first, last), card);
+    }
+
+    fn sort(&mut self) {
+        self.cards.sort_by_key(|card| card.face.rank());
     }
 }
 

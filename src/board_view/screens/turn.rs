@@ -23,9 +23,13 @@ use super::{
 
 const ROLL: &str = "catan-roll";
 const END_TURN: &str = "catan-end-turn";
+/// The button that sorts the hand on the screen.
+pub(in super::super) const SORT_HAND: &str = "catan-sort-hand";
 
 const PHASE_WIDTH: f32 = 130.0;
 const PHASE_HEIGHT: f32 = 48.0;
+const SORT_WIDTH: f32 = 110.0;
+const SORT_GAP: f32 = 8.0;
 /// The widest a prompt gets. A longer one ends in an ellipsis.
 const PROMPT_MAX_WIDTH: f32 = 345.0;
 const PROMPT_HEIGHT: f32 = 36.0;
@@ -41,6 +45,11 @@ const DISCARD_HINT: Hint = Hint {
 const ARRANGE_HINT: Hint = Hint {
     button: MouseButton::LeftDrag,
     action: "Arrange hand",
+};
+/// What dragging with the wheel pressed does.
+const MOVE_VIEW_HINT: Hint = Hint {
+    button: MouseButton::MiddleDrag,
+    action: "Move view",
 };
 
 /// A turn button the player clicked.
@@ -81,6 +90,14 @@ fn phase_rect(viewport: UiRect) -> UiRect {
         viewport.height() / scale - MARGIN - PHASE_HEIGHT,
     );
     UiRect::from_min_size(min, UiSize::new(PHASE_WIDTH, PHASE_HEIGHT))
+}
+
+/// Where the button that sorts the hand sits in `viewport`, in HUD units: left of the phase
+/// button.
+fn sort_rect(viewport: UiRect) -> UiRect {
+    let phase = phase_rect(viewport);
+    let min = UiPoint::new(phase.min.x - SORT_GAP - SORT_WIDTH, phase.min.y);
+    UiRect::from_min_size(min, UiSize::new(SORT_WIDTH, PHASE_HEIGHT))
 }
 
 /// Where the prompt line may be in `viewport`, in HUD units: above the phase button, clear
@@ -133,7 +150,11 @@ impl HudPointer {
 /// on the screen at `seat`, so a click there is not a board pick.
 pub(super) fn on_hud(viewport: UiRect, state: &GameState, seat: LocalSeat, point: UiPoint) -> bool {
     let scale = hud_scale(viewport);
-    let panels = [phase_rect(viewport), prompt_area(viewport)];
+    let panels = [
+        phase_rect(viewport),
+        sort_rect(viewport),
+        prompt_area(viewport),
+    ];
     panels
         .into_iter()
         .any(|panel| scaled(panel, scale).contains(point))
@@ -225,10 +246,19 @@ pub(super) fn controls(
     if !prompt.is_empty() {
         prompt_line(&mut screen, viewport, prompt);
     }
+    let corner = hint_corner(viewport);
     if turn.hand.arrangeable() {
-        screen.hint_box(hint_corner(viewport), &[ARRANGE_HINT]);
+        sort_button(&mut screen, viewport);
+        screen.hint_box(corner, &[ARRANGE_HINT, MOVE_VIEW_HINT]);
+    } else {
+        screen.hint_box(corner, &[MOVE_VIEW_HINT]);
     }
     screen.root
+}
+
+fn sort_button(screen: &mut Screen<'_>, viewport: UiRect) {
+    let rect = corners(sort_rect(viewport));
+    screen.button(rect, "Sort hand", Some(SORT_HAND), ButtonRole::Secondary);
 }
 
 /// The bottom left of the box of hints in `viewport`, in HUD units: the bottom left corner,
@@ -273,7 +303,9 @@ pub(super) fn discard_controls(
     let role = ButtonRole::Primary;
     screen.button(corners(button), &discard.label(), id, role);
     prompt_line(&mut screen, viewport, discard.prompt());
-    screen.hint_box(hint_corner(viewport), &[DISCARD_HINT, ARRANGE_HINT]);
+    sort_button(&mut screen, viewport);
+    let hints = [DISCARD_HINT, ARRANGE_HINT, MOVE_VIEW_HINT];
+    screen.hint_box(hint_corner(viewport), &hints);
     screen.root
 }
 

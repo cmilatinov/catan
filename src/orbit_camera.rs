@@ -1,5 +1,5 @@
-//! The table camera: orbits the table centre with a right-drag and zooms with
-//! the scroll wheel, never dipping under the table. Behind the menu it drifts slowly
+//! The table camera: orbits the table centre with a right-drag, moves over the table with a
+//! middle-drag and zooms with the scroll wheel, never dipping under the table. Behind the menu it drifts slowly
 //! from side to side, and eases back once a game starts.
 
 use std::f32::consts::TAU;
@@ -22,10 +22,15 @@ const DRIFT_EASE_RATE: f32 = 4.0;
 /// The drift, in degrees, below which the camera counts as back in place.
 const DRIFT_SETTLED: f32 = 0.01;
 
+/// How much further a drag up or down moves the view than one sideways, at most. The flatter the
+/// camera looks, the further away the table under the pointer is.
+const MAX_PAN_STRETCH: f32 = 2.0;
+
 /// Places its object, a camera, on a sphere around `target`, facing it.
 /// Yaw and pitch say where on the sphere, and `distance` its radius. In play,
 /// dragging with the right mouse button turns the camera around the target
-/// and scrolling moves it nearer or farther, within the limits below.
+/// and scrolling moves it nearer or farther, within the limits below. Dragging with the
+/// middle button moves the point it turns around over the table.
 #[component(uuid = "3f6d2a8e-7b41-4c9e-9a15-d0e8b6c4f217", hooks(Update))]
 #[derive(Clone)]
 #[reflect_attr(name = "Orbit Camera")]
@@ -62,6 +67,18 @@ pub struct ComponentOrbitCamera {
     /// zooms in.
     #[reflect_attr(min = 0.0, speed = 0.0001)]
     pub zoom_sensitivity: f32,
+    /// How far a drag as long as the view is wide moves the view over the table, as a share of
+    /// the distance. The table keeps up with the pointer when this is the width of the view a
+    /// metre away.
+    #[reflect_attr(min = 0.0, speed = 0.01)]
+    pub pan_sensitivity: f32,
+    /// Farthest the view moves away from `target`, in metres.
+    #[reflect_attr(min = 0.0, speed = 0.1)]
+    pub max_pan: f32,
+    /// How far the view has moved over the table, away from `target`.
+    #[serde(skip)]
+    #[reflect_skip]
+    pan: Vec3,
     /// Whether the camera drifts from side to side on its own, as behind the menu.
     #[serde(skip)]
     #[reflect_skip]
@@ -90,6 +107,9 @@ impl Default for ComponentOrbitCamera {
             max_distance: 60.0,
             orbit_sensitivity: 0.3,
             zoom_sensitivity: 0.002,
+            pan_sensitivity: 0.97,
+            max_pan: 7.0,
+            pan: Vec3::zeros(),
             drifting: false,
             drifted_for: 0.0,
             drift: 0.0,
@@ -109,9 +129,11 @@ impl ComponentUpdate for ComponentOrbitCamera {
         let drag = input
             .drag_delta(PointerButton::Secondary)
             .unwrap_or(Vec2::ZERO);
+        let pan = pan_drag(input);
         let scroll = input.scroll_delta().y;
         let Some(transform) = this.write(scene, |rig| {
             rig.orbit(drag.x, drag.y);
+            rig.pan(pan.x, pan.y);
             rig.zoom(scroll);
             rig.advance_drift(resources.time.delta_time);
             rig.camera_transform()
@@ -120,6 +142,15 @@ impl ComponentUpdate for ComponentOrbitCamera {
         };
         scene.set_world_transform(game_object, transform.matrix());
     }
+}
+
+/// How far the middle button dragged this frame, in view widths.
+fn pan_drag(input: &Input) -> Vec2 {
+    let drag = input.drag_delta(PointerButton::Middle);
+    drag.zip(input.surface_rect())
+        .map_or(Vec2::ZERO, |(drag, surface)| {
+            drag / surface.width().max(1.0)
+        })
 }
 
 impl ComponentOrbitCamera {
@@ -138,10 +169,33 @@ impl ComponentOrbitCamera {
         self.distance = self.clamp_distance(scaled);
     }
 
-    /// Carries the drift on by `seconds`: slowly from side to side while `drifting`, and
-    /// otherwise back to `yaw`.
+    /// Moves the view over the table by a drag of `dx` and `dy` view widths, so the table goes
+    /// with the pointer. It stays within `max_pan` of the target. A drifting camera keeps to
+    /// the target.
+    pub fn pan(&mut self, dx: f32, dy: f32) {
+        if self.drifting {
+            return;
+        }
+        let (sin, cos) = self.drawn_yaw().to_radians().sin_cos();
+        let (right, ahead) = (vec3(cos, 0.0, -sin), vec3(sin, 0.0, cos));
+        let slant = self.clamp_pitch(self.pitch).to_radians().sin();
+        let stretch = (1.0 / slant).min(MAX_PAN_STRETCH);
+        let reach = self.clamp_distance(self.distance) * self.pan_sensitivity;
+        let pan = self.pan + (ahead * (dy * stretch) - right * dx) * reach;
+        let limit = self.max_pan.max(0.0);
+        self.pan = pan * (limit / pan.magnitude().max(limit).max(f32::EPSILON));
+    }
+
+    /// The point the camera looks at and turns around: the target, moved by the pan.
+    fn focus(&self) -> Vec3 {
+        self.target + self.pan
+    }
+
+    /// Carries the drift on by `seconds`: slowly from side to side around the target while
+    /// `drifting`, and otherwise back to `yaw`.
     pub fn advance_drift(&mut self, seconds: f32) {
         let goal = if self.drifting {
+            self.pan *= (-DRIFT_EASE_RATE * seconds).exp();
             self.drifted_for = (self.drifted_for + seconds) % DRIFT_PERIOD;
             DRIFT_REACH * (TAU * self.drifted_for / DRIFT_PERIOD).sin()
         } else {
@@ -171,7 +225,7 @@ impl ComponentOrbitCamera {
         distance.clamp(near, self.max_distance.max(near))
     }
 
-    /// The camera's position: on the sphere around the target, with the
+    /// The camera's position: on the sphere around the point it looks at, with the
     /// pitch and distance clamped.
     pub fn camera_position(&self) -> Vec3 {
         let yaw = self.drawn_yaw().to_radians();
@@ -182,11 +236,11 @@ impl ComponentOrbitCamera {
             pitch.sin(),
             -yaw.cos() * pitch.cos(),
         );
-        self.target + back * distance
+        self.focus() + back * distance
     }
 
     /// The camera's transform: at [`Self::camera_position`], its forward
-    /// (+Z) axis on the target and its up axis upright.
+    /// (+Z) axis on the point it looks at and its up axis upright.
     pub fn camera_transform(&self) -> Transform {
         let pitch = self.clamp_pitch(self.pitch).to_radians();
         Transform::from_components(

@@ -101,7 +101,7 @@ With the `[patch]` override, `$engineRoot` is the local checkout instead.
 
 It opens the project's `startup_scene` on the main menu, where Local game leads to the
 setup of a game on one screen and Quit closes the player. Right-drag orbits the camera around the
-table, and the scroll wheel zooms.
+table, dragging with the wheel pressed moves it over the table, and the scroll wheel zooms.
 
 Each new game draws a fresh random board. To replay a board, for tests or
 screenshots, set `CATAN_SEED` to a whole number before starting the player, such
