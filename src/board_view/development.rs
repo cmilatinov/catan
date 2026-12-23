@@ -296,10 +296,16 @@ fn year_of_plenty_view(
 ) -> UiNodeHandle {
     let mut screen = Screen::centered(ui, viewport, WIDTH, HEIGHT);
     screen.frame(WIDTH, HEIGHT);
-    dialog_title(&mut screen, state, state.active_player(), "Year of plenty");
+    dialog_title(
+        &mut screen,
+        state,
+        state.active_player(),
+        "Year of plenty",
+        WIDTH - DIALOG_PADDING,
+    );
     let count = state.year_of_plenty_count();
     let text = format!(
-        "Take {count} cards from the bank · {} picked",
+        "Take {count} cards from the bank ({} picked)",
         picked.total()
     );
     note(&mut screen, text, NOTE);
@@ -325,7 +331,13 @@ fn year_of_plenty_view(
 fn monopoly_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
     let mut screen = Screen::centered(ui, viewport, WIDTH, HEIGHT);
     screen.frame(WIDTH, HEIGHT);
-    dialog_title(&mut screen, state, state.active_player(), "Monopoly");
+    dialog_title(
+        &mut screen,
+        state,
+        state.active_player(),
+        "Monopoly",
+        WIDTH - DIALOG_PADDING,
+    );
     note(&mut screen, "Take every card of one resource", NOTE);
     let takes = |_| true;
     let row = RowCards {
@@ -347,7 +359,13 @@ fn monopoly_taken_view(
 ) -> UiNodeHandle {
     let mut screen = Screen::centered(ui, viewport, WIDTH, RESULT_HEIGHT);
     screen.frame(WIDTH, RESULT_HEIGHT);
-    dialog_title(&mut screen, state, state.active_player(), "Monopoly");
+    dialog_title(
+        &mut screen,
+        state,
+        state.active_player(),
+        "Monopoly",
+        WIDTH - DIALOG_PADDING,
+    );
     let cards = if count == 1 { "card" } else { "cards" };
     let resource = resource_name(resource).to_lowercase();
     let text = format!("Took {count} {resource} {cards} from the other players");

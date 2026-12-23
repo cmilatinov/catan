@@ -1,7 +1,5 @@
 //! Score, turn and win screens, and the drawing every screen and dialog shares.
 
-use std::borrow::Cow;
-
 use calyx_engine::input::Input;
 use calyx_engine::ui::{
     Border, CornerRadius, EdgeInsets, PointerEvents, StylePatch, TextField, UiArena, UiColor,
@@ -43,6 +41,7 @@ pub(super) use flights_view::FlightView;
 pub(super) use footer::{FooterAction, Hint, MouseButton};
 use line::{Align, Line};
 pub(super) use resource_row::{ResourceRow, RowCards};
+pub(super) use roll_chart::TOGGLE_ROLLS;
 pub(super) use scoreboard::scoreboard_rect;
 pub(super) use tooltip::HudSpot;
 pub(super) use turn::{
@@ -99,7 +98,10 @@ pub(super) fn play(
         .height(ui, UiLength::Px(viewport.height()))
         .pointer_events(ui, PointerEvents::None);
     let scores = scoreboard::scoreboard(ui, viewport, state, turn, flights.flights);
-    let rolls = roll_chart::icon(ui, viewport, state, turn.spot == Some(HudSpot::Rolls));
+    let rolls = roll_chart::icon(ui, viewport, state, turn.chart);
+    let chart = turn
+        .chart
+        .then(|| roll_chart::chart(ui, viewport, state, dialog_open));
     let column = action_column::column(ui, viewport, state, turn.build, enabled);
     let controls = match discard {
         Some(discard) => turn::discard_controls(ui, viewport, &discard),
@@ -109,10 +111,11 @@ pub(super) fn play(
     let played = played.map(|card| played_card_view::layer(ui, viewport, state, turn.seat, card));
     let tooltip = turn.spot.map(|spot| {
         let player = turn.seat.player(state);
-        tooltip::view(ui, viewport, state, player, spot, dialog_open)
+        tooltip::view(ui, viewport, state, player, spot)
     });
     let layers = [scores, rolls, column, controls].into_iter();
     let layers = layers
+        .chain(chart)
         .chain(played)
         .chain(dialog)
         .chain([hand, flying])
@@ -121,10 +124,18 @@ pub(super) fn play(
 }
 
 /// Whether the pointer is over a part of the play screen that takes clicks, or over a card
-/// of the hand on the screen at `seat`.
-pub(super) fn pointer_on_hud(input: &Input, state: &GameState, seat: LocalSeat) -> bool {
-    HudPointer::of(input)
-        .is_some_and(|pointer| turn::on_hud(pointer.viewport, state, seat, pointer.at))
+/// of the hand on the screen at `seat`, or over the chart of the rolls while `chart` says it
+/// is open.
+pub(super) fn pointer_on_hud(
+    input: &Input,
+    state: &GameState,
+    seat: LocalSeat,
+    chart: bool,
+) -> bool {
+    HudPointer::of(input).is_some_and(|pointer| {
+        let on_chart = chart && roll_chart::chart_at(pointer.viewport, state, pointer.at);
+        on_chart || turn::on_hud(pointer.viewport, state, seat, pointer.at)
+    })
 }
 
 /// The space between the HUD's panels and the viewport's edges, in HUD units.
@@ -225,7 +236,7 @@ pub(super) fn win(
     screen.text(
         [26.0, 75.0, 380.0, 28.0],
         format!(
-            "{} · {} victory points",
+            "{}, {} victory points",
             color_name(color),
             state.total_victory_points(winner)
         ),
@@ -301,7 +312,7 @@ pub(super) fn paused(
     let leave_left = BANNER.width - 14.0 - LEAVE_WIDTH;
     let text_width = leave_left - 28.0;
     screen.text([14.0, 9.0, text_width, 22.0], note.title, TITLE);
-    screen.text([14.0, 33.0, text_width, 22.0], note.line.as_str(), NOTE);
+    screen.text([14.0, 32.0, text_width, 28.0], note.line.as_str(), NOTE);
     let leave = [leave_left, 14.0, LEAVE_WIDTH, BUTTON_HEIGHT];
     screen.button(leave, "Leave", Some(LEAVE_ONLINE), ButtonRole::Secondary);
     let banner = screen.root;
@@ -354,14 +365,18 @@ pub(super) fn handover(
     note: &str,
     id: &str,
 ) -> UiNodeHandle {
-    let (width, height) = (400.0, 140.0);
+    let width = 480.0;
+    let inner = width - 2.0 * DIALOG_PADDING;
+    let note_height = line::height(ui, NOTE.font, NOTE.size, note, inner).max(24.0);
+    let height = 116.0 + note_height;
     let mut screen = Screen::centered(ui, viewport, width, height);
     screen.frame(width, height);
     let title = format!("Pass the screen to {}", player_label(state, player));
-    dialog_title(&mut screen, state, player, &title);
-    screen.text([DIALOG_PADDING, 48.0, width - 40.0, 24.0], note, NOTE);
+    dialog_title(&mut screen, state, player, &title, width - DIALOG_PADDING);
+    screen.text([DIALOG_PADDING, 48.0, inner, note_height], note, NOTE);
     let label = format!("I am {}", player_label(state, player));
-    screen.footer(width, 84.0, &[], &[FooterAction::primary(label, Some(id))]);
+    let actions = [FooterAction::primary(label, Some(id))];
+    screen.footer(width, 60.0 + note_height, &[], &actions);
     screen.root
 }
 
@@ -370,35 +385,24 @@ pub(super) const DIALOG_PADDING: f32 = 20.0;
 /// The height of a dialog's button.
 pub(super) const BUTTON_HEIGHT: f32 = 36.0;
 
-/// A dialog's title, after the color swatch of the player it concerns.
+/// A dialog's title up to `right`, after the color swatch of the player it concerns.
 pub(super) fn dialog_title(
     screen: &mut Screen<'_>,
     state: &GameState,
     player: PlayerId,
     text: &str,
+    right: f32,
 ) {
     let color = state.player(player).color;
     let swatch = [DIALOG_PADDING, 22.0, 12.0, 12.0];
     screen.panel(swatch, color_swatch(color));
-    screen.text([DIALOG_PADDING + 22.0, 16.0, 520.0, 24.0], text, TITLE);
+    let left = DIALOG_PADDING + 22.0;
+    screen.text([left, 9.0, right - left, 38.0], text, TITLE);
 }
 
-/// The longest name that text with other words around it has room for.
-const SHORT_NAME_CHARS: usize = 12;
-
-/// The name of `player` for a sentence or a button: shortened, so the words after it still
-/// fit.
-pub(super) fn player_label(state: &GameState, player: PlayerId) -> Cow<'_, str> {
-    short_name(&state.player(player).name)
-}
-
-/// `name`, or its start and an ellipsis when it is longer than [`SHORT_NAME_CHARS`].
-pub(super) fn short_name(name: &str) -> Cow<'_, str> {
-    if name.chars().count() <= SHORT_NAME_CHARS {
-        return Cow::Borrowed(name);
-    }
-    let start: String = name.chars().take(SHORT_NAME_CHARS - 1).collect();
-    Cow::Owned(format!("{}…", start.trim_end()))
+/// The name of `player` for a sentence or a button.
+pub(super) fn player_label(state: &GameState, player: PlayerId) -> &str {
+    &state.player(player).name
 }
 
 pub(super) fn color_name(color: PlayerColor) -> &'static str {
@@ -415,6 +419,8 @@ pub(super) fn color_name(color: PlayerColor) -> &'static str {
 const BESIDE_BOARD_LEFT: f32 = 72.0;
 /// The space between a text field's border and its text, in HUD units.
 const TEXT_FIELD_INSET: f32 = 10.0;
+/// The least space between a button's border and its label, in HUD units.
+const BUTTON_INSET: f32 = 6.0;
 
 pub(super) struct Screen<'a> {
     ui: &'a mut UiArena,
@@ -537,7 +543,7 @@ impl<'a> Screen<'a> {
         Border::solid(color, width * self.scale)
     }
 
-    /// A line of text at the left of `rect`, centred vertically.
+    /// Text at the left of `rect`, centred vertically.
     pub(super) fn text(&mut self, rect: [f32; 4], text: impl Into<String>, style: TextStyle) {
         self.aligned_text(rect, text, style, Align::Left);
     }
@@ -566,22 +572,36 @@ impl<'a> Screen<'a> {
         style: TextStyle,
         align: Align,
     ) {
-        let text = text.into();
-        let node = self.ui.alloc_node(Line {
-            font: style.font,
-            text,
-            align,
-        });
+        let (node, size) = self.fitted(rect, &text.into(), style, align);
         self.place(
             node,
             rect,
             StylePatch {
                 text_color: Some(style.color),
-                font_size: Some(style.size * self.scale),
+                font_size: Some(size),
                 pointer_events: Some(PointerEvents::None),
                 ..Default::default()
             },
         );
+    }
+
+    /// A node with `text` in `style`, small enough for `rect`, and its font size in points.
+    fn fitted(
+        &mut self,
+        rect: [f32; 4],
+        text: &str,
+        style: TextStyle,
+        align: Align,
+    ) -> (UiNodeHandle, f32) {
+        let [_, _, width, height] = rect;
+        let room = UiSize::new(width * self.scale, height * self.scale);
+        let fitted = line::fit(self.ui, style.font, style.size * self.scale, text, room);
+        let node = self.ui.alloc_node(Line {
+            font: style.font,
+            lines: fitted.lines,
+            align,
+        });
+        (node, fitted.size)
     }
 
     /// The image `texture` stretched over `rect` in its own colors. It lets clicks
@@ -617,7 +637,7 @@ impl<'a> Screen<'a> {
         } else {
             style::BORDER_WIDTH
         };
-        let hover = ButtonLook::hovered(role);
+        let hover = self.patch(&ButtonLook::hovered(role), style::BORDER_WIDTH);
         self.clickable(node, corners(rect), id, self.patch(&look, width), hover);
     }
 
@@ -630,20 +650,17 @@ impl<'a> Screen<'a> {
         id: Option<&str>,
         role: ButtonRole,
     ) {
-        let node = self.ui.alloc_node(Line {
-            font: LABEL.font,
-            text: label.to_owned(),
-            align: Align::Centre,
-        });
+        let [left, top, width, height] = rect;
+        let inner = [left, top, width - 2.0 * BUTTON_INSET, height];
+        let (node, size) = self.fitted(inner, label, LABEL, Align::Centre);
         let look = ButtonLook::resting(role, id.is_some());
-        let hover = ButtonLook::hovered(role);
-        self.clickable(
-            node,
-            rect,
-            id,
-            self.patch(&look, style::BORDER_WIDTH),
-            hover,
-        );
+        let sized = |look: StylePatch| StylePatch {
+            font_size: Some(size),
+            ..look
+        };
+        let resting = sized(self.patch(&look, style::BORDER_WIDTH));
+        let hover = sized(self.patch(&ButtonLook::hovered(role), style::BORDER_WIDTH));
+        self.clickable(node, rect, id, resting, hover);
     }
 
     /// A single-line text field over `rect`, in the look of a button.
@@ -678,11 +695,10 @@ impl<'a> Screen<'a> {
         rect: [f32; 4],
         id: Option<&str>,
         look: StylePatch,
-        hover: ButtonLook,
+        hover: StylePatch,
     ) {
         let (node, events) = match id {
             Some(id) => {
-                let hover = self.patch(&hover, style::BORDER_WIDTH);
                 let node = node.id(self.ui, id).hover_style(self.ui, hover);
                 (node, PointerEvents::Auto)
             }
@@ -746,14 +762,5 @@ mod tests {
             victory_point_cards_note(&state, winner),
             "Including 2 victory point cards"
         );
-    }
-
-    #[test]
-    fn a_long_name_is_shortened_and_a_short_one_is_not() {
-        assert_eq!(short_name("Twelve chars"), "Twelve chars");
-        assert_eq!(short_name("Thirteen char"), "Thirteen ch…");
-        assert_eq!(short_name("Alexandra The Great"), "Alexandra T…");
-        assert_eq!(short_name("Constantin of Somewhere"), "Constantin…");
-        assert_eq!(short_name("éééééééééééé"), "éééééééééééé");
     }
 }

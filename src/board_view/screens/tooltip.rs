@@ -1,6 +1,6 @@
 //! What the pointer rests on in the HUD, and the tooltip it brings up: a player's other
 //! counts beside their scoreboard row, a build button's name, cost and pieces left to the
-//! left of the button, or the [`roll_chart`] under its icon.
+//! left of the button, or what the button of the [`roll_chart`] or of the hand's order does.
 
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
 
@@ -9,7 +9,7 @@ use crate::rules::{GameState, PlayerId, Resource, ResourceCounts};
 use super::super::style::{LABEL, NOTE, TITLE};
 use super::action_column::{self, ColumnItem};
 use super::awards::Award;
-use super::{color_name, hud_scale, roll_chart, scoreboard, Align, HudPointer, Screen};
+use super::{color_name, hud_scale, roll_chart, scoreboard, turn, Align, HudPointer, Screen};
 
 const WIDTH: f32 = 240.0;
 const PADDING: f32 = 12.0;
@@ -24,8 +24,10 @@ const COST_GAP: f32 = 4.0;
 pub(in super::super) enum HudSpot {
     Player(PlayerId),
     Item(ColumnItem),
-    /// The icon of the rolls so far.
+    /// The button of the rolls so far.
     Rolls,
+    /// The button that sorts the hand.
+    SortHand,
 }
 
 impl HudSpot {
@@ -36,6 +38,10 @@ impl HudSpot {
             .or_else(|| {
                 let icon = roll_chart::icon_rect(pointer.viewport, state);
                 icon.contains(pointer.at).then_some(Self::Rolls)
+            })
+            .or_else(|| {
+                let sort = turn::sort_button_rect(pointer.viewport);
+                sort.contains(pointer.at).then_some(Self::SortHand)
             })
     }
 }
@@ -68,7 +74,7 @@ impl Tooltip {
             value: award.standing(state, id),
         });
         Self {
-            title: format!("{} · {}", player.name, color_name(player.color)),
+            title: format!("{} ({})", player.name, color_name(player.color)),
             lines: std::iter::once(development).chain(awards).collect(),
             cost: Vec::new(),
         }
@@ -90,6 +96,19 @@ impl Tooltip {
                 .cost()
                 .map(|cost| cost_cards(&cost))
                 .unwrap_or_default(),
+        }
+    }
+
+    /// What a button without other counts does.
+    fn action(title: &str, explanation: &str) -> Self {
+        let line = TooltipLine {
+            label: explanation.to_owned(),
+            value: String::new(),
+        };
+        Self {
+            title: title.to_owned(),
+            lines: vec![line],
+            cost: Vec::new(),
         }
     }
 
@@ -157,10 +176,24 @@ fn tooltip_size(viewport: UiRect, height: f32) -> UiSize {
 
 /// Where a tooltip `height` HUD units high goes for the scoreboard row of `player`: right
 /// of it, level with its top.
-fn beside_row(viewport: UiRect, player: PlayerId, height: f32) -> UiRect {
-    let row = scoreboard::player_row(viewport, player);
-    let min = UiPoint::new(row.max.x + GAP * hud_scale(viewport), row.min.y);
+fn beside_row(viewport: UiRect, state: &GameState, player: PlayerId, height: f32) -> UiRect {
+    let row = scoreboard::player_row(viewport, state, player);
+    right_of(viewport, row, height)
+}
+
+/// Where a tooltip `height` HUD units high goes to the right of `rect`, level with its top.
+fn right_of(viewport: UiRect, rect: UiRect, height: f32) -> UiRect {
+    let min = UiPoint::new(rect.max.x + GAP * hud_scale(viewport), rect.min.y);
     UiRect::from_min_size(min, tooltip_size(viewport, height))
+}
+
+/// Where a tooltip `height` HUD units high goes for the button that sorts the hand: left of
+/// it, level with its bottom.
+fn beside_sort(viewport: UiRect, height: f32) -> UiRect {
+    let size = tooltip_size(viewport, height);
+    let button = turn::sort_button_rect(viewport);
+    let left = button.min.x - GAP * hud_scale(viewport) - size.width;
+    UiRect::from_min_size(UiPoint::new(left, button.max.y - size.height), size)
 }
 
 /// Where a tooltip `height` HUD units high goes for the button of `item`: left of it,
@@ -176,19 +209,18 @@ fn beside_button(viewport: UiRect, item: ColumnItem, height: f32) -> UiRect {
 }
 
 /// The tooltip for `spot` on the screen of `player` as a full-viewport layer that
-/// takes no pointer events. The chart of the rolls keeps clear of a dialog, if `dialog_open`.
+/// takes no pointer events.
 pub(super) fn view(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
     player: PlayerId,
     spot: HudSpot,
-    dialog_open: bool,
 ) -> UiNodeHandle {
     match spot {
         HudSpot::Player(shown) => {
             let tooltip = Tooltip::player(state, shown);
-            let at = beside_row(viewport, shown, tooltip.height()).min;
+            let at = beside_row(viewport, state, shown, tooltip.height()).min;
             tooltip.draw(ui, viewport, at)
         }
         HudSpot::Item(item) => {
@@ -196,7 +228,17 @@ pub(super) fn view(
             let at = beside_button(viewport, item, tooltip.height()).min;
             tooltip.draw(ui, viewport, at)
         }
-        HudSpot::Rolls => roll_chart::chart(ui, viewport, state, dialog_open),
+        HudSpot::Rolls => {
+            let tooltip = Tooltip::action("Dice rolls", "Show or hide the chart");
+            let icon = roll_chart::icon_rect(viewport, state);
+            let at = right_of(viewport, icon, tooltip.height()).min;
+            tooltip.draw(ui, viewport, at)
+        }
+        HudSpot::SortHand => {
+            let tooltip = Tooltip::action("Sort hand", "Group cards of a kind");
+            let at = beside_sort(viewport, tooltip.height()).min;
+            tooltip.draw(ui, viewport, at)
+        }
     }
 }
 

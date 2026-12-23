@@ -30,7 +30,7 @@ use super::style::{CAPTION, LABEL, NOTE};
 use super::trade_hand::TradeHand;
 use super::trade_tabs::{
     lowering_at, row_card_at, trade_screen, trade_tabs, TradeTab, CARD_WIDTH, COUNT_HINTS,
-    RIGHT_COLUMN, WIDTH,
+    RIGHT_COLUMN, TITLE_RIGHT, WIDTH,
 };
 
 /// The Trade button, which opens the offer dialog during the main phase.
@@ -411,7 +411,7 @@ fn offer_view(
     let mut screen = dialog_screen(ui, viewport, state);
     let proposer = state.active_player();
     let title = format!("{} offers a trade", player_label(state, proposer));
-    dialog_title(&mut screen, state, proposer, &title);
+    dialog_title(&mut screen, state, proposer, &title, TITLE_RIGHT);
     trade_tabs(&mut screen, TradeTab::Players);
     headers(&mut screen, "You give", "You ask for");
     offer_rows(&mut screen, state, draft);
@@ -464,7 +464,13 @@ fn response_view(
         player_label(state, recipient),
     );
     let title = format!("{proposer} offers {answering} a trade");
-    dialog_title(&mut screen, state, offer.proposer, &title);
+    dialog_title(
+        &mut screen,
+        state,
+        offer.proposer,
+        &title,
+        WIDTH - DIALOG_PADDING,
+    );
     headers(&mut screen, "You get", "You give");
     screen.offer_cards(GIVE_AT, CARD_WIDTH, offer.give);
     screen.offer_cards(WANT_AT, CARD_WIDTH, offer.want);
@@ -506,7 +512,13 @@ fn choose_view(
         "{} picks a trade partner",
         player_label(state, offer.proposer)
     );
-    dialog_title(&mut screen, state, offer.proposer, &title);
+    dialog_title(
+        &mut screen,
+        state,
+        offer.proposer,
+        &title,
+        WIDTH - DIALOG_PADDING,
+    );
     headers(&mut screen, "You give", "You get");
     screen.offer_cards(GIVE_AT, CARD_WIDTH, offer.give);
     screen.offer_cards(WANT_AT, CARD_WIDTH, offer.want);
@@ -555,7 +567,7 @@ fn partner_button(screen: &mut Screen<'_>, state: &GameState, partner: &Partner)
     let id = pick_id(state, player);
     let button = [left, PARTNER_TOP, width, BUTTON_HEIGHT];
     let role = ButtonRole::Choice { chosen: false };
-    screen.button(button, &player_label(state, player), id.as_deref(), role);
+    screen.button(button, player_label(state, player), id.as_deref(), role);
     let answer = [left, ANSWER_TOP, width, ANSWER_HEIGHT];
     screen.centred_text(answer, answer_note(state, player), CAPTION);
 }

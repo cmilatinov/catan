@@ -47,9 +47,9 @@ impl Award {
 
     fn describe(self, count: u32, holder: Option<PlayerId>, player: PlayerId) -> String {
         match holder {
-            Some(holder) if holder == player => format!("{count} · +{} points", self.points()),
+            Some(holder) if holder == player => format!("{count} (+{} points)", self.points()),
             Some(_) => count.to_string(),
-            None => format!("{count} · needs {}", self.minimum()),
+            None => format!("{count} (needs {})", self.minimum()),
         }
     }
 

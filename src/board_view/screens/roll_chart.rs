@@ -1,17 +1,20 @@
-//! The rolls of the game so far: a small icon under the scoreboard, and the bar chart of
-//! the dice totals that shows below it while the pointer is on it. The chart keeps
-//! clear of the hand and of an open dialog.
+//! The rolls of the game so far: a small button under the scoreboard, and the bar chart of
+//! the dice totals that it opens and closes below it. The chart keeps clear of the hand and of
+//! an open dialog.
 
 use calyx_engine::ui::{UiArena, UiColor, UiNodeHandle, UiPoint, UiRect, UiSize};
 
 use crate::rules::{Dice, GameState};
 
 use super::super::style::{
-    BACKGROUND, BORDER_MUTED, CAPTION, CHART_BAR, CHART_EXPECTED, FOREGROUND, MUTED_FOREGROUND,
-    NOTE, PRIMARY, RING, TITLE,
+    BORDER_MUTED, CAPTION, CHART_BAR, CHART_EXPECTED, FOREGROUND, MUTED_FOREGROUND, NOTE, PRIMARY,
+    TITLE,
 };
 use super::super::trade_tabs;
-use super::{hud_scale, scoreboard, scoreboard_rect, Align, Screen};
+use super::{hud_scale, scoreboard_rect, Align, Screen};
+
+/// The button that opens and closes the chart.
+pub(in super::super) const TOGGLE_ROLLS: &str = "catan-toggle-rolls";
 
 /// The space between the scoreboard, the icon and the chart, in HUD units.
 const GAP: f32 = 8.0;
@@ -24,7 +27,7 @@ const ICON_BARS: [f32; 3] = [8.0, 16.0, 11.0];
 /// How much bigger than the rest of the HUD the chart is drawn, so its counts read easily.
 const ZOOM: f32 = 1.45;
 /// The chart's size, which [`ZOOM`] then enlarges.
-const WIDTH: f32 = scoreboard::WIDTH;
+const WIDTH: f32 = 220.0;
 const HEIGHT: f32 = 204.0;
 const PADDING: f32 = 12.0;
 const INNER_WIDTH: f32 = WIDTH - 2.0 * PADDING;
@@ -100,23 +103,24 @@ fn chart_rect(viewport: UiRect, state: &GameState, dialog_open: bool) -> UiRect 
     UiRect::from_min_size(min, UiSize::new(WIDTH * scale, HEIGHT * scale))
 }
 
-/// The icon, quiet until it is `hovered`.
+/// Whether `point` is over the open chart. Without a dialog it covers the most.
+pub(super) fn chart_at(viewport: UiRect, state: &GameState, point: UiPoint) -> bool {
+    chart_rect(viewport, state, false).contains(point)
+}
+
+/// The button, outlined while the chart is `open`.
 pub(super) fn icon(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
-    hovered: bool,
+    open: bool,
 ) -> UiNodeHandle {
     let at = icon_rect(viewport, state).min;
     let mut screen = Screen::new(ui, viewport, (at.x, at.y), hud_scale(viewport));
-    let (edge, mark) = if hovered {
-        (RING, FOREGROUND)
-    } else {
-        (BORDER_MUTED, MUTED_FOREGROUND)
-    };
-    let box_rect = [0.0, 0.0, ICON_SIZE, ICON_SIZE];
-    screen.panel(box_rect, BACKGROUND);
-    screen.outline(box_rect, edge);
+    let size = UiSize::new(ICON_SIZE, ICON_SIZE);
+    let button = UiRect::from_min_size(UiPoint::ZERO, size);
+    screen.tile(button, Some(TOGGLE_ROLLS), open);
+    let mark = if open { FOREGROUND } else { MUTED_FOREGROUND };
     let step = ICON_BAR_WIDTH + ICON_BAR_GAP;
     let left = (ICON_SIZE - step * ICON_BARS.len() as f32 + ICON_BAR_GAP) * 0.5;
     let bottom = ICON_SIZE - (ICON_SIZE - ICON_BARS[1]) * 0.5;

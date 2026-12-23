@@ -17,7 +17,7 @@ pub(super) fn note(state: &GameState, tumbling: bool) -> String {
         Phase::Roll if tumbling => format!("{active} rolls…"),
         Phase::Roll => format!("Waiting for {active} to roll"),
         Phase::Main => match turn::rolled_this_turn(state).map(Dice::total) {
-            Some(total) => format!("{active} rolled {total} · their turn"),
+            Some(total) => format!("{active}'s turn, rolled {total}"),
             None => format!("Waiting for {active}"),
         },
         Phase::Robber(RobberStep::Discard) => {
@@ -36,7 +36,7 @@ pub(super) fn note(state: &GameState, tumbling: bool) -> String {
 }
 
 /// The most characters a list of names has room for in the prompt.
-const NAMES_MAX_CHARS: usize = 26;
+const NAMES_MAX_CHARS: usize = 60;
 
 /// The names of `players`, or how many they are when the list is too long for the prompt.
 fn names(state: &GameState, players: &[PlayerId]) -> String {

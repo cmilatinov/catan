@@ -1,7 +1,6 @@
 //! The online lobby: who is in and with which color, until the host starts or this
 //! machine leaves. While a join is on its way it shows only that.
 
-use std::borrow::Cow;
 use std::net::SocketAddr;
 
 use calyx_engine::input::Input;
@@ -11,21 +10,19 @@ use crate::online::{LobbyPlayer, MAX_LOBBY_PLAYERS};
 use crate::rules::game::MIN_PLAYERS;
 use crate::rules::PlayerColor;
 
-use super::super::screens::{
-    color_name, short_name, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
-};
+use super::super::screens::{color_name, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
 use super::super::style::{color_swatch, LABEL, NOTE, TITLE};
 use super::colors::{ColorRow, COLOR_SIDE};
 
 const START: &str = "lobby-start";
 const LEAVE: &str = "lobby-leave";
 
-const WIDTH: f32 = 420.0;
+const WIDTH: f32 = 480.0;
 const INNER: f32 = WIDTH - 2.0 * DIALOG_PADDING;
 const LINE_HEIGHT: f32 = 24.0;
 const PLAYERS_TOP: f32 = 84.0;
 const PLAYER_STEP: f32 = 28.0;
-const COLORS_LEFT: f32 = 214.0;
+const COLORS_LEFT: f32 = 274.0;
 /// The room for a player's name, clear of the mark on the own line.
 const NAME_WIDTH: f32 = INNER - 22.0 - YOU_WIDTH - 8.0;
 /// The room for the mark on the line of the player at this machine.
@@ -172,11 +169,8 @@ fn can_start(players: &[LobbyPlayer]) -> bool {
     (MIN_PLAYERS..=MAX_LOBBY_PLAYERS).contains(&players.len())
 }
 
-/// The host's name, shortened for a sentence.
-fn host_name(players: &[LobbyPlayer]) -> Cow<'_, str> {
-    players
-        .first()
-        .map_or(Cow::default(), |host| short_name(&host.name))
+fn host_name(players: &[LobbyPlayer]) -> &str {
+    players.first().map_or("", |host| &host.name)
 }
 
 /// What the lobby waits for.

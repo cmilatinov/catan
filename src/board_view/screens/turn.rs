@@ -13,7 +13,7 @@ use super::super::hand::{self, CardFace, CardId, HandLayout};
 use super::super::hand_motion::HandMotion;
 use super::super::local_seat::LocalSeat;
 use super::super::pieces::Placement;
-use super::super::style::{BACKGROUND, BORDER, LABEL};
+use super::super::style::{BACKGROUND, BORDER, LABEL, PRIMARY};
 use super::action_column::{self, ColumnItem};
 use super::tooltip::HudSpot;
 use super::{
@@ -28,9 +28,9 @@ pub(in super::super) const SORT_HAND: &str = "catan-sort-hand";
 
 const PHASE_WIDTH: f32 = 130.0;
 const PHASE_HEIGHT: f32 = 48.0;
-const SORT_WIDTH: f32 = 110.0;
+const SORT_ICON: f32 = 24.0;
 const SORT_GAP: f32 = 8.0;
-/// The widest a prompt gets. A longer one ends in an ellipsis.
+/// The widest a prompt gets. A longer one goes over two lines.
 const PROMPT_MAX_WIDTH: f32 = 345.0;
 const PROMPT_HEIGHT: f32 = 36.0;
 const PROMPT_GAP: f32 = 8.0;
@@ -50,6 +50,11 @@ const ARRANGE_HINT: Hint = Hint {
 const MOVE_VIEW_HINT: Hint = Hint {
     button: MouseButton::MiddleDrag,
     action: "Move view",
+};
+/// What dragging with the right button does.
+const ROTATE_VIEW_HINT: Hint = Hint {
+    button: MouseButton::RightDrag,
+    action: "Rotate view",
 };
 
 /// A turn button the player clicked.
@@ -96,8 +101,13 @@ fn phase_rect(viewport: UiRect) -> UiRect {
 /// button.
 fn sort_rect(viewport: UiRect) -> UiRect {
     let phase = phase_rect(viewport);
-    let min = UiPoint::new(phase.min.x - SORT_GAP - SORT_WIDTH, phase.min.y);
-    UiRect::from_min_size(min, UiSize::new(SORT_WIDTH, PHASE_HEIGHT))
+    let min = UiPoint::new(phase.min.x - SORT_GAP - PHASE_HEIGHT, phase.min.y);
+    UiRect::from_min_size(min, UiSize::new(PHASE_HEIGHT, PHASE_HEIGHT))
+}
+
+/// Where the button that sorts the hand is in `viewport`.
+pub(super) fn sort_button_rect(viewport: UiRect) -> UiRect {
+    scaled(sort_rect(viewport), hud_scale(viewport))
 }
 
 /// Where the prompt line may be in `viewport`, in HUD units: above the phase button, clear
@@ -211,6 +221,8 @@ pub(in super::super) struct TurnView<'a> {
     pub(in super::super) tumbling: bool,
     /// The part of the HUD under the pointer, whose tooltip shows.
     pub(in super::super) spot: Option<HudSpot>,
+    /// Whether the chart of the rolls is open.
+    pub(in super::super) chart: bool,
     /// The cards of the hand on the screen, wherever they are on their way.
     pub(in super::super) hand: &'a HandMotion,
 }
@@ -249,16 +261,22 @@ pub(super) fn controls(
     let corner = hint_corner(viewport);
     if turn.hand.arrangeable() {
         sort_button(&mut screen, viewport);
-        screen.hint_box(corner, &[ARRANGE_HINT, MOVE_VIEW_HINT]);
+        screen.hint_box(corner, &[ARRANGE_HINT, MOVE_VIEW_HINT, ROTATE_VIEW_HINT]);
     } else {
-        screen.hint_box(corner, &[MOVE_VIEW_HINT]);
+        screen.hint_box(corner, &[MOVE_VIEW_HINT, ROTATE_VIEW_HINT]);
     }
     screen.root
 }
 
 fn sort_button(screen: &mut Screen<'_>, viewport: UiRect) {
-    let rect = corners(sort_rect(viewport));
-    screen.button(rect, "Sort hand", Some(SORT_HAND), ButtonRole::Secondary);
+    let button = sort_rect(viewport);
+    screen.tile(button, Some(SORT_HAND), false);
+    let inset = (PHASE_HEIGHT - SORT_ICON) * 0.5;
+    let icon = UiRect::from_min_size(
+        UiPoint::new(button.min.x + inset, button.min.y + inset),
+        UiSize::new(SORT_ICON, SORT_ICON),
+    );
+    screen.image(icon, "icons/sort_hand", PRIMARY);
 }
 
 /// The bottom left of the box of hints in `viewport`, in HUD units: the bottom left corner,
@@ -304,7 +322,7 @@ pub(super) fn discard_controls(
     screen.button(corners(button), &discard.label(), id, role);
     prompt_line(&mut screen, viewport, discard.prompt());
     sort_button(&mut screen, viewport);
-    let hints = [DISCARD_HINT, ARRANGE_HINT, MOVE_VIEW_HINT];
+    let hints = [DISCARD_HINT, MOVE_VIEW_HINT, ROTATE_VIEW_HINT];
     screen.hint_box(hint_corner(viewport), &hints);
     screen.root
 }
@@ -340,10 +358,14 @@ fn status(state: &GameState, turn: TurnView) -> String {
 
 /// The roll, and the piece being placed.
 fn main_status(state: &GameState, build: Option<Placement>) -> String {
-    let rolled = rolled_this_turn(state).map(|dice| format!("Rolled {}", dice.total()));
-    let placing = build.map(|placement| format!("Place the {}", placement_name(placement)));
-    let parts: Vec<String> = rolled.into_iter().chain(placing).collect();
-    parts.join(" · ")
+    let rolled = rolled_this_turn(state).map(Dice::total);
+    let placing = build.map(placement_name);
+    match (rolled, placing) {
+        (Some(total), Some(piece)) => format!("Rolled {total}, place the {piece}"),
+        (Some(total), None) => format!("Rolled {total}"),
+        (None, Some(piece)) => format!("Place the {piece}"),
+        (None, None) => String::new(),
+    }
 }
 
 /// The robber step in a few words. A knight starts at the move, so only a discard says a
@@ -351,8 +373,8 @@ fn main_status(state: &GameState, build: Option<Placement>) -> String {
 fn robber_status(state: &GameState, step: RobberStep) -> String {
     match step {
         RobberStep::Discard => match state.discarding_players().as_slice() {
-            [player] => format!("Rolled 7 · {} discards", player_label(state, *player)),
-            players => format!("Rolled 7 · {} players discard", players.len()),
+            [player] => format!("Rolled 7, {} discards", player_label(state, *player)),
+            players => format!("Rolled 7, {} players discard", players.len()),
         },
         RobberStep::Move => "Move the robber".into(),
         RobberStep::Steal { .. } => "Pick a player to steal from".into(),
@@ -363,8 +385,8 @@ fn robber_status(state: &GameState, step: RobberStep) -> String {
 fn trade_status(state: &GameState) -> String {
     match state.trade_responders_left().as_slice() {
         [] => "Trade answered".into(),
-        [player] => format!("Trade offer · waiting on {}", player_label(state, *player)),
-        players => format!("Trade offer · waiting on {} players", players.len()),
+        [player] => format!("Trade offer, waiting on {}", player_label(state, *player)),
+        players => format!("Trade offer, waiting on {} players", players.len()),
     }
 }
 

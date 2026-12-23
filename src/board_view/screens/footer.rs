@@ -11,10 +11,9 @@ const ACTION_MIN_WIDTH: f32 = 96.0;
 /// The space between an action's border and its label.
 const ACTION_PADDING: f32 = 16.0;
 const ACTION_GAP: f32 = 8.0;
-const HINT_ICON: UiSize = UiSize {
-    width: 16.0,
-    height: 16.0,
-};
+/// The size of the mouse in a hint, and how wide it is with the arrows of a drag.
+const MOUSE_SIZE: f32 = 16.0;
+const DRAG_WIDTH: f32 = 28.0;
 /// The space between a hint's icon and its text.
 const HINT_ICON_GAP: f32 = 5.0;
 const HINT_GAP: f32 = 14.0;
@@ -28,6 +27,7 @@ pub(in super::super) enum MouseButton {
     Right,
     LeftDrag,
     MiddleDrag,
+    RightDrag,
 }
 
 impl MouseButton {
@@ -38,6 +38,15 @@ impl MouseButton {
             MouseButton::Right => "icons/mouse_right",
             MouseButton::LeftDrag => "icons/mouse_left_drag",
             MouseButton::MiddleDrag => "icons/mouse_middle_drag",
+            MouseButton::RightDrag => "icons/mouse_right_drag",
+        }
+    }
+
+    /// How wide the icon is.
+    fn width(self) -> f32 {
+        match self {
+            MouseButton::Left | MouseButton::Right => MOUSE_SIZE,
+            MouseButton::LeftDrag | MouseButton::MiddleDrag | MouseButton::RightDrag => DRAG_WIDTH,
         }
     }
 }
@@ -113,14 +122,13 @@ fn action_rects(width: f32, top: f32, labels: &[f32]) -> Vec<UiRect> {
         .collect()
 }
 
-/// Where each hint goes, icon and text together, given how wide their `texts` are: rightwards
-/// from `at`, as high as a button.
-fn hint_rects(at: UiPoint, texts: &[f32]) -> Vec<UiRect> {
+/// Where each hint goes, given how wide each is: rightwards from `at`, as high as a button.
+fn hint_rects(at: UiPoint, widths: &[f32]) -> Vec<UiRect> {
     let mut left = at.x;
-    texts
+    widths
         .iter()
-        .map(|text| {
-            let size = UiSize::new(HINT_ICON.width + HINT_ICON_GAP + text, BUTTON_HEIGHT);
+        .map(|&width| {
+            let size = UiSize::new(width, BUTTON_HEIGHT);
             let rect = UiRect::from_min_size(UiPoint::new(left, at.y), size);
             left = rect.max.x + HINT_GAP;
             rect
@@ -152,9 +160,10 @@ impl Screen<'_> {
     }
 
     fn hint_places(&self, at: UiPoint, hints: &[Hint]) -> Vec<UiRect> {
-        let width = |hint: &Hint| self.text_width(hint.action, HINT);
-        let texts: Vec<f32> = hints.iter().map(width).collect();
-        hint_rects(at, &texts)
+        let width =
+            |hint: &Hint| hint.button.width() + HINT_ICON_GAP + self.text_width(hint.action, HINT);
+        let widths: Vec<f32> = hints.iter().map(width).collect();
+        hint_rects(at, &widths)
     }
 
     /// The hints of a screen without a dialog, in a box whose bottom left is `corner`.
@@ -172,9 +181,15 @@ impl Screen<'_> {
     }
 
     fn hint(&mut self, hint: Hint, rect: UiRect) {
-        let top = (rect.min.y + rect.max.y - HINT_ICON.height) * 0.5;
-        let icon = UiRect::from_min_size(UiPoint::new(rect.min.x, top), HINT_ICON);
-        self.image(icon, "icons/mouse", MUTED_FOREGROUND);
+        let top = (rect.min.y + rect.max.y - MOUSE_SIZE) * 0.5;
+        let size = UiSize::new(hint.button.width(), MOUSE_SIZE);
+        let icon = UiRect::from_min_size(UiPoint::new(rect.min.x, top), size);
+        let mouse_left = icon.min.x + (size.width - MOUSE_SIZE) * 0.5;
+        let mouse = UiRect::from_min_size(
+            UiPoint::new(mouse_left, top),
+            UiSize::new(MOUSE_SIZE, MOUSE_SIZE),
+        );
+        self.image(mouse, "icons/mouse", MUTED_FOREGROUND);
         self.image(icon, hint.button.icon(), PRIMARY);
         let left = icon.max.x + HINT_ICON_GAP;
         let text = [left, rect.min.y, rect.max.x - left, rect.height()];

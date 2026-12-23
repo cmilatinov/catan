@@ -3,18 +3,19 @@
 blender --background --factory-startup --python-exit-code 1 --python tools/art/icons/mouse.py
 
 Each icon is white on clear, so the HUD can tint it: the mouse's outline, and each of its
-two buttons to lay over the outline. The left button and the wheel come with an arrow on either
-side of the mouse, for a drag.
+two buttons to lay over the outline. Each button and the wheel also come with an arrow on either
+side of the mouse, for a drag. Those are wider, with the mouse as large as in the others.
 """
 
+import sys
 from pathlib import Path
 
-import bpy
 import numpy as np
 
-ICONS = Path(__file__).resolve().parents[3] / "assets" / "icons"
-SIDE = 48
-SAMPLES = 8
+sys.path.append(str(Path(__file__).resolve().parent))
+
+from drawing import save  # noqa: E402
+
 HALF_WIDTH = 14.0
 HALF_HEIGHT = 21.0
 CORNER = 13.0
@@ -25,9 +26,14 @@ BUTTONS_END = -2.0
 WHEEL_Y = -10.0
 WHEEL_HALF_LENGTH = 6.0
 WHEEL_HALF_WIDTH = 3.5
-# The tips and the backs of the drag arrows, from the mouse's middle.
-ARROW_TIP = 24.0
-ARROW_BACK = 18.0
+# The width of a drag icon.
+DRAG_WIDTH = 84
+# The drag arrows, from the mouse's middle: where the shaft and the head start and the tip is.
+ARROW_START = 19.0
+ARROW_HEAD = 30.0
+ARROW_TIP = 41.0
+ARROW_HALF_HEIGHT = 12.0
+ARROW_LINE = 5.0
 
 
 def body(x, y, inset):
@@ -56,27 +62,20 @@ def wheel(x, y):
 
 
 def arrows(x, y):
-    from_tip = ARROW_TIP - np.abs(x)
-    return (np.abs(x) >= ARROW_BACK) & (np.abs(y) <= from_tip)
+    out = np.abs(x)
+    slope = ARROW_HALF_HEIGHT / (ARROW_TIP - ARROW_HEAD)
+    head = (out >= ARROW_HEAD) & (np.abs(y) <= (ARROW_TIP - out) * slope)
+    shaft = (out >= ARROW_START) & (out <= ARROW_HEAD) & (np.abs(y) <= ARROW_LINE / 2)
+    return head | shaft
 
 
-def save(name, shape):
-    steps = (np.arange(SIDE * SAMPLES) + 0.5) / SAMPLES - SIDE / 2
-    x, y = np.meshgrid(steps, steps)
-    coverage = shape(x, y).astype(np.float32)
-    coverage = coverage.reshape(SIDE, SAMPLES, SIDE, SAMPLES).mean(axis=(1, 3))
-    pixels = np.ones((SIDE, SIDE, 4), dtype=np.float32)
-    pixels[..., 3] = coverage[::-1]
-    image = bpy.data.images.new(name, SIDE, SIDE, alpha=True)
-    image.alpha_mode = "STRAIGHT"
-    image.pixels.foreach_set(pixels.ravel())
-    image.filepath_raw = str(ICONS / f"{name}.png")
-    image.file_format = "PNG"
-    image.save()
+def save_drag(name, pressed):
+    save(name, lambda x, y: pressed(x, y) | arrows(x, y), DRAG_WIDTH)
 
 
 save("mouse", outline)
 save("mouse_left", lambda x, y: button(x, y, -1))
 save("mouse_right", lambda x, y: button(x, y, 1))
-save("mouse_left_drag", lambda x, y: button(x, y, -1) | arrows(x, y))
-save("mouse_middle_drag", lambda x, y: wheel(x, y) | arrows(x, y))
+save_drag("mouse_left_drag", lambda x, y: button(x, y, -1))
+save_drag("mouse_middle_drag", wheel)
+save_drag("mouse_right_drag", lambda x, y: button(x, y, 1))

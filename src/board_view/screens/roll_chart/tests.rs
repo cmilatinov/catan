@@ -1,7 +1,6 @@
 use std::time::{Duration, Instant};
 
 use calyx_engine::ui::{PaintCommand, Theme, UiInput, UiRuntime};
-use egui::Pos2;
 
 use super::super::hand_area;
 use super::*;
@@ -130,15 +129,8 @@ fn says(table: &Table, text: &str) -> bool {
     table.texts().iter().any(|line| line == text)
 }
 
-/// Rests the pointer of `table` on the icon.
-fn point_at_icon(table: &mut Table) {
-    let state = table.game().expect("a game on the table");
-    let icon = icon_rect(viewport(1280.0, 720.0), &state);
-    table.point_at(Pos2::new(icon.min.x + 4.0, icon.min.y + 4.0));
-}
-
 #[test]
-fn the_chart_shows_under_the_pointer_and_counts_a_roll_once_its_dice_rest() {
+fn the_button_opens_the_chart_which_counts_a_roll_once_its_dice_rest() {
     let mut table = Table::with_models();
     table.click("menu-local-game");
     table.click("setup-start");
@@ -148,12 +140,11 @@ fn the_chart_shows_under_the_pointer_and_counts_a_roll_once_its_dice_rest() {
         session.state = after_setup(7);
     });
     table.step();
-    assert!(!says(&table, "Dice rolls"));
-    point_at_icon(&mut table);
+    assert!(!says(&table, "No rolls yet"));
+    table.click(TOGGLE_ROLLS);
     assert!(says(&table, "No rolls yet"));
 
     table.click("catan-roll");
-    point_at_icon(&mut table);
     assert!(says(&table, "Rolling…") && says(&table, "No rolls yet"));
     let start = Instant::now();
     while says(&table, "Rolling…") {
@@ -161,6 +152,6 @@ fn the_chart_shows_under_the_pointer_and_counts_a_roll_once_its_dice_rest() {
         table.step();
     }
     assert!(says(&table, "1 roll"));
-    table.point_at(Pos2::new(640.0, 20.0));
-    assert!(!says(&table, "Dice rolls"));
+    table.click(TOGGLE_ROLLS);
+    assert!(!says(&table, "1 roll"));
 }

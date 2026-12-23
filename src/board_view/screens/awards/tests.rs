@@ -20,8 +20,8 @@ fn nobody_holds_an_award_in_a_new_game() {
 fn an_unclaimed_award_says_what_it_takes() {
     let state = after_setup(7);
     let player = PlayerId::from_index(0);
-    assert_eq!(Award::LongestRoad.standing(&state, player), "1 · needs 5");
-    assert_eq!(Award::LargestArmy.standing(&state, player), "0 · needs 3");
+    assert_eq!(Award::LongestRoad.standing(&state, player), "1 (needs 5)");
+    assert_eq!(Award::LargestArmy.standing(&state, player), "0 (needs 3)");
 }
 
 #[test]
@@ -31,7 +31,7 @@ fn only_the_holders_row_shows_the_points() {
     let count = 6;
     assert_eq!(
         Award::LongestRoad.describe(count, Some(holder), holder),
-        "6 · +2 points"
+        "6 (+2 points)"
     );
     assert_eq!(Award::LongestRoad.describe(count, Some(holder), other), "6");
 }

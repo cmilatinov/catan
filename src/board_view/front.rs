@@ -17,8 +17,7 @@ pub(super) use lobby::{LobbyCommand, LobbyView};
 use online_form::{FormKind, OnlineForm};
 pub(super) use setup::Setup;
 
-/// The longest name a player can type. Text that says a name with other words shortens it; see
-/// [`super::screens::short_name`].
+/// The longest name a player can type. Every screen shows it whole.
 const NAME_MAX_CHARS: usize = 50;
 
 const MENU_WIDTH: f32 = 200.0;
