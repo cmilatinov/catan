@@ -583,10 +583,10 @@
         "exposure_ev": 0
       },
       "01a950bc-d431-4495-8b86-7d51c5f2b4b0": {
-        "radius": 0.35,
-        "intensity": 1.6,
-        "bias": 0.02,
-        "sample_count": 24
+        "radius": 0.9,
+        "intensity": 8,
+        "bias": 0.01,
+        "sample_count": 64
       },
       "7e09858d-fd71-4729-bb90-8ed76c0bda9a": {
         "threshold": 1.1,
@@ -599,6 +599,11 @@
         "saturation": 1.08,
         "temperature": 0.04,
         "tint": 0
+      },
+      "c19ff2b7-c3ed-4f04-9dfa-e026efdedf82": {
+        "edge_threshold": 0.125,
+        "subpixel": 0.75,
+        "quality": "High"
       }
     }
   },

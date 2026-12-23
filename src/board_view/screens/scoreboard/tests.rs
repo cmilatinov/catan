@@ -52,8 +52,13 @@ struct RowText {
     points: String,
 }
 
-/// The rows of the scoreboard as `seat` sees them with `hand` on the screen.
-fn rows(state: &GameState, seat: LocalSeat, hand: &HandMotion) -> Vec<RowText> {
+/// What the scoreboard draws in `viewport` as `seat` sees it with `hand` on the screen.
+fn drawn(
+    viewport: UiRect,
+    state: &GameState,
+    seat: LocalSeat,
+    hand: &HandMotion,
+) -> Vec<PaintCommand> {
     let turn = TurnView {
         seat,
         build: None,
@@ -61,16 +66,25 @@ fn rows(state: &GameState, seat: LocalSeat, hand: &HandMotion) -> Vec<RowText> {
         spot: None,
         hand,
     };
-    let viewport = viewport(1920.0, 1080.0);
     let mut ui = UiArena::default();
     let root = scoreboard(&mut ui, viewport, state, turn, &Flights::default());
     let input = UiInput::default();
     let frame = UiRuntime::default().frame(&ui, root, viewport, input, &Theme::default());
+    frame.paint_commands
+}
+
+/// The lines of text among `commands`.
+fn labels(commands: Vec<PaintCommand>) -> Vec<TextLabel> {
     let label = |command| match command {
         PaintCommand::Label(label) => Some(label),
         _ => None,
     };
-    let labels: Vec<TextLabel> = frame.paint_commands.into_iter().filter_map(label).collect();
+    commands.into_iter().filter_map(label).collect()
+}
+
+/// The rows of the scoreboard as `seat` sees them with `hand` on the screen.
+fn rows(state: &GameState, seat: LocalSeat, hand: &HandMotion) -> Vec<RowText> {
+    let commands = drawn(viewport(1920.0, 1080.0), state, seat, hand);
     let row = |line: &[TextLabel]| match line {
         [name, _cards, points] => RowText {
             name: name.text.clone(),
@@ -79,7 +93,7 @@ fn rows(state: &GameState, seat: LocalSeat, hand: &HandMotion) -> Vec<RowText> {
         },
         _ => panic!("a row has a name, a card count and points"),
     };
-    labels.chunks(3).map(row).collect()
+    labels(commands).chunks(3).map(row).collect()
 }
 
 fn points(rows: &[RowText]) -> Vec<&str> {
@@ -138,4 +152,42 @@ fn an_own_screen_accents_its_players_name_on_every_turn() {
         assert_eq!(own, [player.name.clone()]);
         assert!(accented(LocalSeat::HotSeat, showing(id)).is_empty());
     }
+}
+
+/// Where the capitals and digits of `label` are centered. Barlow's line reaches from 1.0
+/// above the baseline to 0.2 below it, and its capitals and digits are 0.7 high.
+fn capital_middle(label: &TextLabel) -> f32 {
+    label.position.y + 0.05 * label.font_size
+}
+
+#[test]
+fn every_text_of_a_row_is_centered_on_its_badge() {
+    let state = after_setup(7);
+    for viewport in [
+        viewport(1280.0, 720.0),
+        viewport(1920.0, 1080.0),
+        viewport(2560.0, 1440.0),
+    ] {
+        let commands = drawn(viewport, &state, LocalSeat::HotSeat, &HandMotion::default());
+        let badge_middles = state.players().iter().map(|player| {
+            let badge = fill_middle(&commands, color_swatch(player.color));
+            badge.expect("each player has a badge")
+        });
+        for (texts, badge_middle) in labels(commands.clone()).chunks(3).zip(badge_middles) {
+            for text in texts {
+                let off = (capital_middle(text) - badge_middle).abs();
+                assert!(off < 0.5, "{} is {off} off in {viewport:?}", text.text);
+            }
+        }
+    }
+}
+
+/// The middle of the first box filled with `color`.
+fn fill_middle(commands: &[PaintCommand], color: UiColor) -> Option<f32> {
+    commands.iter().find_map(|command| match command {
+        PaintCommand::FillRect {
+            rect, color: fill, ..
+        } if *fill == color => Some((rect.min.y + rect.max.y) * 0.5),
+        _ => None,
+    })
 }
