@@ -118,6 +118,7 @@ fn new_game() -> Table {
     table.click("menu-local-game");
     table.click("setup-start");
     table.step_until_the_game();
+    table.step_until_the_camera_rests();
     table
 }
 

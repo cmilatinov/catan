@@ -135,6 +135,20 @@ impl Table {
         }
     }
 
+    /// Steps until the camera, which glides into place as a game starts, stands still, so a
+    /// point from [`Self::on_screen`] stays under the pointer.
+    pub(super) fn step_until_the_camera_rests(&mut self) {
+        let place = |table: &Self| table.runner.scene().world_transform(table.camera);
+        for _ in 0..600 {
+            let before = place(self);
+            self.step();
+            if place(self).matrix() == before.matrix() {
+                return;
+            }
+        }
+        panic!("the camera still moves after 600 frames");
+    }
+
     /// The HUD on the runner's screen.
     fn hud(&self) -> Option<UiFrame> {
         let viewport = UiRect::from_min_size(UiPoint::new(0.0, 0.0), UiSize::new(1280.0, 720.0));
