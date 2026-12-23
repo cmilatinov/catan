@@ -1,4 +1,4 @@
-//! Where a local game's randomness comes from: the seed it is drawn from. The dice are
+//! Where a new game's randomness comes from: the seed it is drawn from. The dice are
 //! thrown in the physics from the state's throw seed (see [`crate::dice`]).
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,7 +16,7 @@ pub(super) fn game_seed() -> Seed {
     if variable.is_some() && fixed.is_none() {
         eprintln!("Catan ignored {SEED_VARIABLE}: it is not a whole number");
     }
-    fixed.unwrap_or_else(clock_seed)
+    fixed.unwrap_or_else(fresh_seed)
 }
 
 /// The seed `value` names, if it is a whole number that fits in 64 bits.
@@ -24,7 +24,8 @@ fn seed_from(value: Option<&str>) -> Option<Seed> {
     value?.trim().parse().ok().map(Seed)
 }
 
-fn clock_seed() -> Seed {
+/// A seed from the clock.
+pub(super) fn fresh_seed() -> Seed {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

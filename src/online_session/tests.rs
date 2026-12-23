@@ -5,13 +5,16 @@ use std::time::{Duration, Instant};
 use calyx_engine::context::GameContext;
 use calyx_engine::test_support::test_game_context;
 
-use crate::rules::{Rejection, SetupStep};
+use crate::rules::{MapStyle, Rejection, Seed, SetupStep};
 
 use super::*;
 
 /// How long a test waits for the machines to reach a state before it fails.
 const PATIENCE: Duration = Duration::from_secs(10);
-const SEED: Seed = Seed(7);
+const MAP: MapChoice = MapChoice {
+    seed: Seed(7),
+    style: MapStyle::Random,
+};
 
 /// One machine: its engine context, its session and the events it reported.
 struct Machine {
@@ -34,7 +37,7 @@ impl Machine {
 
     fn host() -> Self {
         let address = "127.0.0.1:0".parse().unwrap();
-        Self::open(|network| OnlineSession::host(network, address, "Ann".to_owned()))
+        Self::open(|network| OnlineSession::host(network, address, "Ann".to_owned(), MAP))
             .expect("the host binds a localhost socket")
     }
 
@@ -110,7 +113,7 @@ fn started() -> Vec<Machine> {
             machines.iter().all(|machine| lobby_size(machine) == size)
         });
     }
-    machines[0].session.start(SEED).expect("three players");
+    machines[0].session.start().expect("three players");
     update_until(&mut machines, |machines| {
         machines.iter().all(|machine| machine.began().is_some())
     });
@@ -276,7 +279,7 @@ fn a_join_outlasts_a_first_frame_longer_than_the_connection_timeout() {
         start_at: None,
     };
     let mut client =
-        Machine::open(|network| launch.open(network)).expect("the client binds a socket");
+        Machine::open(|network| launch.open(network, MAP)).expect("the client binds a socket");
     client.update_after(Duration::from_secs(40));
     assert_eq!(client.session.ending(), None);
 
@@ -315,7 +318,8 @@ fn a_host_that_never_answers_is_reported_within_ten_seconds() {
 fn an_address_already_taken_cannot_host() {
     let host = Machine::host();
     let taken = host.context.resources.network.host_addr().unwrap();
-    let opened = Machine::open(|network| OnlineSession::host(network, taken, "Ann".to_owned()));
+    let opened =
+        Machine::open(|network| OnlineSession::host(network, taken, "Ann".to_owned(), MAP));
     let error = opened.err().expect("the address is taken").to_string();
     let port = taken.port();
     assert_eq!(

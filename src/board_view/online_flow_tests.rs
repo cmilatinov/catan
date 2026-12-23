@@ -14,7 +14,7 @@ use crate::online::Recording;
 use crate::online_session::{Launch, Opening};
 use crate::rules::game::DEVELOPMENT_COST;
 use crate::rules::{
-    Action, DevelopmentCard, Dice, GameState, Phase, PlayerColor, PlayerId, Resource,
+    Action, Board, DevelopmentCard, Dice, GameState, Phase, PlayerColor, PlayerId, Resource,
     ResourceCounts, HIGHEST_FACE, LOWEST_FACE,
 };
 
@@ -477,4 +477,32 @@ fn hosting_on_a_port_in_use_returns_to_the_form_with_the_reason() {
         format!("Port {port} is already in use on this machine.")
     );
     assert!(table.centre_of("online-submit").is_some());
+}
+
+#[test]
+fn a_new_map_in_the_lobby_lies_on_every_table_and_starts_the_game() {
+    let mut tables = [Table::with_models(), Table::with_models()];
+    let address = host(&mut tables[0]).to_string();
+    join(&mut tables[1], "Bob", &address);
+    step_until(&mut tables, |tables| lobby_names(&tables[1]).len() == 2);
+    let map = |table: &Table| {
+        let map = |board: &BoardController| board.backdrop.as_ref().map(|backdrop| backdrop.map);
+        table.read(map).expect("a board on the table")
+    };
+    let first = map(&tables[0]);
+    step_until(&mut tables, |tables| map(&tables[1]) == first);
+    assert!(tables[1].centre_of("map-new").is_none());
+
+    tables[0].click("map-new");
+    tables[0].step();
+    let second = map(&tables[0]);
+    assert_ne!(second, first);
+    step_until(&mut tables, |tables| map(&tables[1]) == second);
+    tables[0].click("lobby-start");
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| table.game().is_some())
+    });
+    for table in &tables {
+        assert_eq!(game(table).board(), &Board::from_choice(second));
+    }
 }

@@ -22,8 +22,8 @@ use crate::online::{ActionRefusal, Recording};
 use crate::online_session::{Launch, OnlineEvent, Opening};
 use crate::orbit_camera::ComponentOrbitCamera;
 use crate::rules::{
-    Action, Event, GameState, Phase, PlanePoint, PlayerId, PortKind, Resource, Seed, Terrain,
-    TileId,
+    Action, Event, GameState, MapChoice, MapStyle, Phase, PlanePoint, PlayerId, PortKind, Resource,
+    Terrain, TileId,
 };
 
 mod animation;
@@ -107,6 +107,10 @@ pub struct BoardController {
     #[serde(skip)]
     #[reflect_skip]
     front: FrontScreen,
+    /// The map of the next game from this machine, once one was drawn.
+    #[serde(skip)]
+    #[reflect_skip]
+    map: Option<MapChoice>,
     /// The board on the table while no game is on it.
     #[serde(skip)]
     #[reflect_skip]
@@ -124,9 +128,9 @@ pub struct BoardController {
     online: OnlineGame,
 }
 
-/// A shuffled board without pieces, which the next local game is then played on.
+/// The map of the next game without pieces, which the game is then played on.
 struct Backdrop {
-    seed: Seed,
+    map: MapChoice,
     /// The board's objects, unless they could not be created.
     root: Option<GameObject>,
 }
@@ -702,7 +706,10 @@ impl ComponentHud for BoardController {
                 None if controller.starting() => Upcoming::hud(ui, viewport),
                 None => match controller.online.lobby() {
                     Some(lobby) => lobby.hud(ui, viewport),
-                    None => controller.front.hud(ui, viewport),
+                    None => {
+                        let style = controller.map.map(|map| map.style).unwrap_or_default();
+                        controller.front.hud(ui, viewport, style)
+                    }
                 },
                 Some(session) => match session.state.phase() {
                     Phase::GameOver { winner } => {
@@ -731,12 +738,20 @@ fn create_root(ctx: &mut ComponentEventContext<'_>) -> GameObject {
     )
 }
 
-/// Lets the main camera drift from side to side, or brings it back to where it was.
+/// How far right of the middle the board lies before a game, in view widths: clear of the panel
+/// of the setup or the lobby, so its whole map shows.
+const MENU_BOARD_ASIDE: f32 = 0.14;
+
+/// Lets the main camera drift from side to side with the board beside the menu, or brings it
+/// back to where it was.
 fn drift_camera(scene: &mut Scene, drifting: bool) {
     let Some((object, _)) = scene.main_camera() else {
         return;
     };
-    scene.write_component::<ComponentOrbitCamera, _>(object, |rig| rig.drifting = drifting);
+    scene.write_component::<ComponentOrbitCamera, _>(object, |rig| {
+        rig.drifting = drifting;
+        rig.aside = if drifting { MENU_BOARD_ASIDE } else { 0.0 };
+    });
 }
 
 impl BoardController {
@@ -778,6 +793,9 @@ impl BoardController {
     fn update_front(&mut self, resources: &mut Resources, input: &Input) {
         match self.front.update(input) {
             Some(FrontCommand::StartLocal) => self.start_local(),
+            Some(FrontCommand::Map { command }) => {
+                self.map = Some(command.change(self.next_map()));
+            }
             Some(FrontCommand::OpenOnline { launch }) => {
                 self.open_online(&launch, &mut resources.network);
             }
@@ -791,6 +809,11 @@ impl BoardController {
         let clicked = self.online.lobby().and_then(|lobby| lobby.update(input));
         match clicked {
             Some(LobbyCommand::ChooseColor { color }) => self.online.choose_color(color),
+            Some(LobbyCommand::Map { command }) => {
+                if let Some(map) = self.online.lobby_map() {
+                    self.online.choose_map(command.change(map));
+                }
+            }
             Some(LobbyCommand::Start) => self.online.start(),
             Some(LobbyCommand::Leave) => {
                 self.online.leave(&mut resources.network);
@@ -802,7 +825,8 @@ impl BoardController {
     /// Opens or joins a lobby, or returns to the form with what went wrong.
     fn open_online(&mut self, launch: &Launch, network: &mut Network) {
         self.front.opening_online(launch);
-        if let Err(error) = self.online.open(launch, network) {
+        let map = self.next_map();
+        if let Err(error) = self.online.open(launch, network, map) {
             eprintln!("Catan online game failed: {error}");
             self.front.online_failed(launch.opening, error.to_string());
         }
@@ -813,11 +837,18 @@ impl BoardController {
         self.session.is_none() && (self.upcoming.is_some() || self.online.match_started())
     }
 
+    /// The map of the next game from this machine, drawn on the first call.
+    fn next_map(&mut self) -> MapChoice {
+        *self.map.get_or_insert_with(|| MapChoice {
+            seed: randomness::game_seed(),
+            style: MapStyle::default(),
+        })
+    }
+
     /// Starts a local game on the board behind the setup.
     fn start_local(&mut self) {
-        let backdrop = self.backdrop.as_ref();
-        let seed = backdrop.map_or_else(randomness::game_seed, |backdrop| backdrop.seed);
-        match GameState::with_seats(&self.front.setup().players(), seed) {
+        let map = self.next_map();
+        match GameState::on_map(&self.front.setup().players(), map) {
             Ok(state) => self.upcoming = Some(Upcoming::new(state, LocalSeat::HotSeat)),
             Err(error) => {
                 self.front.start_failed();
@@ -857,23 +888,29 @@ impl BoardController {
     /// Puts `session` on the table in place of the backdrop.
     fn begin(&mut self, ctx: &mut ComponentEventContext<'_>, session: BoardSession) {
         self.session = Some(session);
+        self.map = None;
         if let Some(root) = self.backdrop.take().and_then(|backdrop| backdrop.root) {
             ctx.scene.delete(root);
         }
     }
 
-    /// Lays out a new shuffled board, unless one already lies on the table.
+    /// Lays out the map of the lobby or of the next local game, unless it already lies on the
+    /// table. A game on its way keeps the map its players saw.
     fn ensure_backdrop(&mut self, ctx: &mut ComponentEventContext<'_>) {
-        if self.backdrop.is_some() {
+        let map = self.online.lobby_map().unwrap_or_else(|| self.next_map());
+        let lies = |backdrop: &Backdrop| backdrop.map == map || self.starting();
+        if self.backdrop.as_ref().is_some_and(lies) {
             return;
         }
-        let seed = randomness::game_seed();
-        let root = GameState::with_seats(&self.front.setup().players(), seed)
+        if let Some(root) = self.backdrop.take().and_then(|backdrop| backdrop.root) {
+            ctx.scene.delete(root);
+        }
+        let root = GameState::on_map(&self.front.setup().players(), map)
             .map_err(Into::into)
             .and_then(|state| Self::spawn_board(ctx, &state))
             .inspect_err(|error| eprintln!("Catan menu board could not be created: {error}"))
             .ok();
-        self.backdrop = Some(Backdrop { seed, root });
+        self.backdrop = Some(Backdrop { map, root });
         upcoming::load(ctx.registries.assets());
     }
 

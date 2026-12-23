@@ -17,7 +17,7 @@ use crate::online::{
     ActionRefusal, Client, EndReason, EngineTransport, Host, JoinRefusal, LobbyPlayer, MatchState,
     Notice, Recording, StartRefusal, MAX_LOBBY_PLAYERS,
 };
-use crate::rules::{Action, GameState, PlayerColor, PlayerId, Seed};
+use crate::rules::{Action, GameState, MapChoice, PlayerColor, PlayerId};
 
 mod launch;
 mod shared_address;
@@ -147,12 +147,13 @@ impl fmt::Display for OpenError {
 impl std::error::Error for OpenError {}
 
 impl OnlineSession {
-    /// Opens a lobby on `address` with this machine in it as `name`, replacing any earlier
-    /// session of `network`.
+    /// Opens a lobby on `address` for a match on `map`, with this machine in it as `name`,
+    /// replacing any earlier session of `network`.
     pub fn host(
         network: &mut Network,
         address: SocketAddr,
         name: String,
+        map: MapChoice,
     ) -> Result<Self, OpenError> {
         *network = Network::default();
         network
@@ -161,6 +162,7 @@ impl OnlineSession {
         Ok(Self::new(Machine::Host(Host::open(
             EngineTransport::new(),
             name,
+            map,
         ))))
     }
 
@@ -290,7 +292,7 @@ impl OnlineSession {
         let state = self.match_state()?;
         let mut log = state.log().to_vec();
         log.truncate(log.len() - applied_later);
-        let before = MatchState::replay(state.seed(), state.seats().to_vec(), log).ok()?;
+        let before = MatchState::replay(state.map(), state.seats().to_vec(), log).ok()?;
         Some(OnlineEvent::Began {
             game: Box::new(before.game().clone()),
             seat: self.seat()?,
@@ -311,6 +313,14 @@ impl OnlineSession {
         match &self.machine {
             Machine::Host(host) => host.lobby(),
             Machine::Client { client, .. } => client.lobby().map(<[_]>::to_vec),
+        }
+    }
+
+    /// The map the match will be on, while this machine is in the lobby.
+    pub fn lobby_map(&self) -> Option<MapChoice> {
+        match &self.machine {
+            Machine::Host(host) => host.lobby_map(),
+            Machine::Client { client, .. } => client.lobby_map(),
         }
     }
 
@@ -364,10 +374,17 @@ impl OnlineSession {
         }
     }
 
-    /// Starts the match from `seed`. Only the host is in a lobby it can start.
-    pub fn start(&mut self, seed: Seed) -> Result<(), StartRefusal> {
+    /// Has the match start on `map`. Only the host chooses it.
+    pub fn choose_map(&mut self, map: MapChoice) {
+        if let Machine::Host(host) = &mut self.machine {
+            host.choose_map(map);
+        }
+    }
+
+    /// Starts the match on the lobby's map. Only the host is in a lobby it can start.
+    pub fn start(&mut self) -> Result<(), StartRefusal> {
         match &mut self.machine {
-            Machine::Host(host) => host.start(seed),
+            Machine::Host(host) => host.start(),
             Machine::Client { .. } => Err(StartRefusal::NotInLobby),
         }
     }

@@ -6,7 +6,7 @@ pub mod game;
 pub mod hex;
 pub mod rng;
 
-pub use board::{Board, Port, PortKind, Resource, Terrain, Tile};
+pub use board::{Board, MapChoice, MapStyle, Port, PortKind, Resource, Terrain, Tile};
 pub use game::{
     Action, ActionKind, Building, BuildingKind, DevelopmentCard, Dice, Event, GameState,
     HeldDevelopmentCard, Knight, NewGameError, Phase, Pieces, Player, PlayerColor, PlayerId,

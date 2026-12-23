@@ -1,4 +1,4 @@
-use crate::rules::PlayerColor;
+use crate::rules::{Board, PlayerColor};
 
 use super::*;
 
@@ -142,17 +142,14 @@ fn a_player_who_leaves_or_times_out_leaves_the_lobby() {
 #[test]
 fn the_host_cannot_start_alone_but_can_with_one_other_player() {
     let network = MemoryNetwork::new();
-    let mut host = Host::open(network.host(), "Hana".to_string());
-    assert_eq!(
-        host.start(SEED),
-        Err(StartRefusal::PlayerCount { count: 1 })
-    );
+    let mut host = Host::open(network.host(), "Hana".to_string(), MAP);
+    assert_eq!(host.start(), Err(StartRefusal::PlayerCount { count: 1 }));
     assert!(host.match_state().is_none());
 
     let mut alice = connect(&network, "Alice");
     host.update();
     alice.client.update();
-    host.start(SEED).expect("two players can start");
+    host.start().expect("two players can start");
     assert!(host.match_state().is_some());
 }
 
@@ -162,7 +159,7 @@ fn the_start_gives_every_machine_the_seed_and_the_seats_in_join_order() {
     table.alice.client.choose_color(PlayerColor::Orange);
     table.settle();
 
-    table.host.start(SEED).expect("three players can start");
+    table.host.start().expect("three players can start");
     table.settle();
 
     let seats = vec![
@@ -189,11 +186,11 @@ fn the_start_gives_every_machine_the_seed_and_the_seats_in_join_order() {
     assert!(notices.host.contains(&started));
     assert!(notices.alice.contains(&started));
     assert!(notices.bob.contains(&started));
-    assert_eq!(table.host_state().seed(), SEED);
+    assert_eq!(table.host_state().map(), MAP);
     assert_eq!(table.host_state().seats(), seats.as_slice());
     assert_eq!(table.alice.client.seat(), Some(ALICE));
     assert_eq!(table.bob.client.seat(), Some(BOB));
-    assert_eq!(table.host.start(SEED), Err(StartRefusal::NotInLobby));
+    assert_eq!(table.host.start(), Err(StartRefusal::NotInLobby));
     table.assert_in_sync();
 }
 
@@ -202,7 +199,7 @@ fn four_players_can_start() {
     let mut table = Table::lobby();
     let mut dana = join_late(&mut table, "Dana");
 
-    table.host.start(SEED).expect("four players can start");
+    table.host.start().expect("four players can start");
     table.settle();
     dana.client.update();
 
@@ -212,5 +209,28 @@ fn four_players_can_start() {
         dana.client.match_state().map(MatchState::game),
         Some(table.host_state().game())
     );
+    table.assert_in_sync();
+}
+
+#[test]
+fn everyone_in_the_lobby_sees_the_map_the_match_starts_on() {
+    let mut table = Table::lobby();
+    assert_eq!(table.alice.client.lobby_map(), Some(MAP));
+    let map = MapChoice {
+        seed: Seed(11),
+        style: MapStyle::Balanced,
+    };
+    table.host.choose_map(map);
+    table.settle();
+    let late = join_late(&mut table, "Dana");
+    for client in [&table.alice.client, &table.bob.client] {
+        assert_eq!(client.lobby_map(), Some(map));
+    }
+    drop(late);
+
+    table.host.start().expect("four players can start");
+    table.settle();
+    let board = Board::from_choice(map);
+    assert_eq!(table.host_state().game().board(), &board);
     table.assert_in_sync();
 }

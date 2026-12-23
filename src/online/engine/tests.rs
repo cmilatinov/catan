@@ -10,7 +10,7 @@ use calyx_engine::test_support::test_game_context;
 
 use crate::rules::Action;
 
-use super::super::tests::{setup_action, ALICE, BOB, HOST, SEED};
+use super::super::tests::{setup_action, ALICE, BOB, HOST, MAP};
 use super::super::{ActionRefusal, Client, EndReason, Host, MatchState, Notice};
 use super::EngineTransport;
 
@@ -35,7 +35,7 @@ impl Machine<Host<EngineTransport>> {
             .expect("the host binds a localhost UDP socket");
         Self {
             context,
-            machine: Host::open(EngineTransport::new(), name.to_string()),
+            machine: Host::open(EngineTransport::new(), name.to_string(), MAP),
             notices: Vec::new(),
         }
     }
@@ -133,11 +133,7 @@ impl Table {
 
     fn started() -> Self {
         let mut table = Self::lobby();
-        table
-            .host
-            .machine
-            .start(SEED)
-            .expect("three players can start");
+        table.host.machine.start().expect("three players can start");
         table.pump_until(|table| table.alice.state().is_some() && table.bob.state().is_some());
         table
     }

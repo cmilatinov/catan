@@ -6,14 +6,17 @@ use calyx_engine::input::Input;
 use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
 
 use crate::online_session::{Launch, Opening};
+use crate::rules::MapStyle;
 
 use super::screens::{ButtonRole, Screen};
 
 mod colors;
 mod lobby;
+mod map_row;
 mod online_form;
 mod setup;
 pub(super) use lobby::{LobbyCommand, LobbyView};
+pub(super) use map_row::MapCommand;
 use online_form::{FormKind, OnlineForm};
 pub(super) use setup::Setup;
 
@@ -44,6 +47,8 @@ enum Page {
 /// What a click on the front screens asks of the game.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum FrontCommand {
+    /// Change the map of the next game.
+    Map { command: MapCommand },
     /// Start a local game with the players in [`FrontScreen::setup`].
     StartLocal,
     /// Open a lobby or join one.
@@ -153,8 +158,10 @@ impl FrontScreen {
                 if input.hud_clicked(setup::BACK) {
                     self.open_menu();
                 }
-                let start = input.hud_clicked(setup::START);
-                start.then_some(FrontCommand::StartLocal)
+                if input.hud_clicked(setup::START) {
+                    return Some(FrontCommand::StartLocal);
+                }
+                MapCommand::clicked(input).map(|command| FrontCommand::Map { command })
             }
             Page::Online(kind) => {
                 if input.hud_clicked(online_form::BACK) {
@@ -184,10 +191,11 @@ impl FrontScreen {
         }
     }
 
-    pub(super) fn hud(&self, ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
+    /// The open page, over a map in `style`.
+    pub(super) fn hud(&self, ui: &mut UiArena, viewport: UiRect, style: MapStyle) -> UiNodeHandle {
         match self.page {
             Page::Menu => menu(ui, viewport),
-            Page::Setup => self.setup.hud(ui, viewport),
+            Page::Setup => self.setup.hud(ui, viewport, style),
             Page::Online(kind) => self.online.hud(ui, viewport, kind),
         }
     }

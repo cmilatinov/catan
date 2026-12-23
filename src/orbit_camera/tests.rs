@@ -177,6 +177,24 @@ fn a_pan_moves_the_view_with_the_pointer_and_leaves_the_angle_alone() {
 }
 
 #[test]
+fn a_target_drawn_aside_moves_the_camera_left_and_eases_back() {
+    let mut rig = rig();
+    let home = rig.camera_transform();
+    rig.aside = 0.1;
+    for _ in 0..200 {
+        rig.step_aside(0.05);
+    }
+    let moved = rig.camera_position() - home.position;
+    assert_close(moved, home.right() * -(0.1 * 10.0 * rig.pan_sensitivity));
+    assert_close(rig.camera_transform().forward(), home.forward());
+    rig.aside = 0.0;
+    for _ in 0..200 {
+        rig.step_aside(0.05);
+    }
+    assert_eq!(rig.camera_position(), home.position);
+}
+
+#[test]
 fn a_pan_stays_within_its_limit() {
     let mut rig = rig();
     rig.max_pan = 3.0;

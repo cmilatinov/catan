@@ -1,6 +1,6 @@
 //! The hosting machine: it runs the lobby, then checks, sequences and relays every action.
 
-use crate::rules::{Action, PlayerColor, PlayerId, Seed};
+use crate::rules::{Action, MapChoice, PlayerColor, PlayerId};
 
 use super::lobby::{JoinRefusal, Lobby, LobbyPlayer, Member, StartRefusal};
 use super::match_state::MatchState;
@@ -50,11 +50,11 @@ enum Holder {
 }
 
 impl<T: Transport> Host<T> {
-    /// Opens a lobby with the host in it as `name`.
-    pub fn open(transport: T, name: String) -> Self {
+    /// Opens a lobby for a match on `map`, with the host in it as `name`.
+    pub fn open(transport: T, name: String, map: MapChoice) -> Self {
         Self {
             transport,
-            stage: Stage::Lobby(Lobby::new(name)),
+            stage: Stage::Lobby(Lobby::new(name, map)),
             notices: Vec::new(),
         }
     }
@@ -105,18 +105,35 @@ impl<T: Transport> Host<T> {
         }
     }
 
+    /// The map of the lobby, while it is open.
+    pub fn lobby_map(&self) -> Option<MapChoice> {
+        match &self.stage {
+            Stage::Lobby(lobby) => Some(lobby.map),
+            _ => None,
+        }
+    }
+
+    /// Has the match start on `map`, which everyone in the lobby then sees.
+    pub fn choose_map(&mut self, map: MapChoice) {
+        if let Stage::Lobby(lobby) = &mut self.stage {
+            lobby.map = map;
+            self.lobby_changed();
+        }
+    }
+
     pub fn choose_color(&mut self, color: PlayerColor) {
         self.lobby_color(Member::Host, color);
     }
 
-    /// Starts the match from `seed`, with the lobby's players seated in join order.
-    pub fn start(&mut self, seed: Seed) -> Result<(), StartRefusal> {
+    /// Starts the match on the lobby's map, with its players seated in join order.
+    pub fn start(&mut self) -> Result<(), StartRefusal> {
         let Stage::Lobby(lobby) = &self.stage else {
             return Err(StartRefusal::NotInLobby);
         };
+        let map = lobby.map;
         let seated = lobby.seats()?;
         let seats: Vec<Seat> = seated.iter().map(|s| s.seat.clone()).collect();
-        let state = MatchState::start(seed, seats.clone())
+        let state = MatchState::start(map, seats.clone())
             .expect("a lobby's seats have distinct colors and a valid count");
         let holders = seated
             .iter()
@@ -130,7 +147,7 @@ impl<T: Transport> Host<T> {
             .collect();
         self.stage = Stage::Playing(Box::new(Playing { state, holders }));
         self.transport.send_to_all(HostMessage::Start {
-            seed,
+            map,
             seats: seats.clone(),
         });
         self.notices.push(Notice::Started { seats });
@@ -194,21 +211,24 @@ impl<T: Transport> Host<T> {
     }
 
     fn joined_lobby(&mut self, peer: PeerId) {
-        let Some(players) = self.lobby() else {
+        let Stage::Lobby(lobby) = &self.stage else {
             return;
         };
-        self.transport.send_to_peer(
-            peer,
-            HostMessage::Joined {
-                players: players.clone(),
-            },
-        );
-        self.lobby_changed(players);
+        let (players, map) = (lobby.players(), lobby.map);
+        self.transport
+            .send_to_peer(peer, HostMessage::Joined { players, map });
+        self.lobby_changed();
     }
 
-    fn lobby_changed(&mut self, players: Vec<LobbyPlayer>) {
+    /// Tells every machine how the lobby now stands.
+    fn lobby_changed(&mut self) {
+        let Stage::Lobby(lobby) = &self.stage else {
+            return;
+        };
+        let (players, map) = (lobby.players(), lobby.map);
         self.transport.send_to_all(HostMessage::LobbyUpdate {
             players: players.clone(),
+            map,
         });
         self.notices.push(Notice::Lobby { players });
     }
@@ -221,7 +241,7 @@ impl<T: Transport> Host<T> {
         self.transport.send_to_peer(
             peer,
             HostMessage::CatchUp {
-                seed: playing.state.seed(),
+                map: playing.state.map(),
                 seats: playing.state.seats().to_vec(),
                 log: playing.state.log().to_vec(),
                 dropped: dropped.clone(),
@@ -241,10 +261,7 @@ impl<T: Transport> Host<T> {
         };
         match lobby.choose_color(member, color) {
             Ok(false) => {}
-            Ok(true) => {
-                let players = lobby.players();
-                self.lobby_changed(players);
-            }
+            Ok(true) => self.lobby_changed(),
             Err(color) => match member {
                 Member::Peer(peer) => self
                     .transport
@@ -260,8 +277,7 @@ impl<T: Transport> Host<T> {
         match &mut self.stage {
             Stage::Lobby(lobby) => {
                 if lobby.leave(Member::Peer(peer)) {
-                    let players = lobby.players();
-                    self.lobby_changed(players);
+                    self.lobby_changed();
                 }
             }
             Stage::Playing(playing) => {

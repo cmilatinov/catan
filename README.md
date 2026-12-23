@@ -103,7 +103,9 @@ It opens the project's `startup_scene` on the main menu, where Local game leads 
 setup of a game on one screen and Quit closes the player. Right-drag orbits the camera around the
 table, dragging with the wheel pressed moves it over the table, and the scroll wheel zooms.
 
-Each new game draws a fresh random board. To replay a board, for tests or
+Each new game draws a fresh map, which lies on the table before the game starts. The local setup
+and the host's lobby draw another one with New map, and choose how it is laid out: Balanced
+spreads land, numbers and resources over the map, and Random leaves them as shuffled. To replay a board, for tests or
 screenshots, set `CATAN_SEED` to a whole number before starting the player, such
 as `$env:CATAN_SEED = "7"`.
 

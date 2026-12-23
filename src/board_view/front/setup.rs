@@ -4,13 +4,14 @@ use calyx_engine::input::Input;
 use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiPoint, UiRect};
 
 use crate::rules::game::{MAX_PLAYERS, MIN_PLAYERS};
-use crate::rules::{PlayerColor, PlayerId, Seat};
+use crate::rules::{MapStyle, PlayerColor, PlayerId, Seat};
 
 use super::super::screens::{
     color_name, ButtonRole, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
 };
 use super::super::style::{CAPTION, FOREGROUND, NOTE, TITLE};
 use super::colors::{ColorRow, COLOR_SIDE};
+use super::map_row::{map_row, MAP_ROW_HEIGHT};
 use super::NAME_MAX_CHARS;
 
 pub(super) const START: &str = "setup-start";
@@ -127,8 +128,10 @@ impl Setup {
         }
     }
 
-    pub(super) fn hud(&self, ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
-        let footer = ROWS_TOP + ROW_STEP * self.playing as f32 + 10.0;
+    /// The setup of a game on a map in `style`, which lies on the table.
+    pub(super) fn hud(&self, ui: &mut UiArena, viewport: UiRect, style: MapStyle) -> UiNodeHandle {
+        let map = ROWS_TOP + ROW_STEP * self.playing as f32 + 6.0;
+        let footer = map + MAP_ROW_HEIGHT + 18.0;
         let height = footer + BUTTON_HEIGHT + DIALOG_PADDING;
         let mut screen = Screen::beside_board(ui, viewport, WIDTH, height);
         screen.frame(WIDTH, height);
@@ -147,6 +150,7 @@ impl Setup {
             let top = ROWS_TOP + ROW_STEP * row as f32;
             self.player_row(&mut screen, player, seat, top);
         }
+        map_row(&mut screen, map, WIDTH, style);
         self.footer(&mut screen, footer);
         screen.root
     }

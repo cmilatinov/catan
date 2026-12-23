@@ -1,21 +1,21 @@
-//! A started match as every machine holds it: the seed, the seats, the game and its log.
+//! A started match as every machine holds it: the map, the seats, the game and its log.
 
-use crate::rules::{self, Event, GameState, NewGameError, Rejection, Seed};
+use crate::rules::{self, Event, GameState, MapChoice, NewGameError, Rejection};
 
 use super::message::{Seat, SequencedAction};
 
-/// The match every machine replays the same way: a game from the seed and seats, and
+/// The match every machine replays the same way: a game from the map and seats, and
 /// every action applied to it in sequence order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatchState {
-    seed: Seed,
+    map: MapChoice,
     seats: Vec<Seat>,
     game: GameState,
     log: Vec<SequencedAction>,
 }
 
 impl MatchState {
-    pub fn start(seed: Seed, seats: Vec<Seat>) -> Result<Self, NewGameError> {
+    pub fn start(map: MapChoice, seats: Vec<Seat>) -> Result<Self, NewGameError> {
         let named: Vec<rules::Seat> = seats
             .iter()
             .map(|seat| rules::Seat {
@@ -23,9 +23,9 @@ impl MatchState {
                 name: seat.name.clone(),
             })
             .collect();
-        let game = GameState::with_seats(&named, seed)?;
+        let game = GameState::on_map(&named, map)?;
         Ok(Self {
-            seed,
+            map,
             seats,
             game,
             log: Vec::new(),
@@ -34,19 +34,19 @@ impl MatchState {
 
     /// The match after `log`, replayed without stopping on the way.
     pub fn replay(
-        seed: Seed,
+        map: MapChoice,
         seats: Vec<Seat>,
         log: Vec<SequencedAction>,
     ) -> Result<Self, ReplayError> {
-        let mut state = Self::start(seed, seats).map_err(ReplayError::Start)?;
+        let mut state = Self::start(map, seats).map_err(ReplayError::Start)?;
         for action in log {
             state.apply(action).map_err(ReplayError::Action)?;
         }
         Ok(state)
     }
 
-    pub fn seed(&self) -> Seed {
-        self.seed
+    pub fn map(&self) -> MapChoice {
+        self.map
     }
 
     pub fn seats(&self) -> &[Seat] {

@@ -10,7 +10,7 @@ use super::screens::{CLOSE_GAME, LEAVE_ONLINE};
 use super::test_games::won_game;
 use super::test_table::Table;
 use crate::online_session::{Ending, OnlineSession};
-use crate::rules::{Action, Phase, PlayerId, SetupStep};
+use crate::rules::{Action, Board, MapChoice, MapStyle, Phase, PlayerId, Seed, SetupStep};
 
 #[test]
 fn names_typed_in_the_setup_reach_the_players() {
@@ -46,7 +46,8 @@ fn left_by_its_host() -> OnlineSession {
     let (mut hosting, mut joined) = (test_game_context(), test_game_context());
     let address = "127.0.0.1:0".parse().unwrap();
     let network = &mut hosting.resources.network;
-    let mut host = OnlineSession::host(network, address, "Ann".to_owned()).unwrap();
+    let map = MapChoice::random(Seed(7));
+    let mut host = OnlineSession::host(network, address, "Ann".to_owned(), map).unwrap();
     let address = network.host_addr().unwrap();
     let network = &mut joined.resources.network;
     let mut client = OnlineSession::join(network, address, "Bob".to_owned()).unwrap();
@@ -133,4 +134,29 @@ fn a_move_that_arrives_while_the_board_loads_is_played_on_it() {
     table.step();
     let game = table.game().unwrap();
     assert_eq!(game.victory_points(PlayerId(0)), 1);
+}
+
+/// The map of the board on the table behind the menu.
+fn map_on_the_table(table: &Table) -> MapChoice {
+    table.read(|board| board.backdrop.as_ref().expect("a board on the table").map)
+}
+
+#[test]
+fn a_local_game_starts_on_the_map_the_setup_shows() {
+    let mut table = Table::with_models();
+    table.click("menu-local-game");
+    let first = map_on_the_table(&table);
+    assert_eq!(first.style, MapStyle::Balanced);
+    table.click("map-new");
+    table.step();
+    let second = map_on_the_table(&table);
+    assert_ne!(first.seed, second.seed);
+    table.click("map-random");
+    table.step();
+    let shown = map_on_the_table(&table);
+    assert_eq!(shown, MapChoice::random(second.seed));
+    table.click("setup-start");
+    table.step_until_the_game();
+    let game = table.game().expect("the game started");
+    assert_eq!(game.board(), &Board::from_choice(shown));
 }
