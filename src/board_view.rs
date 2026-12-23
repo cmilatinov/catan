@@ -782,7 +782,7 @@ impl BoardController {
             rig.drifting = drifting;
             rig.aside = if drifting { MENU_BOARD_ASIDE } else { 0.0 };
         });
-        self.update_chat(ctx, resources, input);
+        self.update_chat(resources, input);
         let seconds = resources.time.delta_time;
         match self.session.as_ref().map(|session| session.state.phase()) {
             None if paused || self.starting() => {}
@@ -800,20 +800,11 @@ impl BoardController {
         }
     }
 
-    /// The chat of the game on the table, also while it is paused or won. The wheel scrolls the
-    /// open chat under the pointer and then leaves the camera alone.
-    fn update_chat(
-        &mut self,
-        ctx: &mut ComponentEventContext<'_>,
-        resources: &mut Resources,
-        input: &Input,
-    ) {
-        let mut scrolls = false;
+    /// The chat of the game on the table, also while it is paused or won.
+    fn update_chat(&mut self, resources: &mut Resources, input: &Input) {
         if let Some(session) = &mut self.session {
             let (state, chat) = (&session.state, &mut session.chat);
-            let over = screens::pointer_on_chat(input, state, session.chart, chat);
-            let message = chat.update(input, &mut resources.input, over);
-            scrolls = over && chat.is_open();
+            let message = chat.update(input, &mut resources.input);
             match (message, session.seat) {
                 (Some(message), LocalSeat::HotSeat) => {
                     chat.say(state, state.active_player(), &message);
@@ -822,7 +813,6 @@ impl BoardController {
                 (None, _) => {}
             }
         }
-        steer_camera(ctx.scene, |rig| rig.zoom_held = scrolls);
     }
 
     /// The menu, the local game's setup and the online forms.

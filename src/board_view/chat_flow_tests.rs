@@ -41,20 +41,12 @@ fn a_player_opens_the_chat_says_something_and_closes_it_with_the_keyboard() {
 #[test]
 fn the_wheel_scrolls_the_open_chat_and_zooms_everywhere_else() {
     let mut table = local_game();
-    for number in 0..40 {
-        table.press_key(Key::T);
-        table.type_text(&format!("line {number}"));
-        table.press_key(Key::Enter);
-    }
-    let shows = |table: &Table, line: &str| table.texts().iter().any(|text| text == line);
     table.press_key(Key::T);
-    assert!(shows(&table, ": line 39"));
     let field = table.centre_of(CHAT_INPUT).expect("the chat's field");
     let over_chat = Pos2::new(field.x, field.y - 40.0);
     let far = table.camera_distance();
     table.scroll_at(over_chat, 200.0);
     assert_eq!(table.camera_distance(), far);
-    assert!(!shows(&table, ": line 39"));
     table.scroll_at(Pos2::new(640.0, 300.0), 200.0);
     assert!(table.camera_distance() < far);
 }

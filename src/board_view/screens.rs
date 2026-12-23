@@ -2,8 +2,8 @@
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{
-    Border, CornerRadius, EdgeInsets, PointerEvents, StylePatch, TextField, UiArena, UiColor,
-    UiLength, UiNodeHandle, UiPoint, UiRect, UiSize,
+    Border, CornerRadius, EdgeInsets, PointerEvents, ScrollArea, StylePatch, TextField, UiArena,
+    UiColor, UiLength, UiNodeHandle, UiPoint, UiRect, UiSize,
 };
 
 use crate::rules::{DevelopmentCard, GameState, PlayerColor, PlayerId};
@@ -39,6 +39,7 @@ mod turn;
 mod waiting;
 use button::ButtonLook;
 pub(super) use button::ButtonRole;
+pub(super) use chat_view::Wrapping;
 pub(super) use flights_view::FlightView;
 pub(super) use footer::{FooterAction, Hint, MouseButton};
 use line::{Align, Line};
@@ -692,6 +693,26 @@ impl<'a> Screen<'a> {
             ..self.patch(&look, style::BORDER_WIDTH)
         };
         self.place(node, rect, patch);
+    }
+
+    /// An area at `rect` over what `draw` draws, `height` high, in units from the area's top
+    /// left corner. It scrolls where that is higher than the area.
+    fn scroll_area(
+        &mut self,
+        rect: [f32; 4],
+        area: ScrollArea,
+        bar_width: f32,
+        height: f32,
+        draw: impl FnOnce(&mut Screen<'_>),
+    ) {
+        let size = UiSize::new(rect[2] * self.scale, height * self.scale);
+        let whole = UiRect::from_min_size(UiPoint::ZERO, size);
+        let mut content = Screen::new(self.ui, whole, (0.0, 0.0), self.scale);
+        draw(&mut content);
+        let content = content.root;
+        let node = self.ui.build(area.bar_width(bar_width * self.scale));
+        let node = node.child(self.ui, content);
+        self.place(node, rect, StylePatch::default());
     }
 
     /// The style of a button with `look` and a border `width` wide.

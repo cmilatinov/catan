@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 
 use calyx_engine::input::{Input, InputState};
 
+use super::screens::Wrapping;
 use crate::rules::{GameState, PlayerColor, PlayerId};
 
 mod log;
@@ -16,8 +17,6 @@ pub(super) const CHAT_INPUT: &str = "catan-chat";
 const OPEN_ACTION: &str = "open_chat";
 /// The most entries the chat keeps. The oldest make room for new ones.
 const MOST_ENTRIES: usize = 300;
-/// How many points of scroll move the chat by one entry.
-const SCROLL_PER_ENTRY: f32 = 25.0;
 
 /// What is so far in the chat on this screen.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -26,14 +25,13 @@ pub(super) struct Chat {
     /// The message being typed.
     draft: String,
     open: bool,
-    /// How many of the newest entries are scrolled out of sight.
-    scrolled: f32,
 }
 
 /// One message or logged action.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Entry {
     pub(super) parts: Vec<Part>,
+    pub(super) wrapping: Wrapping,
 }
 
 /// A stretch of an entry in one look. It carries the spaces to the parts around it.
@@ -87,9 +85,9 @@ impl Chat {
         &self.draft
     }
 
-    /// The entries in sight or above it, from the newest up.
-    pub(super) fn newest_first(&self) -> impl Iterator<Item = &Entry> {
-        self.entries.iter().rev().skip(self.scrolled as usize)
+    /// The entries from the oldest to the newest.
+    pub(super) fn entries(&self) -> impl DoubleEndedIterator<Item = &Entry> {
+        self.entries.iter()
     }
 
     /// Adds what `player` said.
@@ -98,35 +96,20 @@ impl Chat {
         self.add(entry.part(format!(": {text}"), Tone::Said));
     }
 
-    /// Adds `entry` at the bottom. What a player scrolled back to stays in sight.
+    /// Adds `entry` at the bottom.
     pub(super) fn add(&mut self, entry: Entry) {
-        if self.scrolled >= 1.0 {
-            self.scrolled += 1.0;
-        }
         self.entries.push_back(entry);
         if self.entries.len() > MOST_ENTRIES {
             self.entries.pop_front();
         }
-        self.scroll(0.0);
     }
 
-    /// Opens the chat with its keys, takes what is typed, scrolls while the pointer is `over`
-    /// the open chat, and returns a message to send.
-    pub(super) fn update(
-        &mut self,
-        input: &Input,
-        focus: &mut InputState,
-        over: bool,
-    ) -> Option<String> {
+    /// Opens the chat with its keys, takes what is typed and returns a message to send.
+    pub(super) fn update(&mut self, input: &Input, focus: &mut InputState) -> Option<String> {
         if input.action(OPEN_ACTION).just_pressed() {
             focus.focus_hud(CHAT_INPUT);
         }
         self.open = input.hud_focused(CHAT_INPUT);
-        if !self.open {
-            self.scrolled = 0.0;
-        } else if over {
-            self.scroll(input.scroll_delta().y / SCROLL_PER_ENTRY);
-        }
         if let Some(message) = input.hud_submitted(CHAT_INPUT) {
             self.draft.clear();
             let message = message.trim();
@@ -138,10 +121,10 @@ impl Chat {
         None
     }
 
-    /// Scrolls `entries` up, and no further than the oldest one.
-    fn scroll(&mut self, entries: f32) {
-        let most = self.entries.len().saturating_sub(1) as f32;
-        self.scrolled = (self.scrolled + entries).clamp(0.0, most);
+    /// This chat while its field has the keyboard.
+    #[cfg(test)]
+    pub(super) fn opened(self) -> Self {
+        Self { open: true, ..self }
     }
 
     #[cfg(test)]

@@ -1,7 +1,7 @@
 use super::*;
 use crate::board_view::local_seat::LocalSeat;
 use crate::board_view::test_games::after_setup;
-use crate::rules::{Event, Resource, TileId};
+use crate::rules::{Dice, Event, Resource, TileId};
 
 const FIRST: PlayerId = PlayerId(0);
 const SECOND: PlayerId = PlayerId(1);
@@ -35,14 +35,30 @@ fn a_stolen_card_shows_only_to_the_thief_and_the_victim() {
     }
 }
 
-#[test]
-fn a_player_gets_one_line_for_all_the_cards_of_a_roll() {
-    let grant = |player, resource, count| Event::ResourceGranted {
+fn grant(player: PlayerId, resource: Resource, count: u32) -> Event {
+    Event::ResourceGranted {
         player,
         resource,
         count,
         tile: TileId(0),
+    }
+}
+
+#[test]
+fn a_roll_and_the_cards_it_gives_stay_out_of_the_chat() {
+    let roll = Event::DiceRolled {
+        player: FIRST,
+        dice: Dice {
+            first: 2,
+            second: 4,
+        },
     };
+    let events = [roll, grant(FIRST, Resource::Wheat, 1)];
+    assert_eq!(texts(LocalSeat::HotSeat, &events), [""; 0]);
+}
+
+#[test]
+fn a_player_gets_one_line_for_all_the_cards_of_a_settlement() {
     let events = [
         grant(FIRST, Resource::Wheat, 1),
         grant(SECOND, Resource::Wood, 1),
@@ -57,19 +73,13 @@ fn a_player_gets_one_line_for_all_the_cards_of_a_roll() {
 }
 
 #[test]
-fn the_chat_keeps_the_newest_entries_and_the_place_scrolled_to() {
+fn the_chat_keeps_the_newest_entries() {
     let mut chat = Chat::default();
     let entry = |number: usize| Entry::default().action(number.to_string());
     for number in 0..MOST_ENTRIES + 10 {
         chat.add(entry(number));
     }
     assert_eq!(chat.texts().len(), MOST_ENTRIES);
-    chat.scroll(2.0);
-    let shown = chat.newest_first().next().cloned();
-    chat.add(entry(1000));
-    assert_eq!(chat.newest_first().next().cloned(), shown);
-    chat.scroll(f32::MAX);
-    assert_eq!(chat.newest_first().count(), 1);
-    chat.scroll(f32::MIN);
-    assert_eq!(chat.newest_first().next(), Some(&entry(1000)));
+    assert_eq!(chat.entries().next(), Some(&entry(10)));
+    assert_eq!(chat.entries().last(), Some(&entry(MOST_ENTRIES + 9)));
 }

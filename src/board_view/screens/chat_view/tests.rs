@@ -1,3 +1,5 @@
+use calyx_engine::ui::{Theme, UiInput, UiRuntime};
+
 use super::*;
 use crate::board_view::screens::{hand_area, scoreboard_rect};
 use crate::board_view::test_games::after_setup;
@@ -38,6 +40,7 @@ fn an_entry_wraps_inside_the_chat_and_keeps_every_word() {
         let said = ": who has wheat, I have so much sheep that it is not even funny anymore";
         let entry = Entry {
             parts: vec![part(name, Tone::Player { color }), part(said, Tone::Said)],
+            ..Default::default()
         };
         let lines = wrapped(&screen, &entry);
         assert!(lines.len() > 1);
@@ -49,4 +52,56 @@ fn an_entry_wraps_inside_the_chat_and_keeps_every_word() {
         let letters = |text: &str| text.replace(' ', "");
         assert_eq!(letters(&shown), letters(&format!("{name}{said}")));
     }
+}
+
+#[test]
+fn the_open_chat_scrolls_to_its_oldest_entry_with_its_bar_beside_the_text() {
+    let state = after_setup(7);
+    let mut chat = Chat::default();
+    for number in 0..300 {
+        chat.say(&state, state.active_player(), &format!("line {number}"));
+    }
+    let chat = chat.opened();
+    let viewport = viewport(1280.0, 720.0);
+    let rect = chat_rect(viewport, &state, false, true);
+    let mut runtime = UiRuntime::default();
+    let mut scroll = |scroll: f32| {
+        let mut ui = UiArena::default();
+        let root = view(&mut ui, viewport, rect, &chat);
+        let input = UiInput {
+            pointer_position: Some(UiPoint::new(rect.min.x + 40.0, rect.min.y + 40.0)),
+            scroll,
+            ..Default::default()
+        };
+        let frame = runtime.frame(&ui, root, viewport, input, &Theme::default());
+        let area = frame.layout.find(&LOG.into()).expect("the log");
+        area.scroll.clone().expect("what it shows")
+    };
+    let end = scroll(0.0);
+    assert!(end.max_offset() > 0.0);
+    assert_eq!(end.offset, end.max_offset());
+    let bar = end.thumb().expect("a bar");
+    let text_right = rect.min.x + (PADDING + INNER_WIDTH) * hud_scale(viewport);
+    assert!(bar.min.x >= text_right && bar.max.x < rect.max.x);
+    assert_eq!(scroll(1.0e6).offset, 0.0);
+}
+
+#[test]
+fn an_entry_wraps_again_only_when_its_measure_changes() {
+    let wrapping = Wrapping::default();
+    let mut wrapped = 0;
+    let mut wrap_at = |scale: f32| {
+        let measure = Measure {
+            scale,
+            sample: 40.0,
+        };
+        wrapping.lines(measure, || {
+            wrapped += 1;
+            Vec::new()
+        });
+    };
+    wrap_at(1.0);
+    wrap_at(1.0);
+    wrap_at(1.5);
+    assert_eq!(wrapped, 2);
 }

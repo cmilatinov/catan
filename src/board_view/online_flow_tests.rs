@@ -492,13 +492,8 @@ fn the_chat_reaches_every_machine_and_each_logs_the_actions() {
     for table in &tables {
         assert!(says(table, " built a settlement"));
         assert!(says(table, " built a road"));
+        assert!(says(table, "'s turn"));
     }
-    tables[1].click("catan-roll");
-    step_until(&mut tables, |tables| {
-        tables
-            .iter()
-            .all(|table| table.chat().iter().any(|line| line.contains(" rolled ")))
-    });
 }
 
 #[test]

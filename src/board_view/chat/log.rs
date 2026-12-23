@@ -1,6 +1,7 @@
 //! What the chat says about each action of the game. It tells a screen only what the player
 //! there may know: a stolen card stays between the thief and the victim, and a bought
-//! development card with its buyer.
+//! development card with its buyer. Rolls and the cards they give are left out: they come every
+//! turn, and the table shows them.
 
 use crate::board_view::local_seat::LocalSeat;
 use crate::board_view::screens::resource_name;
@@ -10,7 +11,7 @@ use crate::rules::{
 
 use super::Entry;
 
-/// The cards a player got from the bank for one roll or settlement.
+/// The cards a player got from the bank for a settlement of the setup.
 struct Gain {
     player: PlayerId,
     cards: ResourceCounts,
@@ -22,6 +23,9 @@ pub(in super::super) fn describe(
     seat: LocalSeat,
     events: &[Event],
 ) -> Vec<Entry> {
+    let rolled = events
+        .iter()
+        .any(|event| matches!(event, Event::DiceRolled { .. }));
     let mut entries = Vec::new();
     let mut gains = Vec::new();
     for event in events {
@@ -32,11 +36,13 @@ pub(in super::super) fn describe(
             ..
         } = event
         {
-            gain(&mut gains, player, resource, count);
+            if !rolled {
+                gain(&mut gains, player, resource, count);
+            }
             continue;
         }
         entries.extend(gains.drain(..).map(|gain| gained(state, &gain)));
-        entries.push(entry(state, seat, event));
+        entries.extend(entry(state, seat, event));
     }
     entries.extend(gains.iter().map(|gain| gained(state, gain)));
     entries
@@ -68,8 +74,10 @@ fn did(state: &GameState, player: PlayerId, what: impl AsRef<str>) -> Entry {
     Entry::default().name(state, player).action(what)
 }
 
-fn entry(state: &GameState, seat: LocalSeat, event: &Event) -> Entry {
-    match event {
+/// What the chat says about `event`, or nothing for a roll.
+fn entry(state: &GameState, seat: LocalSeat, event: &Event) -> Option<Entry> {
+    let entry = match event {
+        Event::DiceRolled { .. } => return None,
         &Event::DevelopmentCardBought { player } => did(state, player, "bought a development card"),
         &Event::KnightPlayed { player, .. } => did(state, player, "played a knight"),
         &Event::LargestArmyChanged { holder } => did(state, holder, "has the largest army"),
@@ -108,9 +116,6 @@ fn entry(state: &GameState, seat: LocalSeat, event: &Event) -> Entry {
             player,
             format!("got {count} {}", lower_name(resource)),
         ),
-        Event::DiceRolled { player, dice } => {
-            did(state, *player, format!("rolled {}", dice.total()))
-        }
         &Event::BankShortage { resource, .. } => {
             let resource = lower_name(resource);
             Entry::default().action(format!(
@@ -177,7 +182,8 @@ fn entry(state: &GameState, seat: LocalSeat, event: &Event) -> Entry {
             did(state, offer.proposer, trade).name(state, *partner)
         }
         Event::TradeCancelled { offer } => did(state, offer.proposer, "withdrew the trade"),
-    }
+    };
+    Some(entry)
 }
 
 fn swap(offer: &TradeOffer) -> String {

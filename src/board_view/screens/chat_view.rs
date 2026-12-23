@@ -1,7 +1,9 @@
 //! The chat at the bottom left, above the control hints: the newest entries over the field a
 //! message is typed in. It is higher while it is open.
 
-use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use calyx_engine::ui::{ScrollArea, TextField, UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
 
 use crate::online::MESSAGE_MAX_CHARS;
 use crate::rules::GameState;
@@ -9,6 +11,7 @@ use crate::rules::GameState;
 use super::super::chat::{Chat, Entry, Part, Tone, CHAT_INPUT};
 use super::super::style::{
     color_swatch, TextStyle, BORDER_MUTED, CAPTION, CAPTION_NAME, FOREGROUND, HINT,
+    MUTED_FOREGROUND,
 };
 use super::{hud_scale, line, roll_chart, scaled, turn, Screen, BUTTON_HEIGHT, MARGIN};
 
@@ -26,6 +29,14 @@ const FIELD_HEIGHT: f32 = 34.0;
 const LINE_HEIGHT: f32 = 19.0;
 /// The space between two entries.
 const ENTRY_GAP: f32 = 3.0;
+/// The area the open chat's log scrolls in.
+const LOG: &str = "catan-chat-log";
+/// The width of the log's scrollbar, which lies in the padding beside the text.
+const BAR_WIDTH: f32 = 4.0;
+/// How strong the bar is while the pointer is elsewhere.
+const BAR_ALPHA: f32 = 0.55;
+/// The space between the scrollbar and the edge of the chat.
+const BAR_GAP: f32 = 3.0;
 /// The keys that open the chat, from left to right in its empty field.
 const KEYS: [&str; 2] = ["Enter", "T"];
 const KEY_HEIGHT: f32 = 20.0;
@@ -49,6 +60,67 @@ impl Segment {
 
 type TextLine = Vec<Segment>;
 
+/// The lines an entry wrapped to when it was last drawn. Wrapping measures every word, which
+/// takes too long to do for a whole log in every frame. It says nothing about the entry, so
+/// all are equal.
+#[derive(Debug, Default)]
+pub(in super::super) struct Wrapping {
+    last: Mutex<Option<Wrapped>>,
+}
+
+#[derive(Clone, Debug)]
+struct Wrapped {
+    measure: Measure,
+    lines: Arc<Vec<TextLine>>,
+}
+
+/// What the width of a text depends on: the screen's scale, and the width of a sample, which
+/// changes with the pixel density of the display.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Measure {
+    scale: f32,
+    sample: f32,
+}
+
+impl Measure {
+    fn of(screen: &Screen<'_>) -> Self {
+        Self {
+            scale: screen.scale,
+            sample: screen.text_width("Sample", CAPTION),
+        }
+    }
+}
+
+impl Clone for Wrapping {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for Wrapping {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Wrapping {}
+
+impl Wrapping {
+    /// The lines from the last time, or those of `wrap` if `measure` changed since.
+    fn lines(&self, measure: Measure, wrap: impl FnOnce() -> Vec<TextLine>) -> Arc<Vec<TextLine>> {
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(last) = last.as_ref().filter(|last| last.measure == measure) {
+            return last.lines.clone();
+        }
+        let lines = Arc::new(wrap());
+        *last = Some(Wrapped {
+            measure,
+            lines: lines.clone(),
+        });
+        lines
+    }
+}
+
 /// Where the chat is in `viewport`: under the scoreboard and the `chart` of the rolls if that
 /// is open, and higher while the chat is `open`.
 pub(super) fn chat_rect(viewport: UiRect, state: &GameState, chart: bool, open: bool) -> UiRect {
@@ -71,7 +143,12 @@ pub(super) fn view(ui: &mut UiArena, viewport: UiRect, rect: UiRect, chat: &Chat
     let height = rect.height() / scale;
     screen.frame(WIDTH, height);
     let field_top = height - PADDING - FIELD_HEIGHT;
-    entries(&mut screen, chat, field_top - PADDING * 0.5);
+    let bottom = field_top - PADDING * 0.5;
+    if chat.is_open() {
+        log(&mut screen, chat, bottom);
+    } else {
+        newest(&mut screen, chat, bottom);
+    }
     let field = TextField::new(CHAT_INPUT, chat.draft())
         .placeholder("Chat")
         .max_chars(MESSAGE_MAX_CHARS);
@@ -82,22 +159,53 @@ pub(super) fn view(ui: &mut UiArena, viewport: UiRect, rect: UiRect, chat: &Chat
     screen.root
 }
 
-/// The entries from `bottom` up, as many lines as fit below the top padding.
-fn entries(screen: &mut Screen<'_>, chat: &Chat, bottom: f32) {
+/// The newest entries from `bottom` up, as many lines as fit below the top padding.
+fn newest(screen: &mut Screen<'_>, chat: &Chat, bottom: f32) {
     let mut top = bottom;
-    for entry in chat.newest_first() {
+    for entry in chat.entries().rev() {
         for line in wrapped(screen, entry).iter().rev() {
             top -= LINE_HEIGHT;
             if top < PADDING * 0.5 {
                 return;
             }
-            for segment in line {
-                let left = PADDING + segment.left;
-                let rect = [left, top, segment.width, LINE_HEIGHT];
-                screen.text(rect, segment.text.as_str(), look(segment.tone));
-            }
+            draw(screen, line, PADDING, top);
         }
         top -= ENTRY_GAP;
+    }
+}
+
+/// Every entry in an area that ends at `bottom` and scrolls, with its bar beside the text.
+fn log(screen: &mut Screen<'_>, chat: &Chat, bottom: f32) {
+    let measure = Measure::of(screen);
+    let entries: Vec<_> = chat
+        .entries()
+        .map(|entry| entry.wrapping.lines(measure, || wrapped(screen, entry)))
+        .collect();
+    let lines = entries.iter().map(|lines| lines.len()).sum::<usize>() as f32;
+    let gaps = entries.len().saturating_sub(1) as f32;
+    let height = lines * LINE_HEIGHT + gaps * ENTRY_GAP;
+    let top = PADDING * 0.5;
+    let area = ScrollArea::new(LOG)
+        .stick_to_end()
+        .bar_color(MUTED_FOREGROUND.with_alpha(BAR_ALPHA));
+    let rect = [PADDING, top, WIDTH - PADDING - BAR_GAP, bottom - top];
+    screen.scroll_area(rect, area, BAR_WIDTH, height, |content| {
+        let mut top = 0.0;
+        for lines in &entries {
+            for line in lines.iter() {
+                draw(content, line, 0.0, top);
+                top += LINE_HEIGHT;
+            }
+            top += ENTRY_GAP;
+        }
+    });
+}
+
+/// Draws `line` at `left` and `top`.
+fn draw(screen: &mut Screen<'_>, line: &TextLine, left: f32, top: f32) {
+    for segment in line {
+        let rect = [left + segment.left, top, segment.width, LINE_HEIGHT];
+        screen.text(rect, segment.text.as_str(), look(segment.tone));
     }
 }
 

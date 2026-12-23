@@ -106,7 +106,8 @@ with a click on its button. A tooltip under the pointer is only for a quick look
 
 The chat sits at the bottom left, above the control hints, during play, a pause and on the win
 screen. It holds what the players say and a line for every action, so nobody has to watch a turn
-to know what happened in it.
+to know what happened in it. Rolls and the cards they give have no line: they come every turn and
+would bury the rest.
 
 - A line of the log shows a player nothing they could not see at a table: the kind of a stolen
   card only to the thief and the victim, never on a shared screen, and never the kind of a bought
@@ -114,6 +115,8 @@ to know what happened in it.
 - It is open while its field has the keyboard: a click on the field, or a key its empty field
   shows, opens it, and Enter, Escape or a click elsewhere closes it. While it is open the wheel
   scrolls it and leaves the camera alone.
+- Its scrollbar shows only while it is open and holds more than fits. Whoever scrolled up stays
+  where they read when a line is added.
 - Names take their player's color. What players say is brighter than the log.
 
 ## Keyboard
