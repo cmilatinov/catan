@@ -136,10 +136,10 @@ impl HandOrder {
         }
     }
 
-    /// Adds the gained `card` beside the last card of its face, or at the end of its group.
+    /// Adds the gained `card` beside the last card of its kind, or at the end of its group.
     fn join(&mut self, card: CardId) {
         let last = |same: &dyn Fn(&CardId) -> bool| self.cards.iter().rposition(same);
-        let beside = last(&|other| other.face == card.face);
+        let beside = last(&|other| other.face.is_kind_of(card.face));
         let place = match beside.or_else(|| last(&|other| other.groups_with(card))) {
             Some(neighbor) => neighbor + 1,
             None if card.is_resource() => self.cards.len(),

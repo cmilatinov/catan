@@ -9,7 +9,7 @@ use crate::board_view::screens::CLOSE_GAME;
 use crate::board_view::test_table::Table;
 use crate::board_view::upcoming::Upcoming;
 use crate::board_view::BoardSession;
-use crate::rules::{Action, GameState, Phase, Resource, RobberStep};
+use crate::rules::{Action, GameState, Knight, Phase, Resource, RobberStep};
 
 /// A table on which `state` is played at `seat`.
 fn table_of(state: GameState, seat: LocalSeat) -> Table {
@@ -76,7 +76,7 @@ fn the_caption_names_the_player_and_says_you_on_their_own_screen() {
         (LocalSeat::Fixed(player), "You played Knight"),
     ] {
         let mut table = table_of(state.clone(), seat);
-        arrive(&mut table, Action::play_knight(player));
+        arrive(&mut table, Action::play_knight(player, Knight::Officer));
         assert!(says(&table, line), "{seat:?}");
     }
 }
@@ -105,7 +105,7 @@ fn a_card_played_from_the_hand_on_the_screen_is_the_one_that_shows() {
     let player = state.active_player();
     let mut table = table_of(state, LocalSeat::HotSeat);
     let drawn = session(&mut table, |session| session.hand.drawn().len());
-    arrive(&mut table, Action::play_knight(player));
+    arrive(&mut table, Action::play_knight(player, Knight::Officer));
     session(&mut table, |session| {
         let reveal = session.played.shown().expect("the knight");
         assert!(reveal.from.is_some());
@@ -119,7 +119,7 @@ fn the_robber_moves_under_the_card_that_brought_it() {
     let state = full_hand();
     let player = state.active_player();
     let mut table = table_of(state, LocalSeat::HotSeat);
-    arrive(&mut table, Action::play_knight(player));
+    arrive(&mut table, Action::play_knight(player, Knight::Officer));
     step_to_rest(&mut table);
     let viewport = UiRect::from_min_size(UiPoint::ZERO, UiSize::new(1280.0, 720.0));
     let card = rest_rect(viewport);
@@ -167,7 +167,7 @@ fn the_knight_that_wins_the_game_shows_with_the_win_screen() {
         state.deal_development_card(player, DevelopmentCard::VictoryPoint, 0);
     }
     let mut table = table_of(state, LocalSeat::HotSeat);
-    arrive(&mut table, Action::play_knight(player));
+    arrive(&mut table, Action::play_knight(player, Knight::Officer));
     let game = table.game().expect("a game on the table");
     assert_eq!(game.phase(), Phase::GameOver { winner: player });
     assert!(table.centre_of(CLOSE_GAME).is_some());

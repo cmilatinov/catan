@@ -1,4 +1,5 @@
 use super::*;
+use crate::rules::Knight;
 use calyx_engine::ui::{UiPoint, UiSize};
 
 use crate::board_view::hand::{self, CardFace, HandLayout};
@@ -94,7 +95,10 @@ fn knight_game() -> GameState {
 fn knight_game_on(mut state: GameState) -> Option<GameState> {
     for _ in 0..300 {
         let player = state.active_player();
-        if state.apply(&Action::play_knight(player)).is_ok() {
+        if state
+            .apply(&Action::play_knight(player, Knight::Officer))
+            .is_ok()
+        {
             return Some(state);
         }
         let dice = crate::board_view::test_games::seeded_dice(&state);
@@ -283,7 +287,11 @@ fn a_short_discard_keeps_confirm_disabled_and_is_refused() {
 #[test]
 fn the_discarding_hand_starts_with_none_raised_and_dims_development_cards() {
     let (mut state, dialog, player) = revealed();
-    state.deal_development_card(player, crate::rules::DevelopmentCard::Knight, 0);
+    state.deal_development_card(
+        player,
+        crate::rules::DevelopmentCard::Knight(Knight::Officer),
+        0,
+    );
     let hand = discard_layout(&dialog, &state);
     let resources = state.player(player).hand.total();
     assert_eq!(hand.cards.len() as u32, resources + 1);

@@ -1,7 +1,7 @@
 use super::*;
 use crate::board_view::hand::CardFace;
 use crate::board_view::test_games::after_setup;
-use crate::rules::{DevelopmentCard, Resource, ResourceCounts};
+use crate::rules::{DevelopmentCard, Knight, Resource, ResourceCounts};
 
 fn wood(copy: u32) -> CardId {
     resource(Resource::Wood, copy)
@@ -26,7 +26,7 @@ fn development(card: DevelopmentCard, copy: u32) -> CardId {
 }
 
 fn knight(copy: u32) -> CardId {
-    development(DevelopmentCard::Knight, copy)
+    development(DevelopmentCard::Knight(Knight::Officer), copy)
 }
 
 /// The order after `hand` arrived in it.
@@ -96,6 +96,15 @@ fn a_gained_card_joins_its_kind_and_a_new_kind_joins_the_end_of_its_group() {
         brick,
     ];
     assert_eq!(order.cards, expected);
+}
+
+#[test]
+fn a_gained_knight_joins_the_knights_whatever_its_picture() {
+    let monopoly = development(DevelopmentCard::Monopoly, 0);
+    let cowboy = development(DevelopmentCard::Knight(Knight::Cowboy), 0);
+    let mut order = order_of(&[knight(0), monopoly, wood(0)]);
+    order.follow(&[knight(0), monopoly, cowboy, wood(0)], &Handled::default());
+    assert_eq!(order.cards, [knight(0), cowboy, monopoly, wood(0)]);
 }
 
 #[test]

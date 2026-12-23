@@ -43,7 +43,7 @@ impl Play {
     /// The play `event` tells of, if it tells of one.
     pub(super) fn of(event: &Event) -> Option<Self> {
         let (player, card) = match *event {
-            Event::KnightPlayed { player } => (player, DevelopmentCard::Knight),
+            Event::KnightPlayed { player, knight } => (player, DevelopmentCard::Knight(knight)),
             Event::RoadBuildingPlayed { player } => (player, DevelopmentCard::RoadBuilding),
             Event::YearOfPlentyPlayed { player, .. } => (player, DevelopmentCard::YearOfPlenty),
             Event::MonopolyPlayed { player, .. } => (player, DevelopmentCard::Monopoly),

@@ -1,6 +1,6 @@
 use super::*;
 use crate::board_view::test_games::{after_setup, play_until};
-use crate::rules::{Action, GameState, Phase, Resource, ResourceCounts};
+use crate::rules::{Action, GameState, Knight, Phase, Resource, ResourceCounts};
 
 const ANN: PlayerId = PlayerId(0);
 const BOB: PlayerId = PlayerId(1);
@@ -13,7 +13,7 @@ fn viewport() -> UiRect {
 fn knight(player: PlayerId) -> Play {
     Play {
         player,
-        card: DevelopmentCard::Knight,
+        card: DevelopmentCard::Knight(Knight::Officer),
     }
 }
 
@@ -47,7 +47,10 @@ fn every_card_that_can_be_played_is_shown() {
         wood: 2,
         ..ResourceCounts::default()
     };
-    assert_eq!(plays(Action::play_knight), shown(DevelopmentCard::Knight));
+    assert_eq!(
+        plays(|player| Action::play_knight(player, Knight::Officer)),
+        shown(DevelopmentCard::Knight(Knight::Officer))
+    );
     assert_eq!(
         plays(Action::play_road_building),
         shown(DevelopmentCard::RoadBuilding)
@@ -154,7 +157,7 @@ pub(super) fn full_hand() -> GameState {
     let mut state = play_until(after_setup(7), later).expect("a second turn");
     let player = state.active_player();
     for card in [
-        DevelopmentCard::Knight,
+        DevelopmentCard::Knight(Knight::Officer),
         DevelopmentCard::RoadBuilding,
         DevelopmentCard::YearOfPlenty,
         DevelopmentCard::Monopoly,
@@ -163,4 +166,31 @@ pub(super) fn full_hand() -> GameState {
         state.deal_development_card(player, card, 0);
     }
     state
+}
+
+/// The hand keeps the knights that were not played, and everyone sees the one that was.
+#[test]
+fn the_knight_that_was_played_is_the_one_that_shows() {
+    for knight in Knight::ALL {
+        let mut state = full_hand();
+        let player = state.active_player();
+        for other in [Knight::Cowboy, Knight::Soldier] {
+            state.deal_development_card(player, DevelopmentCard::Knight(other), 0);
+        }
+        let events = state
+            .apply(&Action::play_knight(player, knight))
+            .expect("a legal play");
+        let card = DevelopmentCard::Knight(knight);
+        let shown: Vec<Play> = events.iter().filter_map(Play::of).collect();
+        assert_eq!(shown, [Play { player, card }]);
+        let held = state.development_cards(player);
+        let knights: Vec<Knight> = Knight::ALL
+            .into_iter()
+            .filter(|&left| {
+                let card = DevelopmentCard::Knight(left);
+                held.iter().any(|held| held.card == card)
+            })
+            .collect();
+        assert!(knights.len() == 2 && !knights.contains(&knight));
+    }
 }

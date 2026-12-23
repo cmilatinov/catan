@@ -17,9 +17,22 @@ pub const DEVELOPMENT_COST: ResourceCounts = ResourceCounts {
 pub const LARGEST_ARMY_MIN_KNIGHTS: u32 = 3;
 pub const LARGEST_ARMY_POINTS: u32 = 2;
 
+/// Whose picture a knight card shows. The knights all do the same, but each keeps its picture
+/// from the deck to the table, so everyone sees the knight that was played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Knight {
+    Officer,
+    Cowboy,
+    Soldier,
+}
+
+impl Knight {
+    pub const ALL: [Self; 3] = [Self::Officer, Self::Cowboy, Self::Soldier];
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DevelopmentCard {
-    Knight,
+    Knight(Knight),
     VictoryPoint,
     RoadBuilding,
     YearOfPlenty,
@@ -40,8 +53,10 @@ pub struct HeldDevelopmentCard {
     pub bought_on_turn: u64,
 }
 
-const COMPOSITION: [(DevelopmentCard, usize); 5] = [
-    (DevelopmentCard::Knight, 14),
+const COMPOSITION: [(DevelopmentCard, usize); 7] = [
+    (DevelopmentCard::Knight(Knight::Officer), 5),
+    (DevelopmentCard::Knight(Knight::Cowboy), 5),
+    (DevelopmentCard::Knight(Knight::Soldier), 4),
     (DevelopmentCard::VictoryPoint, 5),
     (DevelopmentCard::RoadBuilding, 2),
     (DevelopmentCard::YearOfPlenty, 2),
@@ -76,8 +91,11 @@ impl GameState {
     /// cards from the bank is legal; victory points are never played.
     pub fn playable_development_cards(&self) -> Vec<DevelopmentCard> {
         let player = self.active;
-        let plays = [
-            (DevelopmentCard::Knight, Action::play_knight(player)),
+        let knights = Knight::ALL.map(|knight| {
+            let play = Action::play_knight(player, knight);
+            (DevelopmentCard::Knight(knight), play)
+        });
+        let progress = [
             (
                 DevelopmentCard::RoadBuilding,
                 Action::play_road_building(player),
@@ -94,8 +112,9 @@ impl GameState {
                 Action::play_monopoly(player, Resource::Brick),
             ),
         ];
-        plays
+        knights
             .into_iter()
+            .chain(progress)
             .filter(|(_, action)| self.check(action).is_ok())
             .map(|(card, _)| card)
             .collect()
@@ -233,11 +252,11 @@ impl GameState {
         self.played_development_card = true;
     }
 
-    pub(super) fn play_knight(&mut self, player: PlayerId) -> Vec<Event> {
-        self.spend_development_card(player, DevelopmentCard::Knight);
+    pub(super) fn play_knight(&mut self, player: PlayerId, knight: Knight) -> Vec<Event> {
+        self.spend_development_card(player, DevelopmentCard::Knight(knight));
         self.players[player.index()].knights_played += 1;
         self.start_knight_robber();
-        let mut events = vec![Event::KnightPlayed { player }];
+        let mut events = vec![Event::KnightPlayed { player, knight }];
         let played = self.knights_played(player);
         let previous = self.largest_army_holder;
         if played >= LARGEST_ARMY_MIN_KNIGHTS

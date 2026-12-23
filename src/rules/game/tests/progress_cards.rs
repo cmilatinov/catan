@@ -303,11 +303,16 @@ fn progress_cards_follow_the_timing_rules() {
 
     let mut state = holding(DevelopmentCard::Monopoly, Phase::Roll);
     hold(&mut state, ACTIVE, DevelopmentCard::YearOfPlenty, 0);
-    hold(&mut state, ACTIVE, DevelopmentCard::Knight, 0);
+    hold(
+        &mut state,
+        ACTIVE,
+        DevelopmentCard::Knight(Knight::Officer),
+        0,
+    );
     assert_eq!(
         state.playable_development_cards(),
         vec![
-            DevelopmentCard::Knight,
+            DevelopmentCard::Knight(Knight::Officer),
             DevelopmentCard::YearOfPlenty,
             DevelopmentCard::Monopoly
         ]
@@ -389,7 +394,10 @@ fn assert_playable_matches_apply(state: &GameState) {
             .any(|action| state.clone().apply(action).is_ok())
     };
     let plays = [
-        (DevelopmentCard::Knight, vec![Action::play_knight(player)]),
+        (
+            DevelopmentCard::Knight(Knight::Officer),
+            vec![Action::play_knight(player, Knight::Officer)],
+        ),
         (
             DevelopmentCard::RoadBuilding,
             vec![Action::play_road_building(player)],
@@ -434,7 +442,7 @@ fn random_bank_cards(state: &GameState, count: u32, picks: &mut Rng) -> Resource
 fn random_play(state: &GameState, card: DevelopmentCard, picks: &mut Rng) -> Action {
     let player = state.active_player();
     match card {
-        DevelopmentCard::Knight => Action::play_knight(player),
+        DevelopmentCard::Knight(knight) => Action::play_knight(player, knight),
         DevelopmentCard::RoadBuilding => Action::play_road_building(player),
         DevelopmentCard::YearOfPlenty => Action::play_year_of_plenty(
             player,

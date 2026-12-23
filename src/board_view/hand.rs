@@ -35,6 +35,12 @@ impl CardId {
 }
 
 impl CardFace {
+    /// Whether the two are the same kind of card, whatever picture a knight shows.
+    pub(super) fn is_kind_of(self, other: Self) -> bool {
+        let knight = |face| matches!(face, Self::Development(DevelopmentCard::Knight(_)));
+        self == other || (knight(self) && knight(other))
+    }
+
     fn is_development(self) -> bool {
         matches!(self, Self::Development(_))
     }

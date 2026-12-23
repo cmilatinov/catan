@@ -41,7 +41,9 @@ fn the_full_deck_is_seeded_with_the_standard_counts() {
     assert_ne!(first.development_deck, different.development_deck);
     let deck = first.development_deck.as_ref().unwrap();
     for (card, count) in [
-        (DevelopmentCard::Knight, 14),
+        (DevelopmentCard::Knight(Knight::Officer), 5),
+        (DevelopmentCard::Knight(Knight::Cowboy), 5),
+        (DevelopmentCard::Knight(Knight::Soldier), 4),
         (DevelopmentCard::VictoryPoint, 5),
         (DevelopmentCard::RoadBuilding, 2),
         (DevelopmentCard::YearOfPlenty, 2),
@@ -55,7 +57,7 @@ fn the_full_deck_is_seeded_with_the_standard_counts() {
 fn buying_checks_phase_cost_and_deck_then_moves_a_card_privately() {
     let mut state = main_phase(17);
     let buy = Action::buy_development_card(ACTIVE);
-    state.development_deck = Some(vec![DevelopmentCard::Knight]);
+    state.development_deck = Some(vec![DevelopmentCard::Knight(Knight::Officer)]);
     state.phase = Phase::Roll;
     assert_rejected(
         &mut state,
@@ -83,7 +85,7 @@ fn buying_checks_phase_cost_and_deck_then_moves_a_card_privately() {
     assert_eq!(
         state.development_cards(ACTIVE),
         &[HeldDevelopmentCard {
-            card: DevelopmentCard::Knight,
+            card: DevelopmentCard::Knight(Knight::Officer),
             bought_on_turn: state.turn_number(),
         }]
     );
@@ -93,26 +95,28 @@ fn buying_checks_phase_cost_and_deck_then_moves_a_card_privately() {
 #[test]
 fn a_new_knight_is_only_playable_on_the_buyers_next_turn() {
     let mut state = main_phase(17);
-    state.development_deck = Some(vec![DevelopmentCard::Knight]);
+    state.development_deck = Some(vec![DevelopmentCard::Knight(Knight::Officer)]);
     give(&mut state, ACTIVE, &DEVELOPMENT_COST);
     state.apply(&Action::buy_development_card(ACTIVE)).unwrap();
     assert_rejected(
         &mut state,
-        Action::play_knight(ACTIVE),
+        Action::play_knight(ACTIVE, Knight::Officer),
         Rejection::DevelopmentCardBoughtThisTurn {
-            card: DevelopmentCard::Knight,
+            card: DevelopmentCard::Knight(Knight::Officer),
         },
     );
     end_test_turn(&mut state);
     assert_rejected(
         &mut state,
-        Action::play_knight(ACTIVE),
+        Action::play_knight(ACTIVE, Knight::Officer),
         Rejection::NotYourTurn { active: OTHER },
     );
     end_test_turn(&mut state);
     end_test_turn(&mut state);
     assert_eq!(state.phase(), Phase::Roll);
-    state.apply(&Action::play_knight(ACTIVE)).unwrap();
+    state
+        .apply(&Action::play_knight(ACTIVE, Knight::Officer))
+        .unwrap();
     assert_eq!(state.knights_played(ACTIVE), 1);
     assert!(state.development_cards(ACTIVE).is_empty());
 }
@@ -122,7 +126,12 @@ fn a_before_roll_knight_uses_move_and_steal_without_discarding() {
     let mut state = main_phase(17);
     state.turn_number = 1;
     state.phase = Phase::Roll;
-    hold(&mut state, ACTIVE, DevelopmentCard::Knight, 0);
+    hold(
+        &mut state,
+        ACTIVE,
+        DevelopmentCard::Knight(Knight::Officer),
+        0,
+    );
     let tile = another_tile(&state);
     let corner = state.grid().tile_corners(tile)[0];
     put_settlement(&mut state, OTHER, corner);
@@ -133,8 +142,11 @@ fn a_before_roll_knight_uses_move_and_steal_without_discarding() {
     give(&mut state, OTHER, &cards);
     let bank = *state.bank();
     assert_eq!(
-        state.apply(&Action::play_knight(ACTIVE)),
-        Ok(vec![Event::KnightPlayed { player: ACTIVE }])
+        state.apply(&Action::play_knight(ACTIVE, Knight::Officer)),
+        Ok(vec![Event::KnightPlayed {
+            player: ACTIVE,
+            knight: Knight::Officer
+        }])
     );
     assert_eq!(state.phase(), Phase::Robber(RobberStep::Move));
     assert_eq!(state.cards_to_discard(OTHER), 0);
@@ -162,16 +174,26 @@ fn a_before_roll_knight_uses_move_and_steal_without_discarding() {
 fn an_after_roll_knight_resumes_main_and_does_not_unlock_another_card() {
     let mut state = main_phase(17);
     state.turn_number = 1;
-    let action = Action::play_knight(ACTIVE);
+    let action = Action::play_knight(ACTIVE, Knight::Officer);
     assert_rejected(
         &mut state,
         action,
         Rejection::DevelopmentCardNotInHand {
-            card: DevelopmentCard::Knight,
+            card: DevelopmentCard::Knight(Knight::Officer),
         },
     );
-    hold(&mut state, ACTIVE, DevelopmentCard::Knight, 1);
-    hold(&mut state, ACTIVE, DevelopmentCard::Knight, 0);
+    hold(
+        &mut state,
+        ACTIVE,
+        DevelopmentCard::Knight(Knight::Officer),
+        1,
+    );
+    hold(
+        &mut state,
+        ACTIVE,
+        DevelopmentCard::Knight(Knight::Officer),
+        0,
+    );
     state.apply(&action).unwrap();
     assert_eq!(state.development_cards(ACTIVE)[0].bought_on_turn, 1);
     let tile = another_tile(&state);
@@ -190,20 +212,45 @@ fn largest_army_is_awarded_at_three_and_requires_a_strictly_larger_army_to_pass(
     state.turn_number = 1;
     state.players[ACTIVE.index()].knights_played = 2;
     state.players[OTHER.index()].knights_played = 2;
-    hold(&mut state, ACTIVE, DevelopmentCard::Knight, 0);
-    hold(&mut state, OTHER, DevelopmentCard::Knight, 0);
-    hold(&mut state, OTHER, DevelopmentCard::Knight, 0);
+    hold(
+        &mut state,
+        ACTIVE,
+        DevelopmentCard::Knight(Knight::Officer),
+        0,
+    );
+    hold(
+        &mut state,
+        OTHER,
+        DevelopmentCard::Knight(Knight::Officer),
+        0,
+    );
+    hold(
+        &mut state,
+        OTHER,
+        DevelopmentCard::Knight(Knight::Officer),
+        0,
+    );
     assert_eq!(state.largest_army_holder(), None);
 
-    let first = state.apply(&Action::play_knight(ACTIVE)).unwrap();
+    let first = state
+        .apply(&Action::play_knight(ACTIVE, Knight::Officer))
+        .unwrap();
     assert!(first.contains(&Event::LargestArmyChanged { holder: ACTIVE }));
     assert_eq!(state.victory_points(ACTIVE), LARGEST_ARMY_POINTS);
     let tile = another_tile(&state);
     state.apply(&Action::move_robber(ACTIVE, tile)).unwrap();
     end_test_turn(&mut state);
 
-    let tie = state.apply(&Action::play_knight(OTHER)).unwrap();
-    assert_eq!(tie, vec![Event::KnightPlayed { player: OTHER }]);
+    let tie = state
+        .apply(&Action::play_knight(OTHER, Knight::Officer))
+        .unwrap();
+    assert_eq!(
+        tie,
+        vec![Event::KnightPlayed {
+            player: OTHER,
+            knight: Knight::Officer
+        }]
+    );
     assert_eq!(state.largest_army_holder(), Some(ACTIVE));
     let tile = another_tile(&state);
     state.apply(&Action::move_robber(OTHER, tile)).unwrap();
@@ -211,7 +258,9 @@ fn largest_army_is_awarded_at_three_and_requires_a_strictly_larger_army_to_pass(
         end_test_turn(&mut state);
     }
 
-    let passed = state.apply(&Action::play_knight(OTHER)).unwrap();
+    let passed = state
+        .apply(&Action::play_knight(OTHER, Knight::Officer))
+        .unwrap();
     assert!(passed.contains(&Event::LargestArmyChanged { holder: OTHER }));
     assert_eq!(state.victory_points(ACTIVE), 0);
     assert_eq!(state.victory_points(OTHER), LARGEST_ARMY_POINTS);

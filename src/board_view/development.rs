@@ -142,7 +142,7 @@ impl DevelopmentDialog {
         let player = state.active_player();
         self.opened_on_turn = state.turn_number();
         match card {
-            DevelopmentCard::Knight => CardPlay::Act(Action::play_knight(player)),
+            DevelopmentCard::Knight(knight) => CardPlay::Act(Action::play_knight(player, knight)),
             DevelopmentCard::RoadBuilding => CardPlay::Act(Action::play_road_building(player)),
             DevelopmentCard::YearOfPlenty => {
                 self.view = DialogView::YearOfPlenty {
