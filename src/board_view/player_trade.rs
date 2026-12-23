@@ -374,7 +374,7 @@ fn next_answer(state: &GameState) -> TradeDialog {
 
 /// Who accepted the open offer, in a sentence.
 fn accepted_note(state: &GameState) -> String {
-    let acceptors: Vec<&str> = state
+    let acceptors: Vec<_> = state
         .trade_acceptors()
         .into_iter()
         .map(|player| player_label(state, player))

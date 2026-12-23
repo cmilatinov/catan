@@ -125,6 +125,6 @@ fn an_own_screen_asks_its_player_and_then_names_who_the_game_waits_for() {
         .into_iter()
         .find(|text| text.ends_with("must discard"));
     let waiting = waiting.expect("the prompt names who must discard");
-    assert!(waiting.contains(player_label(&state, second)));
-    assert!(!waiting.contains(player_label(&state, first)));
+    assert!(waiting.contains(&*player_label(&state, second)));
+    assert!(!waiting.contains(&*player_label(&state, first)));
 }

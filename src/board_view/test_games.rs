@@ -2,14 +2,31 @@
 
 use crate::rules::{
     Action, DevelopmentCard, Dice, GameState, Phase, PlayerColor, PlayerId, Resource,
-    ResourceCounts, Rng, RobberStep, Seed, HIGHEST_FACE, LOWEST_FACE,
+    ResourceCounts, Rng, RobberStep, Seat, Seed, HIGHEST_FACE, LOWEST_FACE,
 };
 
 /// A three-player game on `seed` with setup done on the first legal spots, waiting for
 /// the first roll.
 pub(super) fn after_setup(seed: u64) -> GameState {
     let colors = [PlayerColor::Red, PlayerColor::Blue, PlayerColor::Green];
-    let mut state = GameState::new(&colors, Seed(seed)).expect("three distinct colors");
+    play_setup(GameState::new(&colors, Seed(seed)).expect("three distinct colors"))
+}
+
+/// [`after_setup`] with players whose names are as long as a player can type.
+pub(super) fn after_setup_with_long_names(seed: u64) -> GameState {
+    let seats = [
+        ("Alexandra ", PlayerColor::Red),
+        ("Bartholom ", PlayerColor::Blue),
+        ("Cleopatra ", PlayerColor::Green),
+    ]
+    .map(|(part, color)| Seat {
+        name: part.repeat(5).trim_end().to_owned(),
+        color,
+    });
+    play_setup(GameState::with_seats(&seats, Seed(seed)).expect("three distinct colors"))
+}
+
+fn play_setup(mut state: GameState) -> GameState {
     while state.phase().setup_step().is_some() {
         let player = state.active_player();
         let action = match state.legal_corners().first() {

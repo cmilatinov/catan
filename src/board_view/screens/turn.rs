@@ -27,7 +27,7 @@ const END_TURN: &str = "catan-end-turn";
 const PHASE_WIDTH: f32 = 130.0;
 const PHASE_HEIGHT: f32 = 48.0;
 /// The widest a prompt gets. A longer one ends in an ellipsis.
-const PROMPT_MAX_WIDTH: f32 = 330.0;
+const PROMPT_MAX_WIDTH: f32 = 345.0;
 const PROMPT_HEIGHT: f32 = 36.0;
 const PROMPT_GAP: f32 = 8.0;
 const PROMPT_PADDING: f32 = 12.0;
