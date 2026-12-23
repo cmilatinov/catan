@@ -5,6 +5,10 @@
     ],
     "lower_count": [
       { "PointerButton": "Secondary" }
+    ],
+    "open_chat": [
+      { "Key": "Enter" },
+      { "Key": "T" }
     ]
   },
   "axes": {}

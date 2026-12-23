@@ -480,6 +480,28 @@ fn hosting_on_a_port_in_use_returns_to_the_form_with_the_reason() {
 }
 
 #[test]
+fn the_chat_reaches_every_machine_and_each_logs_the_actions() {
+    let mut tables = play_to_the_clients_roll();
+    tables[1].press_key(egui::Key::T);
+    tables[1].type_text("hurry up");
+    tables[1].press_key(egui::Key::Enter);
+    let says = |table: &Table, text: &str| table.chat().iter().any(|line| line.ends_with(text));
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| says(table, ": hurry up"))
+    });
+    for table in &tables {
+        assert!(says(table, " built a settlement"));
+        assert!(says(table, " built a road"));
+    }
+    tables[1].click("catan-roll");
+    step_until(&mut tables, |tables| {
+        tables
+            .iter()
+            .all(|table| table.chat().iter().any(|line| line.contains(" rolled ")))
+    });
+}
+
+#[test]
 fn a_new_map_in_the_lobby_lies_on_every_table_and_starts_the_game() {
     let mut tables = [Table::with_models(), Table::with_models()];
     let address = host(&mut tables[0]).to_string();

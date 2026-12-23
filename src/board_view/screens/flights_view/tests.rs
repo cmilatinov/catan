@@ -4,6 +4,7 @@ use calyx_engine::ui::{
 
 use super::*;
 use crate::board_view::bank_trade::BankDialog;
+use crate::board_view::chat::Chat;
 use crate::board_view::development::DevelopmentDialog;
 use crate::board_view::hand_motion::ShownHand;
 use crate::board_view::local_seat::LocalSeat;
@@ -63,6 +64,7 @@ fn play_layout(
         tumbling: false,
         spot: None,
         chart: false,
+        chat: &Chat::default(),
         hand: &hand,
     };
     let mut ui = UiArena::default();

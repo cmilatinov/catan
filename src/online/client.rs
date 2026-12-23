@@ -131,6 +131,11 @@ impl<T: Transport> Client<T> {
             .send_to_host(ClientMessage::RequestAction { action, recording });
     }
 
+    /// Asks the host to pass `text` on to every player of the match.
+    pub fn say(&mut self, text: String) {
+        self.transport.send_to_host(ClientMessage::Say { text });
+    }
+
     /// Leaves the lobby or the match.
     pub fn leave(&mut self) {
         self.transport.send_to_host(ClientMessage::Leave);
@@ -161,6 +166,11 @@ impl<T: Transport> Client<T> {
             } => self.catch_up(map, seats, log, dropped),
             HostMessage::Paused { dropped } => self.pause(dropped),
             HostMessage::Resumed => self.pause(Vec::new()),
+            HostMessage::Said { player, text } => {
+                if self.match_state().is_some() {
+                    self.notices.push(Notice::Said { player, text });
+                }
+            }
             HostMessage::HostLeft => self.end(EndReason::HostLeft),
         }
     }

@@ -102,6 +102,25 @@ Only the host of an online game changes it.
 What a player watches over several turns, such as the chart of the dice rolls, opens and closes
 with a click on its button. A tooltip under the pointer is only for a quick look.
 
+## Chat
+
+The chat sits at the bottom left, above the control hints, during play, a pause and on the win
+screen. It holds what the players say and a line for every action, so nobody has to watch a turn
+to know what happened in it.
+
+- A line of the log shows a player nothing they could not see at a table: the kind of a stolen
+  card only to the thief and the victim, never on a shared screen, and never the kind of a bought
+  development card.
+- It is open while its field has the keyboard: a click on the field, or a key its empty field
+  shows, opens it, and Enter, Escape or a click elsewhere closes it. While it is open the wheel
+  scrolls it and leaves the camera alone.
+- Names take their player's color. What players say is brighter than the log.
+
+## Keyboard
+
+Tab and Shift+Tab move through the buttons and fields of a screen, and Enter in a field of a form
+does what its main button does.
+
 ## Footer
 
 One shared footer places the hints and the actions. A dialog lists them and leaves the

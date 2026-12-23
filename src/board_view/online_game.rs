@@ -199,6 +199,13 @@ impl OnlineGame {
             .is_some_and(|session| session.request(next.action, next.recording))
     }
 
+    /// Sends `message` to every player of the match.
+    pub(super) fn say(&mut self, message: String) {
+        if let Some(session) = &mut self.session {
+            session.say(message);
+        }
+    }
+
     /// Leaves the online game, and returns whether there was one.
     pub(super) fn leave(&mut self, network: &mut Network) -> bool {
         self.address = None;

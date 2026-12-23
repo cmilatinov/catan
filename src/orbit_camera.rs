@@ -86,6 +86,10 @@ pub struct ComponentOrbitCamera {
     #[serde(skip)]
     #[reflect_skip]
     pub drifting: bool,
+    /// Whether the scroll wheel does something else now, such as scrolling the chat.
+    #[serde(skip)]
+    #[reflect_skip]
+    pub zoom_held: bool,
     /// How far right of the middle the target is to be drawn, in view widths, so a panel on
     /// the left leaves it in sight.
     #[serde(skip)]
@@ -123,6 +127,7 @@ impl Default for ComponentOrbitCamera {
             max_pan: 7.0,
             pan: Vec3::zeros(),
             drifting: false,
+            zoom_held: false,
             aside: 0.0,
             drawn_aside: 0.0,
             drifted_for: 0.0,
@@ -148,7 +153,9 @@ impl ComponentUpdate for ComponentOrbitCamera {
         let Some(transform) = this.write(scene, |rig| {
             rig.orbit(drag.x, drag.y);
             rig.pan(pan.x, pan.y);
-            rig.zoom(scroll);
+            if !rig.zoom_held {
+                rig.zoom(scroll);
+            }
             rig.advance_drift(resources.time.delta_time);
             rig.step_aside(resources.time.delta_time);
             rig.camera_transform()

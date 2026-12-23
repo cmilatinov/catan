@@ -27,6 +27,7 @@ pub use match_state::{MatchState, ReplayError};
 pub use memory::{MemoryNetwork, MemoryTransport};
 pub use message::{
     ActionRefusal, ClientMessage, EndReason, HostMessage, Notice, Recording, Seat, SequencedAction,
+    MESSAGE_MAX_CHARS,
 };
 pub use transport::{PeerId, Transport, TransportEvent};
 

@@ -9,6 +9,7 @@ use calyx_engine::ui::{
 use crate::rules::{DevelopmentCard, GameState, PlayerColor, PlayerId};
 
 use super::bank_trade::BankDialog;
+use super::chat::Chat;
 use super::development::DevelopmentDialog;
 use super::hand;
 use super::local_seat::LocalSeat;
@@ -24,6 +25,7 @@ mod action_column;
 mod awards;
 mod button;
 mod card_shape;
+mod chat_view;
 mod flights_view;
 mod footer;
 mod hand_view;
@@ -102,6 +104,8 @@ pub(super) fn play(
     let chart = turn
         .chart
         .then(|| roll_chart::chart(ui, viewport, state, dialog_open));
+    let chat = chat_view::chat_rect(viewport, state, turn.chart, turn.chat.is_open());
+    let chat = chat_view::view(ui, viewport, chat, turn.chat);
     let column = action_column::column(ui, viewport, state, turn.build, enabled);
     let controls = match discard {
         Some(discard) => turn::discard_controls(ui, viewport, &discard),
@@ -113,7 +117,7 @@ pub(super) fn play(
         let player = turn.seat.player(state);
         tooltip::view(ui, viewport, state, player, spot)
     });
-    let layers = [scores, rolls, column, controls].into_iter();
+    let layers = [scores, rolls, chat, column, controls].into_iter();
     let layers = layers
         .chain(chart)
         .chain(played)
@@ -124,17 +128,27 @@ pub(super) fn play(
 }
 
 /// Whether the pointer is over a part of the play screen that takes clicks, or over a card
-/// of the hand on the screen at `seat`, or over the chart of the rolls while `chart` says it
-/// is open.
+/// of the hand on the screen at `seat`, or over the `chat`, or over the chart of the rolls
+/// while `chart` says it is open.
 pub(super) fn pointer_on_hud(
     input: &Input,
     state: &GameState,
     seat: LocalSeat,
     chart: bool,
+    chat: &Chat,
 ) -> bool {
     HudPointer::of(input).is_some_and(|pointer| {
         let on_chart = chart && roll_chart::chart_at(pointer.viewport, state, pointer.at);
-        on_chart || turn::on_hud(pointer.viewport, state, seat, pointer.at)
+        on_chart
+            || pointer_on_chat(input, state, chart, chat)
+            || turn::on_hud(pointer.viewport, state, seat, pointer.at)
+    })
+}
+
+/// Whether the pointer is over the `chat`, below the chart of the rolls if `chart` is open.
+pub(super) fn pointer_on_chat(input: &Input, state: &GameState, chart: bool, chat: &Chat) -> bool {
+    HudPointer::of(input).is_some_and(|pointer| {
+        chat_view::chat_rect(pointer.viewport, state, chart, chat.is_open()).contains(pointer.at)
     })
 }
 
@@ -214,7 +228,8 @@ pub(super) fn above_hand(viewport: UiRect, state: &GameState) -> UiRect {
 }
 
 /// Who won, with a button to the setup of another local game, or on from an online game to
-/// the main menu. The development card that won the game, `played` just before, lies under it.
+/// the main menu. The development card that won the game, `played` just before, lies under it,
+/// and the `chat` stays.
 pub(super) fn win(
     ui: &mut UiArena,
     viewport: UiRect,
@@ -222,8 +237,11 @@ pub(super) fn win(
     seat: LocalSeat,
     winner: PlayerId,
     played: Option<&Reveal>,
+    chat: &Chat,
 ) -> UiNodeHandle {
     let played = played.map(|card| played_card_view::layer(ui, viewport, state, seat, card));
+    let chat_rect = chat_view::chat_rect(viewport, state, false, chat.is_open());
+    let chat = chat_view::view(ui, viewport, chat_rect, chat);
     let color = state.player(winner).color;
     let mut screen = Screen::centered(ui, viewport, 450.0, 223.0);
     screen.frame(450.0, 223.0);
@@ -258,7 +276,7 @@ pub(super) fn win(
         .width(ui, UiLength::Px(viewport.width()))
         .height(ui, UiLength::Px(viewport.height()))
         .pointer_events(ui, PointerEvents::None)
-        .children(ui, played.into_iter().chain([win]))
+        .children(ui, played.into_iter().chain([chat, win]))
 }
 
 /// Reveals the winner's victory point cards, which stay hidden until the game ends.
