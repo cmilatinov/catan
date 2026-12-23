@@ -107,6 +107,26 @@ Each new game draws a fresh random board. To replay a board, for tests or
 screenshots, set `CATAN_SEED` to a whole number before starting the player, such
 as `$env:CATAN_SEED = "7"`.
 
+#### A copy for another PC
+
+The player uses the files beside its executable when it finds `project.toml` and
+`engine-assets` there. Such a folder runs on a PC without the repository or Rust. Build the
+player with the C runtime and `std` linked in, and without a console window:
+
+```
+$env:RUSTFLAGS = "-Ctarget-feature=+crt-static -Cdebug-assertions=n"
+cargo rustc --release --locked --target x86_64-pc-windows-msvc --bin catan-game -- "-Clink-arg=/SUBSYSTEM:WINDOWS" "-Clink-arg=/ENTRY:mainCRTStartup"
+```
+
+Then put these in one folder and zip it:
+
+- `target\x86_64-pc-windows-msvc\release\catan-game.exe`
+- `project.toml` and `assets` from this directory
+- `assets` from `$engineRoot`, renamed to `engine-assets`
+
+Start the copy once before sending it. Its logs are in `logs` beside the executable. Everyone
+in an online game needs the same build.
+
 #### Online game
 
 Host online on the main menu opens a lobby on UDP port 7878 and shows the address the
