@@ -8,6 +8,7 @@ use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
 
 use crate::rules::{Dice, GameState, Phase, PlayerId, Resource, RobberStep, SetupStep};
 
+use super::super::chat::Chat;
 use super::super::development;
 use super::super::hand::{self, CardFace, CardId, HandLayout};
 use super::super::hand_motion::HandMotion;
@@ -223,6 +224,7 @@ pub(in super::super) struct TurnView<'a> {
     pub(in super::super) spot: Option<HudSpot>,
     /// Whether the chart of the rolls is open.
     pub(in super::super) chart: bool,
+    pub(in super::super) chat: &'a Chat,
     /// The cards of the hand on the screen, wherever they are on their way.
     pub(in super::super) hand: &'a HandMotion,
 }
@@ -281,7 +283,7 @@ fn sort_button(screen: &mut Screen<'_>, viewport: UiRect) {
 
 /// The bottom left of the box of hints in `viewport`, in HUD units: the bottom left corner,
 /// level with the phase button.
-fn hint_corner(viewport: UiRect) -> UiPoint {
+pub(super) fn hint_corner(viewport: UiRect) -> UiPoint {
     UiPoint::new(MARGIN, phase_rect(viewport).max.y)
 }
 

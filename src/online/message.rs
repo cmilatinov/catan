@@ -6,6 +6,9 @@ use crate::rules::{Action, Event, MapChoice, PlayerColor, PlayerId, Rejection};
 
 use super::lobby::{JoinRefusal, LobbyPlayer};
 
+/// The longest message a player can send to the others, in characters.
+pub const MESSAGE_MAX_CHARS: usize = 200;
+
 /// One player's place in a started match.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seat {
@@ -71,6 +74,10 @@ pub enum ClientMessage {
         action: Action,
         recording: Option<Recording>,
     },
+    /// Say `text` to every player of the match.
+    Say {
+        text: String,
+    },
 }
 
 /// A message from the host to one client or to all of them.
@@ -118,6 +125,11 @@ pub enum HostMessage {
         dropped: Vec<PlayerId>,
     },
     Resumed,
+    /// `player` said `text` to everyone.
+    Said {
+        player: PlayerId,
+        text: String,
+    },
     HostLeft,
 }
 
@@ -155,6 +167,11 @@ pub enum Notice {
         dropped: Vec<PlayerId>,
     },
     Resumed,
+    /// `player` said `text` to everyone.
+    Said {
+        player: PlayerId,
+        text: String,
+    },
     Ended {
         reason: EndReason,
     },

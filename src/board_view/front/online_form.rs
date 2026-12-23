@@ -85,7 +85,8 @@ impl OnlineForm {
         self.problem = None;
     }
 
-    /// Takes what was typed, and returns the game to open once the player asks for it.
+    /// Takes what was typed, and returns the game to open once the player asks for it, with the
+    /// button or with Enter in a field.
     pub(super) fn update(&mut self, kind: FormKind, input: &Input) -> Option<Launch> {
         if let Some(name) = input.hud_text(NAME) {
             name.clone_into(&mut self.name);
@@ -93,7 +94,10 @@ impl OnlineForm {
         if let Some(address) = input.hud_text(ADDRESS) {
             address.clone_into(&mut self.address);
         }
-        if !input.hud_clicked(SUBMIT) {
+        let entered = [NAME, ADDRESS]
+            .iter()
+            .any(|field| input.hud_submitted(field).is_some());
+        if !entered && !input.hud_clicked(SUBMIT) {
             return None;
         }
         match self.launch(kind) {

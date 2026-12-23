@@ -103,6 +103,15 @@ fn chart_rect(viewport: UiRect, state: &GameState, dialog_open: bool) -> UiRect 
     UiRect::from_min_size(min, UiSize::new(WIDTH * scale, HEIGHT * scale))
 }
 
+/// Where the icon ends in `viewport`, or the chart below it if that is `open`.
+pub(super) fn bottom(viewport: UiRect, state: &GameState, open: bool) -> f32 {
+    if open {
+        chart_rect(viewport, state, false).max.y
+    } else {
+        icon_rect(viewport, state).max.y
+    }
+}
+
 /// Whether `point` is over the open chart. Without a dialog it covers the most.
 pub(super) fn chart_at(viewport: UiRect, state: &GameState, point: UiPoint) -> bool {
     chart_rect(viewport, state, false).contains(point)

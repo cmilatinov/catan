@@ -136,6 +136,7 @@ fn idle(hand: &HandMotion, build: Option<Placement>) -> TurnView<'_> {
         tumbling: false,
         spot: None,
         chart: false,
+        chat: Box::leak(Box::default()),
         hand,
     }
 }

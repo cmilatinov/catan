@@ -160,3 +160,27 @@ fn messages_survive_serialization() {
         client_message
     );
 }
+
+#[test]
+fn a_message_reaches_every_machine_with_its_sender() {
+    let mut table = Table::started();
+    table.alice.client.say(" hello ".to_owned());
+    table.host.say("x".repeat(MESSAGE_MAX_CHARS + 50));
+    table.host.say("   ".to_owned());
+    table.settle();
+    let notices = table.take_notices();
+    let expected = [
+        Notice::Said {
+            player: HOST,
+            text: "x".repeat(MESSAGE_MAX_CHARS),
+        },
+        Notice::Said {
+            player: ALICE,
+            text: "hello".to_owned(),
+        },
+    ];
+    for heard in [&notices.host, &notices.alice, &notices.bob] {
+        assert_eq!(heard.len(), expected.len());
+        assert!(expected.iter().all(|said| heard.contains(said)));
+    }
+}

@@ -6,6 +6,7 @@ use super::lobby::{JoinRefusal, Lobby, LobbyPlayer, Member, StartRefusal};
 use super::match_state::MatchState;
 use super::message::{
     ActionRefusal, ClientMessage, EndReason, HostMessage, Notice, Recording, Seat, SequencedAction,
+    MESSAGE_MAX_CHARS,
 };
 use super::transport::{AccountId, PeerId, Transport, TransportEvent};
 
@@ -169,6 +170,11 @@ impl<T: Transport> Host<T> {
         }
     }
 
+    /// Says `text` from the host's own seat.
+    pub fn say(&mut self, text: String) {
+        self.relay(Holder::Host, &text);
+    }
+
     /// Ends the match on every client.
     pub fn quit(&mut self) {
         self.transport.send_to_all(HostMessage::HostLeft);
@@ -197,6 +203,7 @@ impl<T: Transport> Host<T> {
             ClientMessage::Join { name } => self.join(peer, account, &name),
             ClientMessage::ChooseColor { color } => self.lobby_color(Member::Peer(peer), color),
             ClientMessage::Leave => self.drop_peer(peer),
+            ClientMessage::Say { text } => self.relay(Holder::Peer(peer), &text),
             ClientMessage::RequestAction { action, recording } => {
                 if let Err(refusal) = self.sequence(Holder::Peer(peer), action, recording) {
                     self.transport
@@ -204,6 +211,26 @@ impl<T: Transport> Host<T> {
                 }
             }
         }
+    }
+
+    /// Passes what `sender` said on to every machine, also while the match is paused. A sender
+    /// without a seat is not heard, and a message that is too long is cut.
+    fn relay(&mut self, sender: Holder, text: &str) {
+        let Stage::Playing(playing) = &self.stage else {
+            return;
+        };
+        let Some(player) = playing.seat_of(sender) else {
+            return;
+        };
+        let text: String = text.trim().chars().take(MESSAGE_MAX_CHARS).collect();
+        if text.is_empty() {
+            return;
+        }
+        self.transport.send_to_all(HostMessage::Said {
+            player,
+            text: text.clone(),
+        });
+        self.notices.push(Notice::Said { player, text });
     }
 
     fn join(&mut self, peer: PeerId, account: Option<AccountId>, name: &str) {
