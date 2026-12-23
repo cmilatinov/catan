@@ -8,6 +8,11 @@ use super::message::{ClientMessage, HostMessage};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct PeerId(pub u32);
 
+/// A player's account, the same each time they connect. Only the host's transport names
+/// it, never a client's message, so no client can claim another's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccountId(pub u64);
+
 /// What a transport delivers. The host sees peers and their messages; a client sees the
 /// host's messages and the loss of its connection.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,6 +24,8 @@ pub enum TransportEvent {
     /// A client's message reached the host.
     FromPeer {
         peer: PeerId,
+        /// The client's account, or `None` in a session joined by address.
+        account: Option<AccountId>,
         message: ClientMessage,
     },
     /// The host's message reached a client.

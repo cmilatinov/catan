@@ -6,6 +6,10 @@
 //! included, and every machine applies actions in sequence order. A refused action goes
 //! back to its sender only. Nothing is hidden from other machines.
 //!
+//! A session joined by address knows a player by name: a taken name is refused, and a
+//! dropped seat goes to whoever joins with its name. Where the host's [`Transport`] gives
+//! clients an [`AccountId`], the seat goes to its account, and a taken name gets a number.
+//!
 //! The module is free of the engine: machines talk through the [`Transport`] trait, which
 //! [`MemoryNetwork`] implements in one process for tests. [`EngineTransport`], the one
 //! adapter that knows the engine, implements it over the engine's network.
@@ -22,14 +26,14 @@ mod transport;
 pub use client::Client;
 pub use engine::EngineTransport;
 pub use host::Host;
-pub use lobby::{JoinRefusal, LobbyPlayer, StartRefusal, MAX_LOBBY_PLAYERS};
+pub use lobby::{JoinRefusal, LobbyPlayer, StartRefusal, MAX_LOBBY_PLAYERS, NAME_MAX_CHARS};
 pub use match_state::{MatchState, ReplayError};
 pub use memory::{MemoryNetwork, MemoryTransport};
 pub use message::{
     ActionRefusal, ClientMessage, EndReason, HostMessage, Notice, Recording, Seat, SequencedAction,
     MESSAGE_MAX_CHARS,
 };
-pub use transport::{PeerId, Transport, TransportEvent};
+pub use transport::{AccountId, PeerId, Transport, TransportEvent};
 
 #[cfg(test)]
 mod tests;

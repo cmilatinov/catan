@@ -9,7 +9,7 @@ fn player(name: &str, color: PlayerColor) -> LobbyPlayer {
     }
 }
 
-fn join_refusal(notices: &[Notice]) -> Option<JoinRefusal> {
+pub(super) fn join_refusal(notices: &[Notice]) -> Option<JoinRefusal> {
     notices.iter().find_map(|notice| match notice {
         Notice::JoinRefused { refusal } => Some(*refusal),
         _ => None,

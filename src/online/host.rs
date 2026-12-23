@@ -8,7 +8,7 @@ use super::message::{
     ActionRefusal, ClientMessage, EndReason, HostMessage, Notice, Recording, Seat, SequencedAction,
     MESSAGE_MAX_CHARS,
 };
-use super::transport::{PeerId, Transport, TransportEvent};
+use super::transport::{AccountId, PeerId, Transport, TransportEvent};
 
 /// The host of a match. It holds a seat of its own and plays through
 /// [`Host::request_action`] like any client.
@@ -18,11 +18,15 @@ pub struct Host<T: Transport> {
     notices: Vec<Notice>,
 }
 
-/// Where an accepted join put its client.
+/// Where an accepted join put its client, and the client's name there.
 enum Joined {
-    Lobby,
+    Lobby {
+        name: String,
+    },
     /// Back in its dropped seat of the started match.
-    Seat,
+    Seat {
+        name: String,
+    },
 }
 
 enum Stage {
@@ -39,6 +43,8 @@ struct Playing {
 /// Who holds one seat of a started match.
 struct SeatHolder {
     player: PlayerId,
+    /// The account the seat belongs to, if its player has one.
+    account: Option<AccountId>,
     holder: Holder,
 }
 
@@ -140,6 +146,7 @@ impl<T: Transport> Host<T> {
             .iter()
             .map(|s| SeatHolder {
                 player: s.seat.player,
+                account: s.account,
                 holder: match s.member {
                     Member::Host => Holder::Host,
                     Member::Peer(peer) => Holder::Peer(peer),
@@ -180,16 +187,20 @@ impl<T: Transport> Host<T> {
     fn handle(&mut self, event: TransportEvent) {
         match event {
             TransportEvent::PeerDisconnected { peer } => self.drop_peer(peer),
-            TransportEvent::FromPeer { peer, message } => self.handle_message(peer, message),
+            TransportEvent::FromPeer {
+                peer,
+                account,
+                message,
+            } => self.handle_message(peer, account, message),
             TransportEvent::PeerConnected { .. }
             | TransportEvent::FromHost { .. }
             | TransportEvent::HostDisconnected => {}
         }
     }
 
-    fn handle_message(&mut self, peer: PeerId, message: ClientMessage) {
+    fn handle_message(&mut self, peer: PeerId, account: Option<AccountId>, message: ClientMessage) {
         match message {
-            ClientMessage::Join { name } => self.join(peer, name),
+            ClientMessage::Join { name } => self.join(peer, account, &name),
             ClientMessage::ChooseColor { color } => self.lobby_color(Member::Peer(peer), color),
             ClientMessage::Leave => self.drop_peer(peer),
             ClientMessage::Say { text } => self.relay(Holder::Peer(peer), &text),
@@ -222,28 +233,32 @@ impl<T: Transport> Host<T> {
         self.notices.push(Notice::Said { player, text });
     }
 
-    fn join(&mut self, peer: PeerId, name: String) {
+    fn join(&mut self, peer: PeerId, account: Option<AccountId>, name: &str) {
         let joined = match &mut self.stage {
-            Stage::Lobby(lobby) => lobby.join(peer, name).map(|()| Joined::Lobby),
-            Stage::Playing(playing) => playing.rejoin(peer, &name).map(|()| Joined::Seat),
+            Stage::Lobby(lobby) => lobby
+                .join(peer, account, name)
+                .map(|name| Joined::Lobby { name }),
+            Stage::Playing(playing) => playing
+                .rejoin(peer, account, name)
+                .map(|name| Joined::Seat { name }),
             Stage::Ended => Err(JoinRefusal::GameStarted),
         };
         match joined {
             Err(refusal) => self
                 .transport
                 .send_to_peer(peer, HostMessage::JoinRefused { refusal }),
-            Ok(Joined::Lobby) => self.joined_lobby(peer),
-            Ok(Joined::Seat) => self.rejoined(peer),
+            Ok(Joined::Lobby { name }) => self.joined_lobby(peer, name),
+            Ok(Joined::Seat { name }) => self.rejoined(peer, name),
         }
     }
 
-    fn joined_lobby(&mut self, peer: PeerId) {
+    fn joined_lobby(&mut self, peer: PeerId, name: String) {
         let Stage::Lobby(lobby) = &self.stage else {
             return;
         };
         let (players, map) = (lobby.players(), lobby.map);
         self.transport
-            .send_to_peer(peer, HostMessage::Joined { players, map });
+            .send_to_peer(peer, HostMessage::Joined { name, players, map });
         self.lobby_changed();
     }
 
@@ -260,7 +275,7 @@ impl<T: Transport> Host<T> {
         self.notices.push(Notice::Lobby { players });
     }
 
-    fn rejoined(&mut self, peer: PeerId) {
+    fn rejoined(&mut self, peer: PeerId, name: String) {
         let Stage::Playing(playing) = &self.stage else {
             return;
         };
@@ -268,6 +283,7 @@ impl<T: Transport> Host<T> {
         self.transport.send_to_peer(
             peer,
             HostMessage::CatchUp {
+                name,
                 map: playing.state.map(),
                 seats: playing.state.seats().to_vec(),
                 log: playing.state.log().to_vec(),
@@ -399,18 +415,27 @@ impl Playing {
         true
     }
 
-    /// Gives `peer` the seat named `name`, if its client dropped.
-    fn rejoin(&mut self, peer: PeerId, name: &str) -> Result<(), JoinRefusal> {
+    /// Gives `peer` its seat back, if the seat's client dropped: the seat of `account`, or
+    /// the one named `name` for a peer without an account. Returns the seat's name.
+    fn rejoin(
+        &mut self,
+        peer: PeerId,
+        account: Option<AccountId>,
+        name: &str,
+    ) -> Result<String, JoinRefusal> {
         let seats = self.state.seats();
         let seat = self
             .holders
             .iter_mut()
-            .find(|h| seats[h.player.index()].name == name)
+            .find(|h| match account {
+                Some(_) => h.account == account,
+                None => seats[h.player.index()].name == name,
+            })
             .ok_or(JoinRefusal::GameStarted)?;
         if seat.holder != Holder::Dropped {
             return Err(JoinRefusal::SeatHeld);
         }
         seat.holder = Holder::Peer(peer);
-        Ok(())
+        Ok(seats[seat.player.index()].name.clone())
     }
 }

@@ -20,9 +20,6 @@ pub(super) use map_row::MapCommand;
 use online_form::{FormKind, OnlineForm};
 pub(super) use setup::Setup;
 
-/// The longest name a player can type. Every screen shows it whole.
-const NAME_MAX_CHARS: usize = 50;
-
 const MENU_WIDTH: f32 = 200.0;
 const MENU_PADDING: f32 = 12.0;
 const ENTRY_HEIGHT: f32 = 36.0;

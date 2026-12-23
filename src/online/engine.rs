@@ -138,7 +138,12 @@ impl EngineTransport {
     fn receive_as_host(&mut self, network: &mut Network) {
         for (client, ToHost { message }) in network.receive::<ToHost>() {
             let peer = self.peers.peer(client);
-            self.inbox.push(TransportEvent::FromPeer { peer, message });
+            self.inbox.push(TransportEvent::FromPeer {
+                peer,
+                // Over an address the client id is random for each connection.
+                account: None,
+                message,
+            });
         }
         for event in network.take_events() {
             if let Some(event) = self.host_event(event) {

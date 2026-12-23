@@ -15,6 +15,7 @@ use super::transport::{Transport, TransportEvent};
 /// A client of a match, from its join request until the match ends.
 pub struct Client<T: Transport> {
     transport: T,
+    /// The name asked for, then the one the host gave.
     name: String,
     stage: Stage,
     notices: Vec<Notice>,
@@ -41,7 +42,7 @@ struct Playing {
 }
 
 impl<T: Transport> Client<T> {
-    /// Asks the host to join as `name`, or to rejoin the dropped seat with that name.
+    /// Asks the host to join as `name`, or to rejoin its dropped seat.
     pub fn join(mut transport: T, name: String) -> Self {
         transport.send_to_host(ClientMessage::Join { name: name.clone() });
         Self {
@@ -72,6 +73,8 @@ impl<T: Transport> Client<T> {
         std::mem::take(&mut self.notices)
     }
 
+    /// This client's name, which no one else in the lobby or match has once the host
+    /// accepted the join. The host may have added a number to the name asked for.
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -144,7 +147,7 @@ impl<T: Transport> Client<T> {
 
     fn handle(&mut self, message: HostMessage) {
         match message {
-            HostMessage::Joined { players, map } => self.joined(players, map),
+            HostMessage::Joined { name, players, map } => self.joined(name, players, map),
             HostMessage::JoinRefused { refusal } => {
                 if matches!(self.stage, Stage::Joining) {
                     self.stage = Stage::Ended;
@@ -159,11 +162,12 @@ impl<T: Transport> Client<T> {
                 self.notices.push(Notice::Refused { action, refusal })
             }
             HostMessage::CatchUp {
+                name,
                 map,
                 seats,
                 log,
                 dropped,
-            } => self.catch_up(map, seats, log, dropped),
+            } => self.catch_up(name, map, seats, log, dropped),
             HostMessage::Paused { dropped } => self.pause(dropped),
             HostMessage::Resumed => self.pause(Vec::new()),
             HostMessage::Said { player, text } => {
@@ -175,8 +179,9 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    fn joined(&mut self, players: Vec<LobbyPlayer>, map: MapChoice) {
+    fn joined(&mut self, name: String, players: Vec<LobbyPlayer>, map: MapChoice) {
         if matches!(self.stage, Stage::Joining) {
+            self.name = name;
             self.stage = Stage::Lobby {
                 players: players.clone(),
                 map,
@@ -206,6 +211,7 @@ impl<T: Transport> Client<T> {
 
     fn catch_up(
         &mut self,
+        name: String,
         map: MapChoice,
         seats: Vec<Seat>,
         log: Vec<SequencedAction>,
@@ -214,6 +220,7 @@ impl<T: Transport> Client<T> {
         if !matches!(self.stage, Stage::Joining) {
             return;
         }
+        self.name = name;
         self.enter_match(MatchState::replay(map, seats, log).ok(), dropped);
         if let Some(state) = self.match_state() {
             let seats = state.seats().to_vec();
