@@ -133,6 +133,21 @@ impl Table {
             self.step();
             std::thread::sleep(Duration::from_millis(1));
         }
+        self.step_until_the_board_rests();
+    }
+
+    /// Steps until the board has moved from beside the menu to its place, so a point on the screen
+    /// stays over the same point of the board.
+    fn step_until_the_board_rests(&mut self) {
+        let start = Instant::now();
+        while !self.camera_rests() {
+            assert!(
+                start.elapsed() < Duration::from_secs(60),
+                "the board never rests"
+            );
+            self.step();
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     /// The HUD on the runner's screen.
@@ -274,6 +289,13 @@ impl Table {
         for _ in 0..20 {
             self.step();
         }
+    }
+
+    fn camera_rests(&self) -> bool {
+        let scene = self.runner.scene();
+        scene
+            .read_component(self.camera, ComponentOrbitCamera::rests)
+            .expect("the orbit camera")
     }
 
     /// How far the camera is from what it looks at.
