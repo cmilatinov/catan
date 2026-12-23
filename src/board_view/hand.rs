@@ -70,7 +70,7 @@ pub(super) fn cards_of(state: &GameState, player: PlayerId) -> Vec<CardId> {
 }
 
 /// The cards with `faces`, each numbered among the copies of its face.
-fn numbered(faces: impl Iterator<Item = CardFace>) -> Vec<CardId> {
+pub(super) fn numbered(faces: impl Iterator<Item = CardFace>) -> Vec<CardId> {
     let mut cards: Vec<CardId> = Vec::new();
     for face in faces {
         let copy = cards.iter().filter(|card| card.face == face).count() as u32;

@@ -13,6 +13,7 @@ use super::development::DevelopmentDialog;
 use super::hand;
 use super::local_seat::LocalSeat;
 use super::online_game::OnlineNote;
+use super::played_card::Reveal;
 use super::player_trade::TradeDialog;
 use super::robber::RobberDialog;
 use super::style::{
@@ -26,6 +27,7 @@ mod flights_view;
 mod footer;
 mod hand_view;
 mod line;
+mod played_card_view;
 mod resource_row;
 mod roll_chart;
 mod scoreboard;
@@ -67,7 +69,7 @@ pub(super) use super::style::color_swatch;
 /// `turn`, which is empty while a dialog passes the screen to another player. While a dialog
 /// is open, or others choose in an online game, the buttons outside the dialog take no
 /// clicks. A player who owes a discard picks it from the hand, and the phase button submits
-/// it.
+/// it. The development card `played` last lies under an open dialog.
 pub(super) fn play(
     ui: &mut UiArena,
     viewport: UiRect,
@@ -75,6 +77,7 @@ pub(super) fn play(
     turn: TurnView<'_>,
     dialogs: Dialogs<'_>,
     flights: FlightView<'_>,
+    played: Option<&Reveal>,
 ) -> UiNodeHandle {
     let dialog = dialogs
         .development
@@ -84,7 +87,8 @@ pub(super) fn play(
         .or_else(|| dialogs.bank.hud(ui, viewport, state));
     let waits = turn.seat.waits(state);
     let discard = dialogs.robber.owed_discard(state, turn.seat);
-    let enabled = dialog.is_none() && discard.is_none() && !waits;
+    let dialog_open = dialog.is_some();
+    let enabled = !dialog_open && discard.is_none() && !waits;
     let hand = hand_view::hand(ui, viewport, &turn.hand.drawn());
     let screen = ui
         .stack()
@@ -99,12 +103,17 @@ pub(super) fn play(
         None => turn::controls(ui, viewport, state, turn, enabled),
     };
     let flying = flights_view::layer(ui, viewport, state, turn.hand, flights);
+    let played = played.map(|card| played_card_view::layer(ui, viewport, state, turn.seat, card));
     let tooltip = turn.spot.map(|spot| {
         let player = turn.seat.player(state);
-        tooltip::view(ui, viewport, state, player, spot)
+        tooltip::view(ui, viewport, state, player, spot, dialog_open)
     });
-    let layers = [scores, rolls, column, controls].into_iter().chain(dialog);
-    let layers = layers.chain([hand, flying]).chain(tooltip);
+    let layers = [scores, rolls, column, controls].into_iter();
+    let layers = layers
+        .chain(played)
+        .chain(dialog)
+        .chain([hand, flying])
+        .chain(tooltip);
     screen.children(ui, layers)
 }
 
@@ -166,6 +175,11 @@ impl DialogPlace {
         Self { origin, scale }
     }
 
+    /// The dialog's top left.
+    pub(super) fn origin(self) -> UiPoint {
+        self.origin
+    }
+
     /// `point` of the viewport in the dialog's units.
     pub(super) fn units(self, point: UiPoint) -> UiPoint {
         UiPoint::new(
@@ -186,14 +200,16 @@ pub(super) fn above_hand(viewport: UiRect, state: &GameState) -> UiRect {
 }
 
 /// Who won, with a button to the setup of another local game, or on from an online game to
-/// the main menu.
+/// the main menu. The development card that won the game, `played` just before, lies under it.
 pub(super) fn win(
     ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
     seat: LocalSeat,
     winner: PlayerId,
+    played: Option<&Reveal>,
 ) -> UiNodeHandle {
+    let played = played.map(|card| played_card_view::layer(ui, viewport, state, seat, card));
     let color = state.player(winner).color;
     let mut screen = Screen::centered(ui, viewport, 450.0, 223.0);
     screen.frame(450.0, 223.0);
@@ -223,7 +239,12 @@ pub(super) fn win(
     };
     let close = FooterAction::primary(label, Some(CLOSE_GAME));
     screen.footer(450.0, 158.0, &[], &[close]);
-    screen.root
+    let win = screen.root;
+    ui.stack()
+        .width(ui, UiLength::Px(viewport.width()))
+        .height(ui, UiLength::Px(viewport.height()))
+        .pointer_events(ui, PointerEvents::None)
+        .children(ui, played.into_iter().chain([win]))
 }
 
 /// Reveals the winner's victory point cards, which stay hidden until the game ends.

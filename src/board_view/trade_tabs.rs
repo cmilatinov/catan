@@ -46,6 +46,11 @@ pub(super) fn dialog_place(viewport: UiRect, state: &GameState, height: f32) -> 
     DialogPlace::centred(viewport, area, UiSize::new(WIDTH, height), ZOOM)
 }
 
+/// The furthest left a trade dialog of any height reaches. No other dialog is wider.
+pub(super) fn leftmost_edge(viewport: UiRect, state: &GameState) -> f32 {
+    dialog_place(viewport, state, 0.0).origin().x
+}
+
 /// The framed screen of a trade dialog `height` high.
 pub(super) fn trade_screen<'a>(
     ui: &'a mut UiArena,

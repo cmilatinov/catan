@@ -1,6 +1,6 @@
 //! The rolls of the game so far: a small icon under the scoreboard, and the bar chart of
-//! the dice totals that shows below it while the pointer is on it. The chart sits in the
-//! scoreboard's column, which the dialogs over the hand keep clear.
+//! the dice totals that shows below it while the pointer is on it. The chart keeps
+//! clear of the hand and of an open dialog.
 
 use calyx_engine::ui::{UiArena, UiColor, UiNodeHandle, UiPoint, UiRect, UiSize};
 
@@ -10,6 +10,7 @@ use super::super::style::{
     BACKGROUND, BORDER_MUTED, CAPTION, CHART_BAR, CHART_EXPECTED, FOREGROUND, MUTED_FOREGROUND,
     NOTE, PRIMARY, RING, TITLE,
 };
+use super::super::trade_tabs;
 use super::{hud_scale, scoreboard, scoreboard_rect, Align, Screen};
 
 /// The space between the scoreboard, the icon and the chart, in HUD units.
@@ -20,6 +21,9 @@ const ICON_BAR_GAP: f32 = 2.0;
 /// The heights of the icon's bars, from left to right.
 const ICON_BARS: [f32; 3] = [8.0, 16.0, 11.0];
 
+/// How much bigger than the rest of the HUD the chart is drawn, so its counts read easily.
+const ZOOM: f32 = 1.45;
+/// The chart's size, which [`ZOOM`] then enlarges.
 const WIDTH: f32 = scoreboard::WIDTH;
 const HEIGHT: f32 = 204.0;
 const PADDING: f32 = 12.0;
@@ -80,11 +84,19 @@ pub(super) fn icon_rect(viewport: UiRect, state: &GameState) -> UiRect {
     UiRect::from_min_size(min, UiSize::new(ICON_SIZE * scale, ICON_SIZE * scale))
 }
 
-/// Where the chart is in `viewport`: under its icon, as wide as the scoreboard.
-fn chart_rect(viewport: UiRect, state: &GameState) -> UiRect {
-    let scale = hud_scale(viewport);
+/// Where the chart is in `viewport`: under its icon. In a small window it shrinks beside an
+/// open dialog, so it covers none of it.
+fn chart_rect(viewport: UiRect, state: &GameState, dialog_open: bool) -> UiRect {
+    let gap = GAP * hud_scale(viewport);
     let icon = icon_rect(viewport, state);
-    let min = UiPoint::new(icon.min.x, icon.max.y + GAP * scale);
+    let min = UiPoint::new(icon.min.x, icon.max.y + gap);
+    let largest = hud_scale(viewport) * ZOOM;
+    let scale = if dialog_open {
+        let room = trade_tabs::leftmost_edge(viewport, state) - gap - min.x;
+        largest.min(room / WIDTH)
+    } else {
+        largest
+    };
     UiRect::from_min_size(min, UiSize::new(WIDTH * scale, HEIGHT * scale))
 }
 
@@ -116,9 +128,15 @@ pub(super) fn icon(
 }
 
 /// The chart as a full-viewport layer that takes no pointer events.
-pub(super) fn chart(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
-    let at = chart_rect(viewport, state).min;
-    let mut screen = Screen::new(ui, viewport, (at.x, at.y), hud_scale(viewport));
+pub(super) fn chart(
+    ui: &mut UiArena,
+    viewport: UiRect,
+    state: &GameState,
+    dialog_open: bool,
+) -> UiNodeHandle {
+    let rect = chart_rect(viewport, state, dialog_open);
+    let origin = (rect.min.x, rect.min.y);
+    let mut screen = Screen::new(ui, viewport, origin, rect.width() / WIDTH);
     screen.frame(WIDTH, HEIGHT);
     let title = [PADDING, PADDING, INNER_WIDTH, LINE_HEIGHT];
     screen.text(title, "Dice rolls", TITLE);

@@ -5,6 +5,7 @@ use egui::Pos2;
 
 use super::hand::{self, CardFace, CardId, HandLayout};
 use super::local_seat::LocalSeat;
+use super::moves::Move;
 
 use super::bank_trade::BANK_OPEN;
 use super::player_trade::TRADE_OPEN;
@@ -12,7 +13,7 @@ use super::test_games::{after_setup, play_until};
 use super::test_table::Table;
 use super::BoardSession;
 use crate::rules::{
-    DevelopmentCard, GameState, Phase, PlayerId, Resource, ResourceCounts, RobberStep,
+    Action, DevelopmentCard, GameState, Phase, PlayerId, Resource, ResourceCounts, RobberStep,
 };
 
 fn viewport() -> UiRect {
@@ -160,6 +161,51 @@ fn a_knight_dragged_up_plays_and_a_resource_dragged_up_lands_back_in_the_hand() 
     let mut left = before;
     left.remove(1);
     assert_eq!(faces(&mut table), left, "the rest keep their order");
+}
+
+#[test]
+fn the_copy_dragged_up_is_the_one_that_leaves_even_when_the_host_answers_later() {
+    for later in [false, true] {
+        let mut state = dealt_game();
+        let player = state.active_player();
+        state.deal_development_card(player, DevelopmentCard::Knight, 0);
+        let mut table = table_of(state, LocalSeat::HotSeat);
+        if later {
+            session(&mut table, |session| {
+                session.seat = LocalSeat::Fixed(player)
+            });
+            table.step();
+        }
+        let start = [KNIGHT, KNIGHT, MONOPOLY, WOOD, WOOD, SHEEP, STONE];
+        assert_eq!(faces(&mut table), start);
+        move_card(&mut table, 1, 2);
+        let split = [KNIGHT, MONOPOLY, KNIGHT, WOOD, WOOD, SHEEP, STONE];
+        assert_eq!(faces(&mut table), split);
+
+        let up = Pos2::new(640.0, 300.0);
+        let grab = on_card(&mut table, 2);
+        table.drag(grab, up);
+        table.let_go_at(up);
+        if later {
+            assert_eq!(faces(&mut table), split, "it waits in the hand");
+            session(&mut table, |session| {
+                let play = Action::play_knight(player);
+                session.arrived.push_back(Move::from(play));
+            });
+            table.step();
+        }
+        let left = [KNIGHT, MONOPOLY, WOOD, WOOD, SHEEP, STONE];
+        assert_eq!(faces(&mut table), left, "host answers later: {later}");
+        let revealed = session(&mut table, |session| {
+            session.played.shown().and_then(|reveal| reveal.from)
+        });
+        assert!(revealed.is_some(), "the reveal starts from the hand");
+        assert_eq!(
+            session(&mut table, |session| session.hand.drawn().len()),
+            left.len(),
+            "the played card is drawn only by the reveal"
+        );
+    }
 }
 
 #[test]

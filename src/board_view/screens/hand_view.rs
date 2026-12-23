@@ -102,7 +102,7 @@ fn dimmed(color: UiColor) -> UiColor {
 
 /// `color` made see-through. The HUD scales a see-through color in linear light but blends
 /// it as stored, which brightens it, so it is darkened here by as much.
-fn faded(color: UiColor, opacity: f32) -> UiColor {
+pub(super) fn faded(color: UiColor, opacity: f32) -> UiColor {
     let shade = opacity.powf(1.0 - 1.0 / GAMMA);
     let channel = |value: u8| (f32::from(value) * shade).round() as u8;
     UiColor::rgba(
@@ -185,14 +185,17 @@ fn tilted(ui: &mut UiArena, card: &DrawnCard, rect: UiRect) -> UiNodeHandle {
 }
 
 /// `node` sized to `rect` and placed at its top left, relative to its parent, without
-/// taking pointer events: the layout hit-tests the hand itself.
+/// taking pointer events: the layout hit-tests the hand itself. The UI shrinks a node to the
+/// room its margins leave it, so the negative ones keep a card whole that hangs over the
+/// screen's edge, as the outer cards of a large hand do.
 fn placed(ui: &mut UiArena, node: UiNodeHandle, rect: UiRect) -> UiNodeHandle {
     node.margin(
         ui,
         EdgeInsets {
             left: rect.min.x,
             top: rect.min.y,
-            ..EdgeInsets::ZERO
+            right: -rect.max.x,
+            bottom: -rect.max.y,
         },
     )
     .width(ui, UiLength::Px(rect.width()))

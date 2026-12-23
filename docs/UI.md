@@ -74,3 +74,13 @@ until the pick is complete, and the prompt line above it says what is asked.
 
 One shared footer places the hints and the actions. A dialog lists them and leaves the
 layout to it. A dialog whose only content is a choice between options has no footer.
+
+## Announcements
+
+A thing everyone should notice, such as a played development card, shows large over the
+table for about two seconds and then leaves by itself. It comes from where it happened: the
+player's own hand, or their row of the scoreboard. A caption above it says who did what, and
+says "You" on that player's own screen.
+
+It only shows what already happened, so it takes no clicks, holds nothing up and lies under
+every dialog. Several in a row show one after the other, each a little shorter.
