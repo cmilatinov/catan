@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use calyx_engine::component::{ComponentCamera, ComponentID, ComponentTransform};
+use calyx_engine::input::{GamepadButton, GamepadState};
 use calyx_engine::net::Network;
 use calyx_engine::registries::Registries;
 use calyx_engine::runtime::HostCommand;
@@ -314,6 +315,28 @@ impl Table {
         self.runner.release_key(key);
         self.step();
         self.step();
+    }
+
+    /// The controller, which stays as it is set.
+    pub(super) fn gamepad(&mut self) -> &mut GamepadState {
+        self.runner.gamepad_mut()
+    }
+
+    /// Presses and lets go of the controller's `button`, and returns what the game asked of its
+    /// host.
+    pub(super) fn press_button(&mut self, button: GamepadButton) -> Vec<HostCommand> {
+        self.gamepad().set_button(button, true);
+        let mut commands = self.step();
+        self.gamepad().set_button(button, false);
+        commands.extend(self.step());
+        commands.extend(self.step());
+        commands
+    }
+
+    /// The button the controller selected. It has the HUD's focus, or the selection would be
+    /// gone.
+    pub(super) fn selected(&self) -> Option<String> {
+        self.read(|board| board.selection.selected().map(str::to_owned))
     }
 
     /// Turns the wheel by `points` with the pointer at `at`, positive away from the player.

@@ -1,10 +1,9 @@
 //! The choice of the map for the setup and the online lobby: how it is laid out, and a button
 //! that draws another one. The map itself lies on the table behind them.
 
-use calyx_engine::input::Input;
-
 use crate::rules::{MapChoice, MapStyle};
 
+use super::super::gamepad::MenuInput;
 use super::super::randomness;
 use super::super::screens::{ButtonRole, Screen, DIALOG_PADDING};
 use super::super::style::LABEL;
@@ -24,12 +23,12 @@ pub(in super::super) enum MapCommand {
 }
 
 impl MapCommand {
-    pub(super) fn clicked(input: &Input) -> Option<Self> {
-        if input.hud_clicked(NEW_MAP) {
+    pub(super) fn clicked(input: &MenuInput<'_>) -> Option<Self> {
+        if input.clicked(NEW_MAP) {
             return Some(Self::DrawAnother);
         }
         let mut styles = MapStyle::ALL.into_iter();
-        let style = styles.find(|&style| input.hud_clicked(style_id(style)))?;
+        let style = styles.find(|&style| input.clicked(style_id(style)))?;
         Some(Self::Lay { style })
     }
 

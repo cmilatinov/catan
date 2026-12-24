@@ -130,6 +130,26 @@ would bury the rest.
 Tab and Shift+Tab move through the buttons and fields of a screen, and Enter in a field of a form
 does what its main button does.
 
+## Controller
+
+A controller works in every screen before a game: the main menu, the local setup, the online
+forms, the lobby and the note that ends an online game. During a game it does nothing.
+
+| Control | Does |
+|---|---|
+| D-pad, left stick | Moves the selection, again and again while held |
+| A | Presses the selected button |
+| B | Presses the screen's Back, Cancel or Leave. It does nothing on the main menu |
+
+- The selected button has a white outline just outside it, the same one that Tab shows. The
+  accent stays the mark of what is chosen.
+- The outline appears with the first press on the controller, which only shows it, and leaves
+  with a click of the mouse. A player without a controller never sees it.
+- A screen opens on its main action, or on its first button in a menu and in the lobby. When the
+  selected button is disabled, the selection starts over there.
+- Up and down go to the closest button of the next row. Left and right stay in the row. Disabled
+  buttons are skipped. Text fields can be selected, and the keyboard types in them.
+
 ## Footer
 
 One shared footer places the hints and the actions. A dialog lists them and leaves the

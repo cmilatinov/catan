@@ -3,13 +3,13 @@
 
 use std::net::SocketAddr;
 
-use calyx_engine::input::Input;
 use calyx_engine::ui::{Element, UiContext, UiPoint, UiRect};
 
 use crate::online::{LobbyPlayer, MAX_LOBBY_PLAYERS};
 use crate::rules::game::MIN_PLAYERS;
 use crate::rules::{MapStyle, PlayerColor};
 
+use super::super::gamepad::MenuInput;
 use super::super::screens::{
     color_name, ButtonRole, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
 };
@@ -18,7 +18,7 @@ use super::colors::{ColorRow, COLOR_SIDE};
 use super::map_row::{map_row, style_name, MapCommand, MAP_ROW_HEIGHT};
 
 const START: &str = "lobby-start";
-const LEAVE: &str = "lobby-leave";
+pub(in super::super) const LEAVE: &str = "lobby-leave";
 const INVITE: &str = "lobby-invite";
 
 const WIDTH: f32 = 480.0;
@@ -77,14 +77,14 @@ pub(in super::super) enum LobbyCommand {
 
 impl LobbyView {
     /// What was clicked, if anything.
-    pub(in super::super) fn update(&self, input: &Input) -> Option<LobbyCommand> {
-        if input.hud_clicked(LEAVE) {
+    pub(in super::super) fn update(&self, input: &MenuInput<'_>) -> Option<LobbyCommand> {
+        if input.clicked(LEAVE) {
             return Some(LobbyCommand::Leave);
         }
-        if input.hud_clicked(START) {
+        if input.clicked(START) {
             return Some(LobbyCommand::Start);
         }
-        if input.hud_clicked(INVITE) {
+        if input.clicked(INVITE) {
             return Some(LobbyCommand::Invite);
         }
         if let Some(command) = MapCommand::clicked(input) {
@@ -92,7 +92,7 @@ impl LobbyView {
         }
         PlayerColor::ALL
             .into_iter()
-            .find(|&color| input.hud_clicked(&color_id(color)))
+            .find(|&color| input.clicked(&color_id(color)))
             .map(|color| LobbyCommand::ChooseColor { color })
     }
 

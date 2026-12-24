@@ -16,7 +16,7 @@ use calyx_engine::resource::Resources;
 use calyx_engine::runtime::HostCommand;
 use calyx_engine::scene::{GameObject, Scene};
 use calyx_engine::steam::{JoinRequest, Steam};
-use calyx_engine::ui::{Element, UiContext, UiPoint, UiRect};
+use calyx_engine::ui::{Element, ElementId, UiContext, UiPoint, UiRect};
 use nalgebra_glm::Vec3;
 
 use crate::online::{ActionRefusal, Recording};
@@ -38,6 +38,9 @@ mod dice_view;
 mod front;
 #[cfg(test)]
 mod front_flow_tests;
+mod gamepad;
+#[cfg(test)]
+mod gamepad_flow_tests;
 mod hand;
 #[cfg(test)]
 mod hand_flow_tests;
@@ -77,6 +80,7 @@ use chat::Chat;
 use development::{CardPlay, DevelopmentDialog};
 use dice_view::DiceView;
 use front::{FrontCommand, FrontScreen, LobbyCommand};
+use gamepad::{MenuInput, Selection};
 use hand::{CardFace, CardId, HandLayout, HeldCard};
 use hand_motion::{DialogHand, HandMotion, ShownHand};
 use hand_order::{HandOrders, Handled};
@@ -133,6 +137,10 @@ pub struct BoardController {
     #[serde(skip)]
     #[reflect_skip]
     online: OnlineGame,
+    /// The menu button a controller selected.
+    #[serde(skip)]
+    #[reflect_skip]
+    selection: Selection,
 }
 
 /// The map of the next game without pieces, which the game is then played on.
@@ -711,19 +719,12 @@ impl ComponentHud for BoardController {
         viewport: UiRect,
     ) -> Option<Element> {
         this.read(ctx.scene, |controller| {
-            let note = controller.online_note();
-            if let Some(note) = note.as_ref().filter(|note| note.stop != Stop::Paused) {
-                return screens::online_note(ui, viewport, note);
+            if let Some(menu) = controller.menu(ui, viewport) {
+                return menu;
             }
+            let note = controller.online_note();
             let screen = match &controller.session {
-                None if controller.starting() => Upcoming::hud(ui, viewport),
-                None => match controller.online.lobby() {
-                    Some(lobby) => lobby.hud(ui, viewport),
-                    None => {
-                        let style = controller.map.map(|map| map.style).unwrap_or_default();
-                        controller.front.hud(ui, viewport, style)
-                    }
-                },
+                None => Upcoming::hud(ui, viewport),
                 Some(session) => match session.state.phase() {
                     Phase::GameOver { winner } => {
                         let played = session.played.shown();
@@ -773,8 +774,12 @@ impl BoardController {
     ) {
         self.update_online(ctx, resources);
         self.update_steam(resources);
+        let menu_input = MenuInput {
+            input,
+            pressed: self.update_selection(resources, input),
+        };
         let paused = self.online_note().is_some();
-        if paused && input.hud_clicked(LEAVE_ONLINE) {
+        if paused && menu_input.clicked(LEAVE_ONLINE) {
             return self.close_game(ctx, &mut resources.network);
         }
         if self.session.is_none() {
@@ -790,8 +795,8 @@ impl BoardController {
         let seconds = resources.time.delta_time;
         match self.session.as_ref().map(|session| session.state.phase()) {
             None if paused || self.starting() => {}
-            None if self.online.lobby().is_some() => self.update_lobby(resources, input),
-            None => self.update_front(resources, input),
+            None if self.online.lobby().is_some() => self.update_lobby(resources, &menu_input),
+            None => self.update_front(resources, &menu_input),
             Some(Phase::GameOver { .. }) => {
                 if let Some(session) = &mut self.session {
                     session.played.advance(seconds);
@@ -802,6 +807,34 @@ impl BoardController {
             }
             Some(_) => self.play(ctx, (!paused).then_some(input), seconds),
         }
+    }
+
+    /// The menu on the screen, if one is: the end of an online game, the lobby or a front page.
+    fn menu(&self, ui: &UiContext, viewport: UiRect) -> Option<Element> {
+        let ended = self.online_note();
+        if let Some(note) = ended.filter(|note| note.stop != Stop::Paused) {
+            return Some(screens::online_note(ui, viewport, &note));
+        }
+        if self.session.is_some() || self.starting() {
+            return None;
+        }
+        Some(match self.online.lobby() {
+            Some(lobby) => lobby.hud(ui, viewport),
+            None => {
+                let style = self.map.map(|map| map.style).unwrap_or_default();
+                self.front.hud(ui, viewport, style)
+            }
+        })
+    }
+
+    /// Moves the controller's selection, and returns the menu button it pressed.
+    fn update_selection(&mut self, resources: &mut Resources, input: &Input) -> Option<ElementId> {
+        let mut selection = std::mem::take(&mut self.selection);
+        let seconds = resources.time.delta_time;
+        let menu = |ui: &UiContext, viewport: UiRect| self.menu(ui, viewport);
+        let pressed = selection.update(input, &mut resources.input, seconds, menu);
+        self.selection = selection;
+        pressed
     }
 
     /// The chat of the game on the table, also while it is paused or won.
@@ -820,7 +853,7 @@ impl BoardController {
     }
 
     /// The menu, the local game's setup and the online forms.
-    fn update_front(&mut self, resources: &mut Resources, input: &Input) {
+    fn update_front(&mut self, resources: &mut Resources, input: &MenuInput<'_>) {
         match self.front.update(input) {
             Some(FrontCommand::StartLocal) => self.start_local(),
             Some(FrontCommand::Map { command }) => {
@@ -835,7 +868,7 @@ impl BoardController {
     }
 
     /// The online lobby.
-    fn update_lobby(&mut self, resources: &mut Resources, input: &Input) {
+    fn update_lobby(&mut self, resources: &mut Resources, input: &MenuInput<'_>) {
         let clicked = self.online.lobby().and_then(|lobby| lobby.update(input));
         match clicked {
             Some(LobbyCommand::ChooseColor { color }) => self.online.choose_color(color),
