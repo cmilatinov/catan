@@ -1,4 +1,4 @@
-"""The table's hardwood and felt, and the lamp's enamel and brass."""
+"""The table's hardwood and sea, and the lamp's enamel and brass."""
 
 from dataclasses import dataclass
 
@@ -15,14 +15,17 @@ MAPLE_FIGURE = Color(0.68, 0.48, 0.28)
 
 ENAMEL_GLOW = Color(0.33, 0.44, 0.29)
 
-FELT = Color(0.18, 0.425, 0.24)
-FELT_DEEP = Color(0.13, 0.33, 0.185)
-FELT_BRUSHED = Color(0.205, 0.46, 0.265)
+DEEP_WATER = Color(0.012, 0.230, 0.370)
+OPEN_WATER = Color(0.020, 0.330, 0.465)
+WAVE_CREST = Color(0.090, 0.480, 0.590)
+SHALLOWS = Color(0.130, 0.540, 0.590)
+FOAM = Color(0.800, 0.890, 0.870)
+WET_SAND = Color(0.450, 0.380, 0.270)
 
 
 @dataclass(frozen=True)
 class Inlay:
-    """The maple set into the rim: a line round the felt, and a bow-tie key across each
+    """The maple set into the rim: a line round the sea, and a bow-tie key across each
     mitre. Distances are in world units, `out` from the rim's inner face."""
 
     line_out: float = 0.47
@@ -37,7 +40,7 @@ def wood(name, inlay=None):
     """Oiled hardwood cut from a solid log: `grain` is each point's place in the log, X along
     the trunk and Y and Z across it from the pith, so end grain shows wherever a part is cut
     across. `edge` is how far a point sticks out, for wear and grime. With an `inlay`, `rail`
-    says where on the rim a point is: along the rail, out from the felt, and from the mitre."""
+    says where on the rim a point is: along the rail, out from the sea, and from the mitre."""
     shader = Shader(name)
     grain = shader.point("grain")
     edge = shader.number("edge")
@@ -112,32 +115,44 @@ def _inlaid(shader, inlay, color, roughness, height):
     return color, roughness, height
 
 
-def felt(name):
-    """A plain-woven wool cloth, brushed so its nap lies in soft streaks. `cloth` is the
-    position on the table, and its Z the distance in from the rim."""
+def sea(name):
+    """The sea seen from above, with waves that run before one wind. `sea` is the position on
+    the table, and its Z the distance in from the rim. `shore` is the distance from the island,
+    where the water turns shallow and breaks into foam."""
     shader = Shader(name)
-    cloth = shader.point("cloth")
-    thread = 0.07
-    pull_x = shader.noise(cloth.x * 0.7, cloth.y * 0.7, 1.0, detail=3.0) - 0.5
-    pull_y = shader.noise(cloth.x * 0.7, cloth.y * 0.7, 8.0, detail=3.0) - 0.5
-    warp = (cloth.x + pull_x * 0.12) * (3.14159265 / thread)
-    weft = (cloth.y + pull_y * 0.12) * (3.14159265 / thread)
-    over = warp.sin() * weft.sin()
-    warp_top = warp.sin().abs().sqrt() * (0.55 + over * 0.45)
-    weft_top = weft.sin().abs().sqrt() * (0.55 - over * 0.45)
-    weave = warp_top.max(weft_top)
-    slubs = shader.noise(cloth.x * 9.0, cloth.y * 9.0, 4.0, detail=2.0)
-    fuzz = shader.noise(cloth.x * 26.0, cloth.y * 26.0, 2.0, detail=3.0, roughness=0.7)
-    nap = shader.noise(cloth.x * 0.30, cloth.y * 0.22, 6.0, detail=4.0)
-    height = weave * 0.0125 + fuzz * 0.010 + slubs * 0.006
+    sea, shore = shader.point("sea"), shader.number("shore")
+    bend = shader.noise(sea.x * 0.25, sea.y * 0.25, 1.0, detail=1.0) - 0.5
+    along = sea.x * 0.95 + sea.y * 0.31 + bend * 0.8
+    across = sea.y * 0.95 - sea.x * 0.31 + bend * 1.4
 
-    color = shader.mix(nap.smoothstep(0.25, 0.75), FELT, FELT_BRUSHED)
-    lit = weave * 0.40 + fuzz * 0.45 + slubs * 0.15
-    color = shader.mix((1.0 - lit.smoothstep(0.25, 0.70)) * 0.45, color, FELT_DEEP)
-    dust = cloth.z.below(0.02, 0.22)
-    color = shader.scaled(color, 1.0 - dust * 0.2)
-    roughness = 0.93 - nap * 0.10
-    return shader.finish(Surface(color, roughness, height))
+    swell = shader.noise(along * 0.5, across * 1.1, 3.0, detail=2.0)
+    waves = shader.noise(along * 1.9, across * 3.9, 5.0, detail=4.0, roughness=0.55)
+    ripples = shader.noise(along * 6.5, across * 11.5, 7.0, detail=3.0)
+    gusts = shader.noise(sea.x * 0.30, sea.y * 0.38, 9.0, detail=3.0).smoothstep(0.30, 0.70)
+    depth = shader.noise(sea.x * 0.17, sea.y * 0.21, 11.0, detail=4.0).smoothstep(0.32, 0.68)
+    strength = 0.5 + gusts * 0.5
+
+    # The depth lines wander, so the shallows do not trace the tiles' corners.
+    wander = shader.noise(sea.x * 1.1, sea.y * 1.1, 13.0, detail=3.0) - 0.5
+    reach = shore + wander * 0.7
+    shallow = reach.below(0.0, 1.5)
+    lace = shader.noise(sea.x * 6.0, sea.y * 6.0, 15.0, detail=4.0, roughness=0.6)
+    surf = (shore + (lace - 0.5) * 0.42).below(0.02, 0.09)
+    trail = 1.0 - ((reach - 0.42).abs() + (lace - 0.5).abs() * 0.5).smoothstep(0.01, 0.09)
+    # The outer line of foam comes and goes along the coast.
+    broken = shader.noise(sea.x * 0.9, sea.y * 0.9, 17.0, detail=2.0).smoothstep(0.40, 0.62)
+    foam = surf.max(trail * broken * 0.4)
+
+    height = swell * 0.08 + waves * strength * 0.052 + ripples * strength * 0.016
+    crest = (waves * 0.60 + ripples * 0.28 + swell * 0.12).smoothstep(0.48, 0.63)
+    color = shader.mix(depth, DEEP_WATER, OPEN_WATER)
+    color = shader.mix(shallow * 0.75, color, SHALLOWS)
+    color = shader.mix(crest * strength * 0.6, color, WAVE_CREST)
+    color = shader.mix(foam * 0.8, color, FOAM)
+    color = shader.mix(shore.below(0.0, 0.01), color, WET_SAND)
+    color = shader.scaled(color, 1.0 - sea.z.below(0.0, 0.35) * 0.3)
+    roughness = 0.46 + gusts * 0.06 + foam * 0.3
+    return shader.finish(Surface(color, roughness, height + foam * 0.004))
 
 
 def _turned_noise(shader, turned, around, along, detail=2.0):

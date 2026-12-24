@@ -57,7 +57,7 @@ fn close(a: f32, b: f32) -> bool {
 #[test]
 fn no_piece_costs_more_than_the_triangle_budget() {
     // The robber is left out: its shape is far finer, and a game draws only one.
-    for name in ["settlement", "city", "road", "die", "tile", "token", "sea"] {
+    for name in ["settlement", "city", "road", "die", "tile", "token"] {
         let triangles = Model::load(name).triangles;
         assert!(triangles <= MAX_TRIANGLES, "{name}: {triangles} triangles");
     }
@@ -95,28 +95,12 @@ fn the_board_shapes_meet_the_heights_they_are_placed_at() {
     assert!(close(tile.y.high, 0.0) && close(tile.y.low, -0.06951));
     let token = Model::load("token");
     assert!(close(token.y.high, 0.088366) && close(token.y.low, -0.088366));
-    let sea = Model::load("sea");
-    assert!(close(sea.y.high, 0.0) && close(sea.y.low, -0.05));
-}
-
-/// The sea reaches out to the third ring of tiles, less a little at the edge.
-#[test]
-fn the_sea_surrounds_the_land() {
-    let sea = Model::load("sea");
-    for (span, reach) in [(sea.x, 7.0 * 0.75_f32.sqrt()), (sea.z, 5.5)] {
-        assert!((-span.low - span.high).abs() < TOLERANCE, "{span:?}");
-        assert!((reach - 0.1..reach).contains(&span.high), "{span:?}");
-    }
 }
 
 /// In an OBJ file a picture coordinate `v` of 0 is the bottom of the picture.
 #[test]
-fn the_tile_and_the_sea_show_their_pictures_the_right_way_up() {
-    assert_right_way_up(include_str!("../../assets/models/tile.obj"));
-    assert_right_way_up(include_str!("../../assets/models/sea.obj"));
-}
-
-fn assert_right_way_up(model: &str) {
+fn the_tile_shows_its_picture_the_right_way_up() {
+    let model = include_str!("../../assets/models/tile.obj");
     let values = |keyword: &str| -> Vec<Vec<f32>> {
         let lines = model.lines().filter_map(|line| line.strip_prefix(keyword));
         lines

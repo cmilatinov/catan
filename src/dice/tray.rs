@@ -48,7 +48,7 @@ pub struct TrayPoint {
 }
 
 impl DiceTray {
-    /// The tray on the felt to the left of the board, running away from the table
+    /// The tray on the sea to the left of the board, running away from the table
     /// camera, where the camera shows it clear of the board, the scoreboard and the hand.
     pub fn beside_board() -> Self {
         Self {

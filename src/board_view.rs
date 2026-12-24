@@ -108,8 +108,8 @@ use upcoming::Upcoming;
 const TILE_RADIUS: f32 = 1.25;
 // The original tile model extends 0.06951 units below its top face.
 const TILE_TOP: f32 = TILE_RADIUS * 0.06951;
-/// The water lies a little below the land, so the two never share a plane.
-const SEA_TOP: f32 = TILE_RADIUS * 0.05;
+/// The table's top is the sea.
+const SEA_TOP: f32 = 0.0;
 /// The pieces and the robber are modelled for a board whose tiles have a radius of 1.
 const PIECE_SCALE: f32 = TILE_RADIUS;
 const TOKEN_SCALE: f32 = TILE_RADIUS * 0.29;
@@ -1396,17 +1396,8 @@ impl BoardView<'_> {
         let tile_model: AssetRef<Mesh> = Some(assets.load("models/tile")?).into();
         let token_model: AssetRef<Mesh> = Some(assets.load("models/token")?).into();
         let port_model: AssetRef<Mesh> = Some(assets.load("models/port")?).into();
-        let sea_model: AssetRef<Mesh> = Some(assets.load("models/sea")?).into();
         let grid = state.grid();
         let board = state.board();
-
-        let water = self.picture_material("board")?;
-        self.place(
-            sea_model,
-            "Sea".into(),
-            model_transform(PlanePoint::new(0.0, 0.0), SEA_TOP, TILE_RADIUS),
-            water,
-        );
 
         for tile in grid.tiles() {
             let data = board.tile(tile);

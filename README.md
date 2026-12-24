@@ -156,8 +156,13 @@ blender --background --factory-startup --python-exit-code 1 --python tools/art/t
 ```
 
 Add `-- table` or `-- lamp` to build one of them, and `--maps <folder>` after it to
-keep the maps as JPEGs too. The bakes use an NVIDIA GPU when there is one. Keep the
-names of the meshes and materials: `table.cxscene` finds them by name.
+keep the maps as JPEGs too. The bakes run on the processor, since two bakes on a
+graphics card differ in a few pixels. The table takes about ten minutes. Keep the names
+of the meshes and materials: `table.cxscene` finds them by name.
+
+The table's top is the sea, which `sea` in `materials.py` draws. Its shallows and foam follow
+the island's coast, so `TILE_RADIUS` in `coast.py` must match the one in `src/board_view.rs`.
+The noise and the bakes are seeded, so a rerun gives the same file.
 
 ## Token and port art
 
@@ -175,7 +180,7 @@ draws the same pictures.
 
 ## Piece models
 
-Blender builds the settlement, city, road, robber, dice, number token, tile and sea
+Blender builds the settlement, city, road, robber, dice, number token and tile
 models in `assets/models`, and bakes the maps of the pieces and the dice in
 `assets/textures` (`pieces_*`, `robber_*` and `die_*`). To change them, edit
 `tools/art/pieces` and run Blender 5.2 or later from this directory:
@@ -193,9 +198,7 @@ The settlement, city and road share one set of maps without a hue, which the gam
 tints with the player's color. The robber has its own colors: its shape is
 `assets/models/robber.obj` itself, and `robber.py` gives it a UV layout and paints
 each part by where it lies. `board_shapes.py` keeps the UV layouts of the tile and the
-token, since their pictures are drawn for them. `sea.py` shapes the ring of water to the
-supplied picture `assets/board.png`: it holds where the drawn coast's corners lie in the
-picture, so change those if the picture changes.
+token, since their pictures are drawn for them.
 
 ## Mouse icons
 
