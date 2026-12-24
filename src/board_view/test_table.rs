@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use calyx_engine::component::{ComponentCamera, ComponentID, ComponentTransform};
+use calyx_engine::component::{
+    ComponentCamera, ComponentEventContext, ComponentID, ComponentTransform,
+};
 use calyx_engine::input::{GamepadButton, GamepadState};
 use calyx_engine::net::Network;
 use calyx_engine::registries::Registries;
@@ -101,14 +103,22 @@ impl Table {
         self.step();
     }
 
-    /// Accepts the invite of the Steam friend called `friend_name`.
-    pub(super) fn accept_invite(&mut self, friend_name: &str) {
+    /// Accepts the invite of the Steam friend called `friend_name` to `lobby`, or uses Join Game
+    /// on them.
+    pub(super) fn accept_invite(&mut self, friend_name: &str, lobby: LobbyId) {
         let request = JoinRequest {
-            lobby: LobbyId(7),
+            lobby,
             friend_name: friend_name.to_owned(),
         };
         let mut network = std::mem::take(&mut self.runner.resources_mut().network);
-        self.write(|board| board.join_friend(request, &mut network, &mut Steam::default()));
+        let mut board = self.write(std::mem::take);
+        let mut ctx = ComponentEventContext {
+            registries: &self.registries,
+            scene: self.runner.scene_mut(),
+            game_object: self.board,
+        };
+        board.take_request(&mut ctx, request, &mut network, &mut Steam::default());
+        self.write(|held| *held = board);
         self.runner.resources_mut().network = network;
         self.step();
     }
@@ -116,6 +126,11 @@ impl Table {
     /// Goes on with `session`, opened as `opening` over `network`.
     pub(super) fn play_over(&mut self, session: OnlineSession, opening: Opening, network: Network) {
         self.write(|board| board.online = OnlineGame::over(session, opening));
+        self.runner.resources_mut().network = network;
+    }
+
+    /// Drops the connection for `network`.
+    pub(super) fn replace_network(&mut self, network: Network) {
         self.runner.resources_mut().network = network;
     }
 
