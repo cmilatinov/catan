@@ -193,7 +193,12 @@ impl Table {
 
     /// The HUD on the runner's screen.
     fn hud(&self) -> Option<UiFrame> {
-        let viewport = UiRect::from_min_size(UiPoint::new(0.0, 0.0), UiSize::new(1280.0, 720.0));
+        self.hud_from(UiPoint::ZERO)
+    }
+
+    /// The HUD on a screen of the runner's size whose top left is `corner`.
+    fn hud_from(&self, corner: UiPoint) -> Option<UiFrame> {
+        let viewport = UiRect::from_min_size(corner, UiSize::new(1280.0, 720.0));
         let ui = UiContext::default();
         let root = self.runner.scene().build_hud(&ui, viewport)?;
         let input = UiInput::default();
@@ -212,7 +217,12 @@ impl Table {
 
     /// Where the runner's screen shows the element `id`.
     pub(super) fn centre_of(&self, id: &str) -> Option<Pos2> {
-        let frame = self.hud()?;
+        self.centre_from(UiPoint::ZERO, id)
+    }
+
+    /// Where a screen of the runner's size whose top left is `corner` shows the element `id`.
+    pub(super) fn centre_from(&self, corner: UiPoint, id: &str) -> Option<Pos2> {
+        let frame = self.hud_from(corner)?;
         let rect = frame.layout.find(&id.into())?.rect;
         Some(Pos2::new(
             (rect.min.x + rect.max.x) * 0.5,

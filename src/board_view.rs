@@ -733,6 +733,9 @@ impl ComponentHud for BoardController {
         ui: &UiContext,
         viewport: UiRect,
     ) -> Option<Element> {
+        // The engine moves the HUD to where the viewport starts, which is not the corner of the
+        // window in the editor.
+        let viewport = UiRect::from_min_size(UiPoint::ZERO, viewport.size());
         this.read(ctx.scene, |controller| {
             if let Some(screen) = controller.menu_screen(ui, viewport) {
                 return screen;
