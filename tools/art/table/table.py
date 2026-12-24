@@ -1,4 +1,4 @@
-"""The table: a mitred hardwood rim with a moulded edge round a felt inset, an arched apron,
+"""The table: a mitred hardwood rim with a moulded edge round the sea, an arched apron,
 and turned legs. Blender's Z is the game's height, and its -Y the game's +Z."""
 
 from dataclasses import dataclass
@@ -8,6 +8,7 @@ import numpy as np
 
 import materials
 from bake import BakeSettings, bake_maps, textured_material, write_maps
+from coast import from_coast
 from meshes import (
     Grid,
     Outline,
@@ -20,12 +21,12 @@ from meshes import (
     travelled,
 )
 
-# The felt's sheet, whose top is at height 0. The rim covers its outer RIM_OVERLAP.
-FELT_HALF_LENGTH = 11.3
-FELT_HALF_DEPTH = 9.3
+# The sea's sheet, whose top is at height 0. The rim covers its outer RIM_OVERLAP.
+SEA_HALF_LENGTH = 11.3
+SEA_HALF_DEPTH = 9.3
 RIM_OVERLAP = 0.1
-INNER_HALF_LENGTH = FELT_HALF_LENGTH - RIM_OVERLAP
-INNER_HALF_DEPTH = FELT_HALF_DEPTH - RIM_OVERLAP
+INNER_HALF_LENGTH = SEA_HALF_LENGTH - RIM_OVERLAP
+INNER_HALF_DEPTH = SEA_HALF_DEPTH - RIM_OVERLAP
 
 RIM_UNDERSIDE = -0.92
 APRON_OUT = 0.72
@@ -75,7 +76,7 @@ class Log:
 
 
 def rim_outline(steps):
-    """The rim's cross-section from its foot on the felt, over the top and round the moulded
+    """The rim's cross-section from its foot in the sea, over the top and round the moulded
     edge to the underside. `out` is measured from the rim's inner face."""
     return (
         Outline(At(0.0, -0.06), steps)
@@ -101,7 +102,7 @@ def rim_outline(steps):
 
 @dataclass
 class Rail:
-    """One side of the rim, along X with the felt towards -Y, mitred at both ends."""
+    """One side of the rim, along X with the sea towards -Y, mitred at both ends."""
 
     inner_half_length: float
     offset: float
@@ -335,19 +336,17 @@ class Sheet:
     half_depth: float
 
     def high(self, name, material):
-        """The cloth, dipping where it is tucked under the rim."""
-
-        def stations(half, inner):
-            edge = np.linspace(inner - 0.5, half, 60)
-            return np.concatenate([-edge[::-1], np.linspace(-inner + 0.5, inner - 0.5, 60)[1:-1], edge])
-
+        """The water, with points close enough together to follow the coast."""
         x, y = np.meshgrid(
-            stations(self.half_length, INNER_HALF_LENGTH), stations(self.half_depth, INNER_HALF_DEPTH)
+            np.linspace(-self.half_length, self.half_length, 900),
+            np.linspace(-self.half_depth, self.half_depth, 740),
         )
         inside = np.minimum(INNER_HALF_LENGTH - np.abs(x), INNER_HALF_DEPTH - np.abs(y))
-        dip = -0.03 * np.exp(-np.maximum(inside, 0.0) / 0.07)
         return Grid(
-            x=x, y=y, z=dip, attributes={"cloth": np.stack([x, y, inside], axis=-1)}
+            x=x,
+            y=y,
+            z=np.zeros_like(x),
+            attributes={"sea": np.stack([x, y, inside], axis=-1), "shore": from_coast(x, y)},
         ).build(name, material)
 
     def low(self, name):
@@ -385,7 +384,7 @@ def build(folder):
         INNER_HALF_DEPTH + apron_reach, INNER_HALF_LENGTH + APRON_OUT, Log(170.0, 2.2, 1.9, 0.05)
     )
     leg = Leg(Log(230.0, 1.2, 1.5, 0.02))
-    sheet = Sheet(FELT_HALF_LENGTH, FELT_HALF_DEPTH)
+    sheet = Sheet(SEA_HALF_LENGTH, SEA_HALF_DEPTH)
 
     rim_wood = materials.wood("rim_wood", materials.Inlay())
     plain_wood = materials.wood("plain_wood")
@@ -396,24 +395,24 @@ def build(folder):
         turn(short_apron.high("short_apron", plain_wood), -pi / 2),
         placed_leg(leg.high("leg", plain_wood), 1, 1),
     ]
-    cloth = sheet.high("cloth", materials.felt("cloth"))
+    sea = sheet.high("sea", materials.sea("sea"))
     # The opposite rails and aprons, so the far corners occlude as they do on the table.
     for thing in highs[:4]:
         turn(duplicate(thing), pi)
 
     lows = _low_parts(long_rail, short_rail, long_apron, short_apron, leg)
     wood_low = joined("baked_wood", lows.baked)
-    felt_low = sheet.low("table_felt")
+    sea_low = sheet.low("table_sea")
     wood_maps = bake_maps(wood_low, highs, BakeSettings(TEXTURE_SIZE, 0.06, 1.5))
-    felt_maps = bake_maps(felt_low, [cloth], BakeSettings(TEXTURE_SIZE, 0.06, 1.5))
+    sea_maps = bake_maps(sea_low, [sea], BakeSettings(TEXTURE_SIZE, 0.06, 1.5))
     wood_material = textured_material("table_wood", write_maps(wood_maps, "table_wood", folder))
-    felt_material = textured_material("table_felt", write_maps(felt_maps, "table_felt", folder))
+    sea_material = textured_material("table_sea", write_maps(sea_maps, "table_sea", folder))
 
     wood_low = joined("table_wood", [wood_low, *lows.repeated])
     wood_low.data.materials.clear()
     wood_low.data.materials.append(wood_material)
-    felt_low.data.materials.append(felt_material)
-    return [wood_low, felt_low]
+    sea_low.data.materials.append(sea_material)
+    return [wood_low, sea_low]
 
 
 @dataclass

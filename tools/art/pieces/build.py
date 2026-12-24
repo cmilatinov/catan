@@ -23,7 +23,6 @@ import houses  # noqa: E402
 import obj_file  # noqa: E402
 import robber  # noqa: E402
 import scene  # noqa: E402
-import sea  # noqa: E402
 
 
 def arguments():
@@ -49,7 +48,7 @@ def main():
     whole = atlas.unwrap(pieces)
     atlas.write_models(models, whole, pieces)
     atlas.bake(textures, whole, options.samples)
-    shapes = {"tile": board_shapes.tile(), "token": board_shapes.token(), "sea": sea.sea()}
+    shapes = {"tile": board_shapes.tile(), "token": board_shapes.token()}
     for name, mesh in shapes.items():
         obj_file.write(models / f"{name}.obj", name, mesh)
     robber.build(models, textures, options.samples)

@@ -8,8 +8,8 @@
   "inner": [
     {
       "id": "bd64ebf6-721b-4607-5339-6297a53b3c83",
-      "name": "table_felt",
-      "display_name": "table_felt",
+      "name": "table_sea",
+      "display_name": "table_sea",
       "type_uuid": "792d264b-de6f-4431-b59f-76f18fdb3bfe"
     },
     {
@@ -20,8 +20,8 @@
     },
     {
       "id": "4741c0a0-e60c-6f71-fd50-0302d25ab38d",
-      "name": "table_felt_1",
-      "display_name": "table_felt_1",
+      "name": "table_sea_1",
+      "display_name": "table_sea_1",
       "type_uuid": "f98a7f41-84d4-482d-b7af-a670b07035ae"
     },
     {
@@ -32,20 +32,20 @@
     },
     {
       "id": "59d5fdc5-5578-0bf9-30ed-c90ed9a1ca7f",
-      "name": "table_felt_base_colour",
-      "display_name": "table_felt_base_colour",
+      "name": "table_sea_base_colour",
+      "display_name": "table_sea_base_colour",
       "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
     },
     {
       "id": "d071f2f0-e20e-c74d-74d4-70862f32358c",
-      "name": "table_felt_occlusion_roughness_metallic",
-      "display_name": "table_felt_occlusion_roughness_metallic",
+      "name": "table_sea_occlusion_roughness_metallic",
+      "display_name": "table_sea_occlusion_roughness_metallic",
       "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
     },
     {
       "id": "0d3c9281-63bb-1a8d-7f91-d6812bf8b29d",
-      "name": "table_felt_normal",
-      "display_name": "table_felt_normal",
+      "name": "table_sea_normal",
+      "display_name": "table_sea_normal",
       "type_uuid": "8ba4ccec-85ab-45f5-b4ee-2e803ef548a2"
     },
     {

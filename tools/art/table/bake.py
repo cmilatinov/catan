@@ -64,19 +64,8 @@ def prepare_cycles():
     scene.render.engine = "CYCLES"
     scene.cycles.use_denoising = False
     scene.cycles.seed = 0
-    preferences = bpy.context.preferences.addons["cycles"].preferences
-    for backend in ("OPTIX", "CUDA"):
-        try:
-            preferences.compute_device_type = backend
-        except TypeError:
-            continue
-        preferences.refresh_devices()
-        gpus = [device for device in preferences.devices if device.type == backend]
-        if gpus:
-            for device in preferences.devices:
-                device.use = device.type == backend
-            scene.cycles.device = "GPU"
-            return
+    # Two bakes on a GPU differ in a few pixels.
+    scene.cycles.device = "CPU"
 
 
 def bake_maps(low, highs, settings):
