@@ -103,6 +103,21 @@ Only the host of an online game changes it.
 The top of the host's lobby says how friends get in: the address they type, or "Invite friends"
 for a game with Steam friends. The rest of the lobby is the same for both.
 
+## The game menu
+
+Escape opens a menu over a local or an online game: Resume, Leave game and Quit Catan. Escape or
+Resume closes it. The line above the entries says what leaving costs: a local game is lost, a host
+ends the game for everyone, and the others wait for a guest until they join again.
+
+- Leave game leads to where the game was opened: the setup, or the main menu for an online game.
+- A veil lies over the game and takes every click beside the menu. An online game goes on under it.
+  An open dialog stays open and waits. A card held in the hand goes back to its place.
+- It also opens over a game paused for a dropped player.
+- It closes by itself when the game ends. The win screen and the notes for a lost game have their
+  own button, so Escape does nothing there, nor while a game starts.
+- Escape in the chat, or with a button chosen by Tab, only leaves that field or button. The next
+  Escape opens or closes the menu.
+
 ## Panels that stay open
 
 What a player watches over several turns, such as the chart of the dice rolls, opens and closes

@@ -9,6 +9,9 @@
     "open_chat": [
       { "Key": "Enter" },
       { "Key": "T" }
+    ],
+    "game_menu": [
+      { "Key": "Escape" }
     ]
   },
   "axes": {}

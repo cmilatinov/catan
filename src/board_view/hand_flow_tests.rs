@@ -1,8 +1,9 @@
 //! The hand arranged and played from with the pointer on the whole table.
 
 use calyx_engine::ui::{UiPoint, UiRect, UiSize};
-use egui::Pos2;
+use egui::{Key, Pos2};
 
+use super::game_menu::RESUME;
 use super::hand::{self, CardFace, CardId, HandLayout};
 use super::local_seat::LocalSeat;
 use super::moves::Move;
@@ -185,6 +186,20 @@ fn a_knight_dragged_up_plays_and_a_resource_dragged_up_lands_back_in_the_hand() 
     let mut left = before;
     left.remove(1);
     assert_eq!(faces(&mut table), left, "the rest keep their order");
+}
+
+#[test]
+fn a_knight_held_over_the_table_returns_to_the_hand_under_the_game_menu() {
+    let mut table = table_of(dealt_game(), LocalSeat::HotSeat);
+    let knight = faces(&mut table).iter().position(|&face| face == KNIGHT);
+    let knight = on_card(&mut table, knight.expect("a knight in the hand"));
+    let up = Pos2::new(640.0, 300.0);
+    table.drag(knight, up);
+    table.press_key(Key::Escape);
+    table.let_go_at(up);
+    table.click(RESUME);
+    assert_eq!(table.game().unwrap().phase(), Phase::Main);
+    assert_eq!(faces(&mut table).len(), 6);
 }
 
 #[test]
