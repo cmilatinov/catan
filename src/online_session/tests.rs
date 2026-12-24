@@ -48,6 +48,25 @@ impl Machine {
             .expect("the client binds a socket")
     }
 
+    /// Ann hosting for her Steam friends, over a localhost socket in place of Steam.
+    fn steam_host() -> Self {
+        let address = "127.0.0.1:0".parse().unwrap();
+        Self::open(|network| {
+            network.host(address).expect("a localhost socket");
+            Ok(OnlineSession::steam_host("Ann".to_owned(), MAP))
+        })
+        .expect("opened above")
+    }
+
+    /// A Steam friend joining the host at `address`, over a socket in place of Steam.
+    fn steam_guest(address: SocketAddr, name: &str) -> Self {
+        Self::open(|network| {
+            network.connect(address).expect("a socket");
+            Ok(OnlineSession::steam_guest(name.to_owned()))
+        })
+        .expect("opened above")
+    }
+
     fn update(&mut self) {
         self.context.update();
         let resources = &mut self.context.resources;
@@ -278,8 +297,8 @@ fn a_join_outlasts_a_first_frame_longer_than_the_connection_timeout() {
         name: "Bob".to_owned(),
         start_at: None,
     };
-    let mut client =
-        Machine::open(|network| launch.open(network, MAP)).expect("the client binds a socket");
+    let mut client = Machine::open(|network| launch.open(network, &mut Steam::default(), MAP))
+        .expect("the client binds a socket");
     client.update_after(Duration::from_secs(40));
     assert_eq!(client.session.ending(), None);
 
@@ -312,6 +331,61 @@ fn a_host_that_never_answers_is_reported_within_ten_seconds() {
         ending.to_string(),
         format!("Could not reach a host at {address}.")
     );
+}
+
+#[test]
+fn steam_friends_with_one_name_are_told_apart() {
+    let host = Machine::steam_host();
+    let address = host.context.resources.network.host_addr().unwrap();
+    let mut machines = vec![host];
+    for size in 2..=3 {
+        machines.push(Machine::steam_guest(address, "Ann"));
+        update_until(&mut machines, |machines| {
+            machines.iter().all(|machine| lobby_size(machine) == size)
+        });
+    }
+    let own = |machine: &Machine| machine.session.lobby_player().unwrap().name;
+    let names: Vec<_> = machines.iter().map(own).collect();
+    assert_eq!(names, ["Ann", "Ann 2", "Ann 3"]);
+}
+
+#[test]
+fn a_steam_join_waits_for_the_engine_to_give_up() {
+    let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let mut machine = Machine::steam_guest(silent.local_addr().unwrap(), "Bob");
+    let frame = Duration::from_millis(100);
+    let mut waited = Duration::ZERO;
+    while machine.session.ending().is_none() {
+        assert!(waited < Duration::from_secs(60), "the join never gave up");
+        machine.update_after(frame);
+        waited += frame;
+    }
+    assert!(waited > JOIN_PATIENCE, "gave up after {waited:?}");
+    assert_eq!(machine.session.ending(), Some(Ending::LobbyUnreachable));
+}
+
+#[test]
+fn a_host_whose_steam_lobby_does_not_open_is_told() {
+    // As in the engine, the network no longer hosts when it reports the loss.
+    let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = silent.local_addr().unwrap();
+    let mut machine = Machine::open(|network| {
+        network.connect(address).expect("a socket");
+        Ok(OnlineSession::steam_host("Ann".to_owned(), MAP))
+    })
+    .unwrap();
+    assert_eq!(lobby_size(&machine), 1);
+    machine.update_after(Duration::from_secs(40));
+    assert_eq!(machine.session.ending(), Some(Ending::LobbyNotOpened));
+}
+
+#[test]
+fn steam_that_is_not_running_opens_no_session() {
+    let host = Machine::open(|network| {
+        OnlineSession::host_steam(network, &Steam::default(), "Ann".to_owned(), MAP)
+    });
+    let error = host.err().expect("no Steam in tests").to_string();
+    assert_eq!(error, "Could not play over Steam: Steam is unavailable.");
 }
 
 #[test]

@@ -178,6 +178,10 @@ impl<T: Transport> Host<T> {
     /// Ends the match on every client.
     pub fn quit(&mut self) {
         self.transport.send_to_all(HostMessage::HostLeft);
+        self.end();
+    }
+
+    fn end(&mut self) {
         self.stage = Stage::Ended;
         self.notices.push(Notice::Ended {
             reason: EndReason::HostLeft,
@@ -192,9 +196,8 @@ impl<T: Transport> Host<T> {
                 account,
                 message,
             } => self.handle_message(peer, account, message),
-            TransportEvent::PeerConnected { .. }
-            | TransportEvent::FromHost { .. }
-            | TransportEvent::HostDisconnected => {}
+            TransportEvent::HostDisconnected => self.end(),
+            TransportEvent::PeerConnected { .. } | TransportEvent::FromHost { .. } => {}
         }
     }
 

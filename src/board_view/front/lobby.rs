@@ -10,17 +10,22 @@ use crate::online::{LobbyPlayer, MAX_LOBBY_PLAYERS};
 use crate::rules::game::MIN_PLAYERS;
 use crate::rules::{MapStyle, PlayerColor};
 
-use super::super::screens::{color_name, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
+use super::super::screens::{
+    color_name, ButtonRole, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
+};
 use super::super::style::{color_swatch, LABEL, NOTE, TITLE};
 use super::colors::{ColorRow, COLOR_SIDE};
 use super::map_row::{map_row, style_name, MapCommand, MAP_ROW_HEIGHT};
 
 const START: &str = "lobby-start";
 const LEAVE: &str = "lobby-leave";
+const INVITE: &str = "lobby-invite";
 
 const WIDTH: f32 = 480.0;
 const INNER: f32 = WIDTH - 2.0 * DIALOG_PADDING;
 const LINE_HEIGHT: f32 = 24.0;
+/// Where the button to invite friends lies, in place of the address line.
+const INVITE_BUTTON: [f32; 4] = [DIALOG_PADDING, 48.0, 136.0, 28.0];
 const PLAYERS_TOP: f32 = 84.0;
 const PLAYER_STEP: f32 = 28.0;
 const COLORS_LEFT: f32 = 274.0;
@@ -32,8 +37,8 @@ const YOU_WIDTH: f32 = 32.0;
 /// What the lobby screen shows of an online game that has not started.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in super::super) enum LobbyView {
-    /// Waiting for the host at `address` to answer.
-    Joining { address: SocketAddr },
+    /// Waiting for `host`, an address or a Steam friend's name, to answer.
+    Joining { host: String },
     Open {
         /// Everyone in the lobby in join order, the host first.
         players: Vec<LobbyPlayer>,
@@ -41,16 +46,31 @@ pub(in super::super) enum LobbyView {
         own: LobbyPlayer,
         /// How the map on the table is laid out.
         style: MapStyle,
-        /// The address friends join at, on the host's machine.
-        shared: Option<SocketAddr>,
+        /// How friends get in, on the host's machine.
+        sharing: Option<Sharing>,
     },
+}
+
+/// How a host's friends get into its lobby.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in super::super) enum Sharing {
+    /// They type `address`.
+    Address { address: SocketAddr },
+    /// The host invites them in Steam, once Steam has the lobby `open`.
+    Steam { open: bool },
 }
 
 /// A click in the lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in super::super) enum LobbyCommand {
-    ChooseColor { color: PlayerColor },
-    Map { command: MapCommand },
+    ChooseColor {
+        color: PlayerColor,
+    },
+    Map {
+        command: MapCommand,
+    },
+    /// Invite Steam friends.
+    Invite,
     Start,
     Leave,
 }
@@ -64,6 +84,9 @@ impl LobbyView {
         if input.hud_clicked(START) {
             return Some(LobbyCommand::Start);
         }
+        if input.hud_clicked(INVITE) {
+            return Some(LobbyCommand::Invite);
+        }
         if let Some(command) = MapCommand::clicked(input) {
             return Some(LobbyCommand::Map { command });
         }
@@ -75,24 +98,24 @@ impl LobbyView {
 
     pub(in super::super) fn hud(&self, ui: &UiContext, viewport: UiRect) -> Element {
         match self {
-            Self::Joining { address } => joining(ui, viewport, *address),
+            Self::Joining { host } => joining(ui, viewport, host),
             Self::Open {
                 players,
                 own,
                 style,
-                shared,
-            } => open(ui, viewport, players, own, *style, *shared),
+                sharing,
+            } => open(ui, viewport, players, own, *style, *sharing),
         }
     }
 }
 
-fn joining(ui: &UiContext, viewport: UiRect, address: SocketAddr) -> Element {
+fn joining(ui: &UiContext, viewport: UiRect, host: &str) -> Element {
     let buttons = 84.0;
     let height = buttons + BUTTON_HEIGHT + DIALOG_PADDING;
     let mut screen = Screen::beside_board(ui, viewport, WIDTH, height);
     screen.frame(WIDTH, height);
     screen.text([DIALOG_PADDING, 16.0, INNER, LINE_HEIGHT], "Joining", TITLE);
-    let line = format!("Waiting for {address} to answer.");
+    let line = format!("Waiting for {host} to answer.");
     screen.text([DIALOG_PADDING, 48.0, INNER, LINE_HEIGHT], line, NOTE);
     let cancel = FooterAction::secondary("Cancel", Some(LEAVE));
     screen.footer(WIDTH, buttons, &[], &[cancel]);
@@ -105,7 +128,7 @@ fn open(
     players: &[LobbyPlayer],
     own: &LobbyPlayer,
     style: MapStyle,
-    shared: Option<SocketAddr>,
+    sharing: Option<Sharing>,
 ) -> Element {
     // Every seat keeps its line, so the panel does not move as players come and go.
     let colors = PLAYERS_TOP + PLAYER_STEP * MAX_LOBBY_PLAYERS as f32 + 8.0;
@@ -116,11 +139,17 @@ fn open(
     let mut screen = Screen::beside_board(ui, viewport, WIDTH, height);
     screen.frame(WIDTH, height);
     screen.text([DIALOG_PADDING, 16.0, INNER, LINE_HEIGHT], "Lobby", TITLE);
-    let line = match shared {
-        Some(address) => format!("Friends join at {address}"),
-        None => format!("Hosted by {}", host_name(players)),
-    };
-    screen.text([DIALOG_PADDING, 48.0, INNER, LINE_HEIGHT], line, NOTE);
+    let line = [DIALOG_PADDING, 48.0, INNER, LINE_HEIGHT];
+    match sharing {
+        Some(Sharing::Address { address }) => {
+            screen.text(line, format!("Friends join at {address}"), NOTE);
+        }
+        Some(Sharing::Steam { open }) => {
+            let id = open.then_some(INVITE);
+            screen.button(INVITE_BUTTON, "Invite friends", id, ButtonRole::Secondary);
+        }
+        None => screen.text(line, format!("Hosted by {}", host_name(players)), NOTE),
+    }
     for seat in 0..MAX_LOBBY_PLAYERS {
         let top = PLAYERS_TOP + PLAYER_STEP * seat as f32;
         player_line(&mut screen, top, players.get(seat), own);
@@ -138,7 +167,7 @@ fn open(
         id: &color_id,
     };
     row.draw(&mut screen, UiPoint::new(COLORS_LEFT, colors));
-    let hosting = shared.is_some();
+    let hosting = sharing.is_some();
     if hosting {
         map_row(&mut screen, map, WIDTH, style);
     } else {

@@ -1,5 +1,5 @@
 //! The match's [`Transport`] over the engine's network: a host and its clients in
-//! separate processes, over UDP.
+//! separate processes, over UDP or Steam.
 //!
 //! The match runs inside a frame while the engine's [`Network`] lives in the game's
 //! resources, so the transport keeps its own queues and the game calls
@@ -13,7 +13,7 @@ use calyx_engine::utils::TypeUuid;
 use serde::{Deserialize, Serialize};
 
 use super::message::{ClientMessage, HostMessage};
-use super::transport::{PeerId, Transport, TransportEvent};
+use super::transport::{AccountId, PeerId, Transport, TransportEvent};
 
 /// The engine's id for a peer of a session.
 type ClientId = u64;
@@ -60,9 +60,12 @@ pub struct EngineTransport {
     outbox: Vec<Outgoing>,
     inbox: Vec<TransportEvent>,
     peers: PeerIds,
+    /// Whether the engine's client ids are the players' Steam accounts. Over an address they
+    /// are random for each connection.
+    ids_are_accounts: bool,
 }
 
-/// The host's numbering of its clients: the engine's random 64-bit client ids, as the
+/// The host's numbering of its clients: the engine's 64-bit client ids, as the
 /// match's small peer ids, counted up from 0 and never reused.
 #[derive(Debug, Default)]
 struct PeerIds {
@@ -99,11 +102,22 @@ impl EngineTransport {
         Self::default()
     }
 
+    /// The transport of a Steam session, where the host knows each client's account.
+    pub fn over_steam() -> Self {
+        Self {
+            ids_are_accounts: true,
+            ..Self::default()
+        }
+    }
+
     /// Sends what the match sent since the last call through `network`, and takes what
     /// `network` delivered for the match's next update. Call it once a frame.
     ///
     /// Messages wait here until `network` hosts or has joined a session, so a client may
     /// join before its connection completes.
+    ///
+    /// A host whose Steam lobby could not be opened no longer hosts when the engine reports
+    /// it, so it takes the loss of its session as a client does.
     pub fn exchange(&mut self, network: &mut Network) {
         if network.local_id().is_some() {
             self.send(network);
@@ -140,8 +154,7 @@ impl EngineTransport {
             let peer = self.peers.peer(client);
             self.inbox.push(TransportEvent::FromPeer {
                 peer,
-                // Over an address the client id is random for each connection.
-                account: None,
+                account: self.ids_are_accounts.then_some(AccountId(client)),
                 message,
             });
         }
@@ -161,7 +174,8 @@ impl EngineTransport {
                 .peers
                 .remove(peer)
                 .map(|peer| TransportEvent::PeerDisconnected { peer }),
-            NetEvent::Connected | NetEvent::Disconnected => None,
+            NetEvent::Disconnected => Some(TransportEvent::HostDisconnected),
+            NetEvent::Connected => None,
         }
     }
 

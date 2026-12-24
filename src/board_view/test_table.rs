@@ -11,6 +11,7 @@ use calyx_engine::net::Network;
 use calyx_engine::registries::Registries;
 use calyx_engine::runtime::HostCommand;
 use calyx_engine::scene::GameObject;
+use calyx_engine::steam::{JoinRequest, LobbyId, Steam};
 use calyx_engine::test_support::{
     test_registries, test_registries_with_assets, HeadlessSceneRunner, SceneBuilder, TestAssets,
 };
@@ -22,8 +23,9 @@ use nalgebra::UnitQuaternion;
 use nalgebra_glm::Vec3;
 
 use super::animation::screen_point;
+use super::online_game::OnlineGame;
 use super::{BoardController, TILE_TOP};
-use crate::online_session::Launch;
+use crate::online_session::{Launch, OnlineSession, Opening};
 use crate::orbit_camera::ComponentOrbitCamera;
 use crate::rules::{GameState, PlanePoint};
 
@@ -88,7 +90,31 @@ impl Table {
     /// Opens an online game as the environment variables do.
     pub(super) fn open_online(&mut self, launch: &Launch) {
         let mut network = Network::default();
-        self.write(|board| board.open_online(launch, &mut network));
+        self.write(|board| board.open_online(launch, &mut network, &mut Steam::default()));
+        self.runner.resources_mut().network = network;
+    }
+
+    /// Shows the game what Steam does while it runs for the player called `name`.
+    pub(super) fn start_steam(&mut self, name: &str) {
+        self.write(|board| board.front.steam_name = Some(name.to_owned()));
+        self.step();
+    }
+
+    /// Accepts the invite of the Steam friend called `friend_name`.
+    pub(super) fn accept_invite(&mut self, friend_name: &str) {
+        let request = JoinRequest {
+            lobby: LobbyId(7),
+            friend_name: friend_name.to_owned(),
+        };
+        let mut network = std::mem::take(&mut self.runner.resources_mut().network);
+        self.write(|board| board.join_friend(request, &mut network, &mut Steam::default()));
+        self.runner.resources_mut().network = network;
+        self.step();
+    }
+
+    /// Goes on with `session`, opened as `opening` over `network`.
+    pub(super) fn play_over(&mut self, session: OnlineSession, opening: Opening, network: Network) {
+        self.write(|board| board.online = OnlineGame::over(session, opening));
         self.runner.resources_mut().network = network;
     }
 

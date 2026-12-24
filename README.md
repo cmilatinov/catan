@@ -99,7 +99,19 @@ calyx_ctl --project ../catan package
 Start the copy once before sending it. Its logs are in `logs` beside the executable. Everyone
 in an online game needs the same build.
 
-#### Online game
+#### Playing with Steam friends
+
+Play with Steam friends on the main menu opens a lobby for up to four, without a form. Invite
+friends opens Steam's invite dialog. A friend who accepts, or uses Join Game in their Steam
+friends list, joins the lobby at once from the main menu, its forms or the local setup. They must
+have Catan open first, and need no address or open port. Everyone plays under their Steam name.
+
+Steam must run before Catan starts, and without it the entry is greyed out. `steam_app_id` in
+`project.toml` is 480, Valve's test ID, so Steam shows its name and not Catan's. Remove
+the line in an uncommitted edit to run the game without connecting to Steam. The editor never
+starts Steam.
+
+#### Online game over an address
 
 Host online on the main menu opens a lobby on UDP port 7878 and shows the address the
 others type under Join online. The host starts the game once 2 to 4 players are in, one

@@ -1,5 +1,5 @@
-//! What opens an online game: the menu's forms make a [`Launch`], and so do environment
-//! variables, for scripted runs: `CATAN_HOST` opens a lobby, `CATAN_JOIN` joins one,
+//! What opens an online game: the menu, its forms and a Steam friend's lobby make a
+//! [`Launch`], and so do environment variables, for scripted runs: `CATAN_HOST` opens a lobby, `CATAN_JOIN` joins one,
 //! `CATAN_NAME` names the player, and `CATAN_START` has the host start once that many
 //! players are in.
 
@@ -7,6 +7,7 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use calyx_engine::net::Network;
+use calyx_engine::steam::{JoinRequest, Steam};
 
 use crate::rules::MapChoice;
 
@@ -21,10 +22,20 @@ const NAME_VARIABLE: &str = "CATAN_NAME";
 const START_VARIABLE: &str = "CATAN_START";
 
 /// How a machine enters an online game.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Opening {
-    Host { address: SocketAddr },
-    Join { address: SocketAddr },
+    Host {
+        address: SocketAddr,
+    },
+    Join {
+        address: SocketAddr,
+    },
+    /// Open a lobby for the player's Steam friends.
+    HostSteam,
+    /// Join a Steam friend's lobby.
+    JoinSteam {
+        request: JoinRequest,
+    },
 }
 
 /// An online game to open.
@@ -80,11 +91,20 @@ impl Launch {
     }
 
     /// Opens the session: a lobby for a match on `map`, or a join that is still on its way.
-    pub fn open(&self, network: &mut Network, map: MapChoice) -> Result<OnlineSession, OpenError> {
+    pub fn open(
+        &self,
+        network: &mut Network,
+        steam: &mut Steam,
+        map: MapChoice,
+    ) -> Result<OnlineSession, OpenError> {
         let name = self.name.clone();
-        match self.opening {
-            Opening::Host { address } => OnlineSession::host(network, address, name, map),
-            Opening::Join { address } => OnlineSession::join(network, address, name),
+        match &self.opening {
+            Opening::Host { address } => OnlineSession::host(network, *address, name, map),
+            Opening::Join { address } => OnlineSession::join(network, *address, name),
+            Opening::HostSteam => OnlineSession::host_steam(network, steam, name, map),
+            Opening::JoinSteam { request } => {
+                OnlineSession::join_steam(network, steam, request.lobby, name)
+            }
         }
     }
 }

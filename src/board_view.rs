@@ -15,11 +15,12 @@ use calyx_engine::registries::Registries;
 use calyx_engine::resource::Resources;
 use calyx_engine::runtime::HostCommand;
 use calyx_engine::scene::{GameObject, Scene};
+use calyx_engine::steam::{JoinRequest, Steam};
 use calyx_engine::ui::{Element, UiContext, UiPoint, UiRect};
 use nalgebra_glm::Vec3;
 
 use crate::online::{ActionRefusal, Recording};
-use crate::online_session::{Launch, OnlineEvent, Opening};
+use crate::online_session::{Launch, OnlineEvent};
 use crate::orbit_camera::ComponentOrbitCamera;
 use crate::rules::{
     Action, Event, GameState, MapChoice, MapStyle, Phase, PlanePoint, PlayerId, PortKind, Resource,
@@ -57,6 +58,8 @@ mod randomness;
 mod robber;
 mod screens;
 mod spring;
+#[cfg(test)]
+mod steam_flow_tests;
 mod style;
 #[cfg(test)]
 mod test_games;
@@ -769,6 +772,7 @@ impl BoardController {
         input: &Input,
     ) {
         self.update_online(ctx, resources);
+        self.update_steam(resources);
         let paused = self.online_note().is_some();
         if paused && input.hud_clicked(LEAVE_ONLINE) {
             return self.close_game(ctx, &mut resources.network);
@@ -823,7 +827,7 @@ impl BoardController {
                 self.map = Some(command.change(self.next_map()));
             }
             Some(FrontCommand::OpenOnline { launch }) => {
-                self.open_online(&launch, &mut resources.network);
+                self.open_online(&launch, &mut resources.network, &mut resources.steam);
             }
             Some(FrontCommand::Quit) => resources.host_commands.push(HostCommand::Quit),
             None => {}
@@ -840,6 +844,7 @@ impl BoardController {
                     self.online.choose_map(command.change(map));
                 }
             }
+            Some(LobbyCommand::Invite) => self.online.invite_friends(&resources.steam),
             Some(LobbyCommand::Start) => self.online.start(),
             Some(LobbyCommand::Leave) => {
                 self.online.leave(&mut resources.network);
@@ -848,13 +853,36 @@ impl BoardController {
         }
     }
 
-    /// Opens or joins a lobby, or returns to the form with what went wrong.
-    fn open_online(&mut self, launch: &Launch, network: &mut Network) {
+    /// Takes the player's name and a join request from Steam.
+    fn update_steam(&mut self, resources: &mut Resources) {
+        let steam = &mut resources.steam;
+        if self.front.steam_name.is_none() {
+            self.front.steam_name = steam.player_name();
+        }
+        if let Some(request) = steam.take_join_request() {
+            self.join_friend(request, &mut resources.network, steam);
+        }
+    }
+
+    /// Joins the friend's lobby of `request` from the menu, its forms or the local setup. A
+    /// lobby or a game goes on instead, and the request is dropped.
+    fn join_friend(&mut self, request: JoinRequest, network: &mut Network, steam: &mut Steam) {
+        let playing = self.session.is_some() || self.starting();
+        if playing || self.online.lobby().is_some() || self.online_note().is_some() {
+            eprintln!("Catan ignored a Steam join request during a lobby or a game");
+            return;
+        }
+        let launch = self.front.friend_launch(request);
+        self.open_online(&launch, network, steam);
+    }
+
+    /// Opens or joins a lobby, or returns to where it was asked for with what went wrong.
+    fn open_online(&mut self, launch: &Launch, network: &mut Network, steam: &mut Steam) {
         self.front.opening_online(launch);
         let map = self.next_map();
-        if let Err(error) = self.online.open(launch, network, map) {
+        if let Err(error) = self.online.open(launch, network, steam, map) {
             eprintln!("Catan online game failed: {error}");
-            self.front.online_failed(launch.opening, error.to_string());
+            self.front.online_failed(&launch.opening, error.to_string());
         }
     }
 
@@ -995,7 +1023,7 @@ impl BoardController {
         let elapsed = resources.time.static_duration();
         let network = &mut resources.network;
         if let Some(launch) = self.online.environment_launch() {
-            self.open_online(&launch, network);
+            self.open_online(&launch, network, &mut resources.steam);
         }
         for event in self.online.update(network, elapsed) {
             match event {
@@ -1030,10 +1058,8 @@ impl BoardController {
                 OnlineEvent::ColorTaken { .. } => {}
             }
         }
-        if let Some(failure) = self.online.take_join_failure(network) {
-            let address = failure.address;
-            self.front
-                .online_failed(Opening::Join { address }, failure.problem);
+        if let Some(failure) = self.online.take_failed_opening(network) {
+            self.front.online_failed(&failure.opening, failure.problem);
         }
     }
 
