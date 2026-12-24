@@ -204,6 +204,11 @@ impl OnlineGame {
         session.is_some_and(|session| session.ending().is_none() && session.match_state().is_some())
     }
 
+    /// Whether this machine hosts the online game.
+    pub(super) fn is_host(&self) -> bool {
+        self.session.as_ref().is_some_and(OnlineSession::is_host)
+    }
+
     /// Why the lobby this machine was opening or joining never came, once: it leaves no
     /// session.
     pub(super) fn take_failed_opening(&mut self, network: &mut Network) -> Option<FailedOpening> {

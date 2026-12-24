@@ -71,7 +71,7 @@ fn own_color(table: &Table) -> Option<PlayerColor> {
 }
 
 /// Steps every table until `reached` holds.
-fn step_until(tables: &mut [Table], reached: impl Fn(&[Table]) -> bool) {
+pub(super) fn step_until(tables: &mut [Table], reached: impl Fn(&[Table]) -> bool) {
     let start = Instant::now();
     while !reached(tables) {
         assert!(start.elapsed() < PATIENCE, "the tables never got there");
@@ -137,7 +137,7 @@ fn two_players_start_a_game_from_the_lobby() {
 }
 
 /// Starts a game between two machines and plays it to the second machine's first roll.
-fn play_to_the_clients_roll() -> [Table; 2] {
+pub(super) fn play_to_the_clients_roll() -> [Table; 2] {
     let mut tables = [Table::with_models(), Table::with_models()];
     let address = host(&mut tables[0]).to_string();
     join(&mut tables[1], "Bob", &address);
