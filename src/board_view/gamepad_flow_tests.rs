@@ -1,5 +1,6 @@
 //! The menus used with a fake controller.
 
+use std::net::UdpSocket;
 use std::time::{Duration, Instant};
 
 use calyx_engine::input::{GamepadButton, GamepadStickAxis};
@@ -8,8 +9,10 @@ use calyx_engine::test_support::test_game_context;
 use egui::Key;
 
 use super::front::LobbyView;
+use super::game_menu::{LEAVE, QUIT, RESUME};
 use super::online_game::OnlineGame;
 use super::screens::LEAVE_ONLINE;
+use super::test_games::after_setup;
 use super::test_table::Table;
 use super::BoardController;
 use crate::online_session::{Launch, OnlineSession, Opening};
@@ -17,6 +20,7 @@ use crate::rules::{MapStyle, PlayerColor};
 
 const A: GamepadButton = GamepadButton::South;
 const B: GamepadButton = GamepadButton::East;
+const START: GamepadButton = GamepadButton::Start;
 const UP: GamepadButton = GamepadButton::DPadUp;
 const DOWN: GamepadButton = GamepadButton::DPadDown;
 const LEFT: GamepadButton = GamepadButton::DPadLeft;
@@ -279,4 +283,143 @@ fn the_player_changes_between_mouse_keyboard_and_controller() {
     table.click("setup-back");
     assert_eq!(table.selected(), None);
     assert!(table.centre_of("menu-quit").is_some());
+}
+
+#[test]
+fn a_join_on_its_way_is_cancelled_with_the_controller() {
+    let silent = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let mut table = Table::with_models();
+    table.open_online(&Launch {
+        opening: Opening::Join {
+            address: silent.local_addr().unwrap(),
+        },
+        name: "Bob".to_owned(),
+        start_at: None,
+    });
+    table.step();
+    moves(&mut table, DOWN, "lobby-leave");
+    moves(&mut table, B, "menu-local-game");
+}
+
+/// A local game in which a player is about to roll.
+fn local_game() -> Table {
+    let mut table = Table::with_models();
+    table.click("menu-local-game");
+    table.click("setup-start");
+    table.step_until_the_game();
+    table.write(|board| board.session.as_mut().expect("a game").state = after_setup(7));
+    table.step();
+    table
+}
+
+fn game_menu_shows(table: &Table) -> bool {
+    table.centre_of(RESUME).is_some()
+}
+
+/// Checks that the game menu is closed and that nothing has the HUD's focus: Enter would press a
+/// focused button, and opens the chat without one.
+#[track_caller]
+fn back_in_the_game(table: &mut Table) {
+    assert!(!game_menu_shows(table));
+    assert_eq!(table.selected(), None);
+    table.press_key(Key::Enter);
+    assert!(table.chat_is_open());
+    table.press_key(Key::Escape);
+    assert!(!table.chat_is_open());
+}
+
+#[test]
+fn start_opens_the_game_menu_and_start_b_or_resume_closes_it() {
+    let mut table = local_game();
+    let before = table.game();
+    for close in [START, B, A] {
+        moves(&mut table, START, RESUME);
+        assert!(game_menu_shows(&table));
+        table.press_button(close);
+        back_in_the_game(&mut table);
+    }
+    moves(&mut table, START, RESUME);
+    moves(&mut table, DOWN, LEAVE);
+    table.press_button(START);
+    back_in_the_game(&mut table);
+    assert_eq!(table.game(), before);
+}
+
+#[test]
+fn only_the_game_menus_buttons_are_selected() {
+    let mut table = local_game();
+    moves(&mut table, START, RESUME);
+    for button in [UP, LEFT, RIGHT] {
+        moves(&mut table, button, RESUME);
+    }
+    moves(&mut table, DOWN, LEAVE);
+    moves(&mut table, DOWN, QUIT);
+    for button in [DOWN, LEFT, RIGHT] {
+        moves(&mut table, button, QUIT);
+    }
+    assert_eq!(table.press_button(A), [HostCommand::Quit]);
+}
+
+#[test]
+fn a_game_is_left_with_the_controller() {
+    let mut table = local_game();
+    table.press_button(START);
+    moves(&mut table, DOWN, LEAVE);
+    moves(&mut table, A, "setup-start");
+    assert_eq!(table.game(), None);
+}
+
+#[test]
+fn start_does_nothing_outside_a_game() {
+    let mut table = Table::with_models();
+    for entry in ["menu-local-game", "menu-host-online", "menu-join-online"] {
+        assert!(table.press_button(START).is_empty());
+        assert_eq!(table.selected(), None);
+        table.click(entry);
+        assert!(table.press_button(START).is_empty());
+        assert_eq!(table.selected(), None);
+        assert!(!game_menu_shows(&table));
+        assert!(table.centre_of("menu-quit").is_none());
+        table.press_button(B);
+        // The mouse takes over from the controller.
+        table.press_at(egui::Pos2::new(1270.0, 710.0));
+    }
+    let mut table = host();
+    table.press_button(START);
+    assert_eq!(table.selected(), None);
+    assert!(lobby(&table).is_some());
+}
+
+#[test]
+fn the_game_menu_takes_the_mouse_the_keyboard_and_the_controller_in_turn() {
+    let mut table = local_game();
+    // Escape opens it with nothing selected, and the first press shows the selection.
+    table.press_key(Key::Escape);
+    assert_eq!(table.selected(), None);
+    moves(&mut table, DOWN, RESUME);
+    // The first Escape only leaves the selected button, as after Tab.
+    table.press_key(Key::Escape);
+    assert!(game_menu_shows(&table));
+    assert_eq!(table.selected(), None);
+    table.press_key(Key::Escape);
+    back_in_the_game(&mut table);
+    table.press_button(START);
+    table.click(RESUME);
+    back_in_the_game(&mut table);
+}
+
+#[test]
+fn start_opens_the_game_menu_from_the_chat_and_keeps_the_message() {
+    let mut table = local_game();
+    table.press_key(Key::T);
+    table.type_text("Any sheep?");
+    moves(&mut table, START, RESUME);
+    assert!(!table.chat_is_open());
+    table.press_button(B);
+    assert!(!table.chat_is_open());
+    let draft = |board: &BoardController| {
+        let session = board.session.as_ref().expect("a game");
+        session.chat.draft().to_owned()
+    };
+    assert_eq!(table.read(draft), "Any sheep?");
 }

@@ -15,6 +15,13 @@
     ],
     "menu_back": [
       { "GamepadButton": "East" }
+    ],
+    "menu_start": [
+      { "GamepadButton": "Start" }
+    ],
+    "game_menu": [
+      { "Key": "Escape" },
+      { "GamepadButton": "Start" }
     ]
   },
   "axes": {

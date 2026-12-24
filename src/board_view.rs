@@ -16,7 +16,7 @@ use calyx_engine::resource::Resources;
 use calyx_engine::runtime::HostCommand;
 use calyx_engine::scene::{GameObject, Scene};
 use calyx_engine::steam::{JoinRequest, Steam};
-use calyx_engine::ui::{Element, ElementId, UiContext, UiPoint, UiRect};
+use calyx_engine::ui::{stack, Element, ElementId, UiContext, UiPoint, UiRect};
 use nalgebra_glm::Vec3;
 
 use crate::online::{ActionRefusal, Recording};
@@ -38,6 +38,9 @@ mod dice_view;
 mod front;
 #[cfg(test)]
 mod front_flow_tests;
+mod game_menu;
+#[cfg(test)]
+mod game_menu_flow_tests;
 mod gamepad;
 #[cfg(test)]
 mod gamepad_flow_tests;
@@ -80,6 +83,7 @@ use chat::Chat;
 use development::{CardPlay, DevelopmentDialog};
 use dice_view::DiceView;
 use front::{FrontCommand, FrontScreen, LobbyCommand};
+use game_menu::{GameMenu, MenuCommand};
 use gamepad::{MenuInput, Selection};
 use hand::{CardFace, CardId, HandLayout, HeldCard};
 use hand_motion::{DialogHand, HandMotion, ShownHand};
@@ -141,6 +145,10 @@ pub struct BoardController {
     #[serde(skip)]
     #[reflect_skip]
     selection: Selection,
+    /// The menu over the game on the table.
+    #[serde(skip)]
+    #[reflect_skip]
+    menu: GameMenu,
 }
 
 /// The map of the next game without pieces, which the game is then played on.
@@ -277,6 +285,13 @@ impl BoardSession {
                 self.place_at(view, point);
             }
         }
+    }
+
+    /// Takes the pointer off the table: a held card goes back to the hand and no tooltip shows.
+    fn release_pointer(&mut self) {
+        self.drag = CardDrag::default();
+        self.hovered = None;
+        self.spot = None;
     }
 
     /// Sends the local player's `next` move to the game. In hot-seat this machine's rules
@@ -719,8 +734,8 @@ impl ComponentHud for BoardController {
         viewport: UiRect,
     ) -> Option<Element> {
         this.read(ctx.scene, |controller| {
-            if let Some(menu) = controller.menu(ui, viewport) {
-                return menu;
+            if let Some(screen) = controller.menu_screen(ui, viewport) {
+                return screen;
             }
             let note = controller.online_note();
             let screen = match &controller.session {
@@ -734,8 +749,12 @@ impl ComponentHud for BoardController {
                     _ => session.play_screen(ui, viewport, ctx.scene),
                 },
             };
-            match note {
+            let screen = match note {
                 Some(note) => screens::paused(ui, viewport, screen, &note),
+                None => screen,
+            };
+            match controller.open_game_menu(ui, viewport) {
+                Some(menu) => stack().children([screen, menu]),
                 None => screen,
             }
         })
@@ -782,6 +801,23 @@ impl BoardController {
         if paused && menu_input.clicked(LEAVE_ONLINE) {
             return self.close_game(ctx, &mut resources.network);
         }
+        let menu_was_open = self.menu.is_open();
+        match self.menu.update(&menu_input, self.in_play()) {
+            Some(MenuCommand::Leave) => return self.close_game(ctx, &mut resources.network),
+            Some(MenuCommand::Quit) => {
+                // The others hear of it here, before the program closes.
+                self.close_game(ctx, &mut resources.network);
+                return resources.host_commands.push(HostCommand::Quit);
+            }
+            None => {}
+        }
+        if self.menu.is_open() && !menu_was_open {
+            self.selection
+                .opened_on(game_menu::RESUME, input, &mut resources.input);
+            if let Some(session) = &mut self.session {
+                session.chat.close();
+            }
+        }
         if self.session.is_none() {
             self.ensure_backdrop(ctx);
         }
@@ -791,7 +827,9 @@ impl BoardController {
             rig.drifting = drifting;
             rig.aside = if drifting { MENU_BOARD_ASIDE } else { 0.0 };
         });
-        self.update_chat(resources, input);
+        if !self.menu.is_open() {
+            self.update_chat(resources, input);
+        }
         let seconds = resources.time.delta_time;
         match self.session.as_ref().map(|session| session.state.phase()) {
             None if paused || self.starting() => {}
@@ -805,12 +843,16 @@ impl BoardController {
                     self.close_game(ctx, &mut resources.network);
                 }
             }
-            Some(_) => self.play(ctx, (!paused).then_some(input), seconds),
+            Some(_) => {
+                let takes_input = !paused && !self.menu.is_open();
+                self.play(ctx, input, takes_input, seconds);
+            }
         }
     }
 
-    /// The menu on the screen, if one is: the end of an online game, the lobby or a front page.
-    fn menu(&self, ui: &UiContext, viewport: UiRect) -> Option<Element> {
+    /// The menu that fills the screen, if one does: the end of an online game, the lobby or a
+    /// front page.
+    fn menu_screen(&self, ui: &UiContext, viewport: UiRect) -> Option<Element> {
         let ended = self.online_note();
         if let Some(note) = ended.filter(|note| note.stop != Stop::Paused) {
             return Some(screens::online_note(ui, viewport, &note));
@@ -827,11 +869,21 @@ impl BoardController {
         })
     }
 
+    /// The menu over the game on the table, while it is open.
+    fn open_game_menu(&self, ui: &UiContext, viewport: UiRect) -> Option<Element> {
+        let session = self.session.as_ref()?;
+        let open = self.menu.is_open() && self.in_play();
+        open.then(|| game_menu::hud(ui, viewport, session.seat, self.online.is_host()))
+    }
+
     /// Moves the controller's selection, and returns the menu button it pressed.
     fn update_selection(&mut self, resources: &mut Resources, input: &Input) -> Option<ElementId> {
         let mut selection = std::mem::take(&mut self.selection);
         let seconds = resources.time.delta_time;
-        let menu = |ui: &UiContext, viewport: UiRect| self.menu(ui, viewport);
+        let menu = |ui: &UiContext, viewport: UiRect| {
+            self.menu_screen(ui, viewport)
+                .or_else(|| self.open_game_menu(ui, viewport))
+        };
         let pressed = selection.update(input, &mut resources.input, seconds, menu);
         self.selection = selection;
         pressed
@@ -1020,8 +1072,15 @@ impl BoardController {
         Ok(root)
     }
 
-    /// Plays the session's animations on and takes `input`, unless the game is paused.
-    fn play(&mut self, ctx: &mut ComponentEventContext<'_>, input: Option<&Input>, seconds: f32) {
+    /// Plays the session's animations on, and takes `input` if `takes_input`: not while the
+    /// game is paused or under its menu.
+    fn play(
+        &mut self,
+        ctx: &mut ComponentEventContext<'_>,
+        input: &Input,
+        takes_input: bool,
+        seconds: f32,
+    ) {
         let Some(session) = &mut self.session else {
             return;
         };
@@ -1031,14 +1090,17 @@ impl BoardController {
             root: session.root,
         };
         session.advance(&mut view, seconds);
-        if let Some(input) = input {
+        if takes_input {
             session.take_input(&mut view, ctx.game_object, input);
-            if let Some(viewport) = HudPointer::viewport(input) {
-                session.move_hand(viewport, seconds);
-            }
+        } else {
+            session.release_pointer();
         }
-        let choice =
-            input.and_then(|input| session.pointed_choice(view.scene, ctx.game_object, input));
+        if let Some(viewport) = HudPointer::viewport(input) {
+            session.move_hand(viewport, seconds);
+        }
+        let choice = takes_input
+            .then(|| session.pointed_choice(view.scene, ctx.game_object, input))
+            .flatten();
         session.highlights.point_at(view.scene, choice, seconds);
         let ghost = session.highlights.pointed();
         session.pieces.make_way(view.scene, ghost);
@@ -1105,12 +1167,22 @@ impl BoardController {
         }
     }
 
+    /// Whether a game is on the table that has no winner yet and may go on.
+    fn in_play(&self) -> bool {
+        let over = |note: online_game::OnlineNote| note.stop == Stop::Over;
+        self.session.as_ref().is_some_and(|session| {
+            !matches!(session.state.phase(), Phase::GameOver { .. })
+                && !self.online_note().is_some_and(over)
+        })
+    }
+
     /// Ends the game on this machine and returns to the screen it started from: the
     /// setup for a local game, the menu for an online one.
     fn close_game(&mut self, ctx: &mut ComponentEventContext<'_>, network: &mut Network) {
         if self.online.leave(network) {
             self.front.open_menu();
         }
+        self.menu.close();
         self.front.clear_failure();
         self.upcoming = None;
         self.delete_session(ctx);

@@ -9,16 +9,20 @@ use calyx_engine::ui::{
 };
 
 use super::front::{FORM_BACK, FORM_SUBMIT, LOBBY_LEAVE, SETUP_BACK, SETUP_START};
+use super::game_menu::RESUME;
 use super::pieces::PLACE_ACTION;
 use super::screens::{HudPointer, LEAVE_ONLINE};
 
 const PRESS_ACTION: &str = "menu_press";
 const BACK_ACTION: &str = "menu_back";
+/// The button that opens the game menu, which the `game_menu` action also has. This one tells
+/// it from Escape.
+const START_ACTION: &str = "menu_start";
 const X_AXIS: &str = "menu_x";
 const Y_AXIS: &str = "menu_y";
 
 /// The button B presses. A screen has one of them at most.
-const BACK_BUTTONS: [&str; 4] = [SETUP_BACK, FORM_BACK, LOBBY_LEAVE, LEAVE_ONLINE];
+const BACK_BUTTONS: [&str; 5] = [SETUP_BACK, FORM_BACK, LOBBY_LEAVE, LEAVE_ONLINE, RESUME];
 /// The button a screen opens on, where that is not its first.
 const START_BUTTONS: [&str; 2] = [SETUP_START, FORM_SUBMIT];
 
@@ -136,6 +140,14 @@ impl Selection {
             self.select(next, focus);
         }
         None
+    }
+
+    /// Selects `id` in the menu that just opened, if the controller opened it.
+    pub(super) fn opened_on(&mut self, id: &str, input: &Input, focus: &mut InputState) {
+        if input.action(START_ACTION).just_pressed() {
+            self.selected = Some(id.into());
+            focus.focus_hud(id);
+        }
     }
 
     fn select(&mut self, button: Option<&Button>, focus: &mut InputState) {
