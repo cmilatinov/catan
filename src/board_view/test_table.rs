@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use calyx_engine::component::{ComponentCamera, ComponentID, ComponentTransform};
+use calyx_engine::input::{GamepadButton, GamepadState};
 use calyx_engine::net::Network;
 use calyx_engine::registries::Registries;
 use calyx_engine::runtime::HostCommand;
@@ -192,7 +193,12 @@ impl Table {
 
     /// The HUD on the runner's screen.
     fn hud(&self) -> Option<UiFrame> {
-        let viewport = UiRect::from_min_size(UiPoint::new(0.0, 0.0), UiSize::new(1280.0, 720.0));
+        self.hud_from(UiPoint::ZERO)
+    }
+
+    /// The HUD on a screen of the runner's size whose top left is `corner`.
+    fn hud_from(&self, corner: UiPoint) -> Option<UiFrame> {
+        let viewport = UiRect::from_min_size(corner, UiSize::new(1280.0, 720.0));
         let ui = UiContext::default();
         let root = self.runner.scene().build_hud(&ui, viewport)?;
         let input = UiInput::default();
@@ -211,7 +217,12 @@ impl Table {
 
     /// Where the runner's screen shows the element `id`.
     pub(super) fn centre_of(&self, id: &str) -> Option<Pos2> {
-        let frame = self.hud()?;
+        self.centre_from(UiPoint::ZERO, id)
+    }
+
+    /// Where a screen of the runner's size whose top left is `corner` shows the element `id`.
+    pub(super) fn centre_from(&self, corner: UiPoint, id: &str) -> Option<Pos2> {
+        let frame = self.hud_from(corner)?;
         let rect = frame.layout.find(&id.into())?.rect;
         Some(Pos2::new(
             (rect.min.x + rect.max.x) * 0.5,
@@ -314,6 +325,28 @@ impl Table {
         self.runner.release_key(key);
         self.step();
         self.step();
+    }
+
+    /// The controller, which stays as it is set.
+    pub(super) fn gamepad(&mut self) -> &mut GamepadState {
+        self.runner.gamepad_mut()
+    }
+
+    /// Presses and lets go of the controller's `button`, and returns what the game asked of its
+    /// host.
+    pub(super) fn press_button(&mut self, button: GamepadButton) -> Vec<HostCommand> {
+        self.gamepad().set_button(button, true);
+        let mut commands = self.step();
+        self.gamepad().set_button(button, false);
+        commands.extend(self.step());
+        commands.extend(self.step());
+        commands
+    }
+
+    /// The button the controller selected. It has the HUD's focus, or the selection would be
+    /// gone.
+    pub(super) fn selected(&self) -> Option<String> {
+        self.read(|board| board.selection.selected().map(str::to_owned))
     }
 
     /// Turns the wheel by `points` with the pointer at `at`, positive away from the player.

@@ -3,17 +3,17 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 
-use calyx_engine::input::Input;
 use calyx_engine::ui::{Element, TextField, UiContext, UiRect};
 
 use crate::online::NAME_MAX_CHARS;
 use crate::online_session::{parse_address, Launch, Opening, DEFAULT_PORT};
 
+use super::super::gamepad::MenuInput;
 use super::super::screens::{FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING};
 use super::super::style::{FOREGROUND, LABEL, NOTE, TITLE};
 
-pub(super) const BACK: &str = "online-back";
-const SUBMIT: &str = "online-submit";
+pub(in super::super) const BACK: &str = "online-back";
+pub(in super::super) const SUBMIT: &str = "online-submit";
 const NAME: &str = "online-name";
 const ADDRESS: &str = "online-address";
 
@@ -88,17 +88,17 @@ impl OnlineForm {
 
     /// Takes what was typed, and returns the game to open once the player asks for it, with the
     /// button or with Enter in a field.
-    pub(super) fn update(&mut self, kind: FormKind, input: &Input) -> Option<Launch> {
-        if let Some(name) = input.hud_text(NAME) {
+    pub(super) fn update(&mut self, kind: FormKind, input: &MenuInput<'_>) -> Option<Launch> {
+        if let Some(name) = input.input.hud_text(NAME) {
             name.clone_into(&mut self.name);
         }
-        if let Some(address) = input.hud_text(ADDRESS) {
+        if let Some(address) = input.input.hud_text(ADDRESS) {
             address.clone_into(&mut self.address);
         }
         let entered = [NAME, ADDRESS]
             .iter()
-            .any(|field| input.hud_submitted(field).is_some());
-        if !entered && !input.hud_clicked(SUBMIT) {
+            .any(|field| input.input.hud_submitted(field).is_some());
+        if !entered && !input.clicked(SUBMIT) {
             return None;
         }
         match self.launch(kind) {

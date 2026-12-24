@@ -2,13 +2,13 @@
 //! the forms to host or join an online game, and its lobby. The menu grows with its
 //! entries.
 
-use calyx_engine::input::Input;
 use calyx_engine::steam::JoinRequest;
 use calyx_engine::ui::{Element, UiContext, UiRect};
 
 use crate::online_session::{Launch, Opening};
 use crate::rules::MapStyle;
 
+use super::gamepad::MenuInput;
 use super::screens::{text_height, ButtonRole, Screen};
 use super::style::{CAPTION, FOREGROUND};
 
@@ -17,10 +17,11 @@ mod lobby;
 mod map_row;
 mod online_form;
 mod setup;
-pub(super) use lobby::{LobbyCommand, LobbyView, Sharing};
+pub(super) use lobby::{LobbyCommand, LobbyView, Sharing, LEAVE as LOBBY_LEAVE};
 pub(super) use map_row::MapCommand;
 use online_form::{FormKind, OnlineForm};
-pub(super) use setup::Setup;
+pub(super) use online_form::{BACK as FORM_BACK, SUBMIT as FORM_SUBMIT};
+pub(super) use setup::{Setup, BACK as SETUP_BACK, START as SETUP_START};
 
 const MENU_WIDTH: f32 = 236.0;
 const MENU_PADDING: f32 = 12.0;
@@ -185,15 +186,15 @@ impl FrontScreen {
         self.online.problem()
     }
 
-    pub(super) fn update(&mut self, input: &Input) -> Option<FrontCommand> {
+    pub(super) fn update(&mut self, input: &MenuInput<'_>) -> Option<FrontCommand> {
         match self.page {
             Page::Menu => {
-                let clicked = |entry: &MenuEntry| input.hud_clicked(entry.id());
+                let clicked = |entry: &MenuEntry| input.clicked(entry.id());
                 self.choose(MenuEntry::ALL.into_iter().find(clicked)?)
             }
             Page::Setup => {
                 self.setup.update(input);
-                if input.hud_clicked(setup::BACK) {
+                if input.clicked(setup::BACK) {
                     self.open_menu();
                 }
                 if self.setup.starts(input) {
@@ -202,7 +203,7 @@ impl FrontScreen {
                 MapCommand::clicked(input).map(|command| FrontCommand::Map { command })
             }
             Page::Online(kind) => {
-                if input.hud_clicked(online_form::BACK) {
+                if input.clicked(online_form::BACK) {
                     self.page = Page::Menu;
                 }
                 let launch = self.online.update(kind, input)?;

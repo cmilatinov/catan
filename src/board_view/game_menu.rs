@@ -1,13 +1,13 @@
-//! The menu that Escape opens over a game, to leave the game or close Catan.
+//! The menu that Escape or Start opens over a game, to leave the game or close Catan.
 
-use calyx_engine::input::Input;
 use calyx_engine::ui::{stack, Element, PointerEvents, StylePatch, UiContext, UiLength, UiRect};
 
+use super::gamepad::MenuInput;
 use super::local_seat::LocalSeat;
 use super::screens::{text_height, ButtonRole, Screen, DIALOG_PADDING};
 use super::style::{NOTE, PAUSE_VEIL, TITLE};
 
-/// The key that opens and closes the menu.
+/// The key and the controller button that open and close the menu.
 const MENU_ACTION: &str = "game_menu";
 /// The veil over the game, which takes every click beside the menu.
 const VEIL: &str = "game-menu-veil";
@@ -44,22 +44,23 @@ impl GameMenu {
 
     /// Opens or closes the menu and returns what was clicked in it. It closes by itself when
     /// the game is no longer `in_play`.
-    pub(super) fn update(&mut self, input: &Input, in_play: bool) -> Option<MenuCommand> {
+    pub(super) fn update(&mut self, input: &MenuInput<'_>, in_play: bool) -> Option<MenuCommand> {
         if !in_play {
             self.open = false;
             return None;
         }
+        let toggled = input.input.action(MENU_ACTION).just_pressed();
         if !self.open {
-            self.open = input.action(MENU_ACTION).just_pressed();
+            self.open = toggled;
             return None;
         }
-        if input.hud_clicked(LEAVE) {
+        if input.clicked(LEAVE) {
             return Some(MenuCommand::Leave);
         }
-        if input.hud_clicked(QUIT) {
+        if input.clicked(QUIT) {
             return Some(MenuCommand::Quit);
         }
-        self.open = !input.hud_clicked(RESUME) && !input.action(MENU_ACTION).just_pressed();
+        self.open = !input.clicked(RESUME) && !toggled;
         None
     }
 

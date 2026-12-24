@@ -105,8 +105,8 @@ for a game with Steam friends. The rest of the lobby is the same for both.
 
 ## The game menu
 
-Escape opens a menu over a local or an online game: Resume, Leave game and Quit Catan. Escape or
-Resume closes it. The line above the entries says what leaving costs: a local game is lost, a host
+Escape, or Start on a controller, opens a menu over a local or an online game: Resume, Leave game
+and Quit Catan. Escape, Start or Resume closes it. The line above the entries says what leaving costs: a local game is lost, a host
 ends the game for everyone, and the others wait for a guest until they join again.
 
 - Leave game leads to where the game was opened: the setup, or the main menu for an online game.
@@ -114,9 +114,10 @@ ends the game for everyone, and the others wait for a guest until they join agai
   An open dialog stays open and waits. A card held in the hand goes back to its place.
 - It also opens over a game paused for a dropped player.
 - It closes by itself when the game ends. The win screen and the notes for a lost game have their
-  own button, so Escape does nothing there, nor while a game starts.
-- Escape in the chat, or with a button chosen by Tab, only leaves that field or button. The next
-  Escape opens or closes the menu.
+  own button, so Escape and Start do nothing there, nor while a game starts.
+- Escape in the chat, or with a button chosen by Tab or the controller, only leaves that field or
+  button. The next Escape opens or closes the menu. Start always does so at once, also from the
+  chat, and what was typed there stays.
 
 ## Panels that stay open
 
@@ -144,6 +145,28 @@ would bury the rest.
 
 Tab and Shift+Tab move through the buttons and fields of a screen, and Enter in a field of a form
 does what its main button does.
+
+## Controller
+
+A controller works in the main menu, the local setup, the online forms, the lobby, the game menu
+and the note that ends an online game. During a game it only opens the game menu.
+
+| Control | Does |
+|---|---|
+| D-pad, left stick | Moves the selection, again and again while held |
+| A | Presses the selected button |
+| B | Presses the screen's Back, Cancel or Leave, or the game menu's Resume. It does nothing on the main menu |
+| Start | Opens and closes the game menu during a game |
+
+- The selected button has a white outline just outside it, the same one that Tab shows. The
+  accent stays the mark of what is chosen.
+- The outline appears with the first press on the controller, which only shows it or opens the
+  game menu on Resume, and leaves
+  with a click of the mouse. A player without a controller never sees it.
+- A screen opens on its main action, or on its first button in a menu and in the lobby. When the
+  selected button is disabled, the selection starts over there.
+- Up and down go to the closest button of the next row. Left and right stay in the row. Disabled
+  buttons are skipped. Text fields can be selected, and the keyboard types in them.
 
 ## Footer
 

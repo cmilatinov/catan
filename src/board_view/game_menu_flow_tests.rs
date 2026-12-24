@@ -1,7 +1,8 @@
 //! The menu Escape opens, on the whole table.
 
 use calyx_engine::runtime::HostCommand;
-use egui::Key;
+use calyx_engine::ui::UiPoint;
+use egui::{Key, Vec2};
 
 use super::game_menu::{LEAVE, QUIT, RESUME};
 use super::online_flow_tests::{play_to_the_clients_roll, step_until};
@@ -50,6 +51,16 @@ fn escape_opens_the_menu_and_escape_or_resume_closes_it() {
     table.click(RESUME);
     assert!(!menu_shows(&table));
     assert!(table.game().is_some());
+}
+
+#[test]
+fn the_menu_is_centred_wherever_the_view_of_the_game_is() {
+    let mut table = local_game();
+    table.press_key(Key::Escape);
+    let centre = table.centre_of(RESUME).expect("the menu is open");
+    assert!((centre.x - 640.0).abs() < 1.0);
+    let moved = table.centre_from(UiPoint::new(300.0, 100.0), RESUME);
+    assert_eq!(moved, Some(centre + Vec2::new(300.0, 100.0)));
 }
 
 #[test]

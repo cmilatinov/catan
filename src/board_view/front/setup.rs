@@ -1,12 +1,12 @@
 //! The local game's setup: 2 to 4 players, each with a typed name and a color.
 
-use calyx_engine::input::Input;
 use calyx_engine::ui::{Element, TextField, UiContext, UiPoint, UiRect};
 
 use crate::online::NAME_MAX_CHARS;
 use crate::rules::game::{MAX_PLAYERS, MIN_PLAYERS};
 use crate::rules::{MapStyle, PlayerColor, PlayerId, Seat};
 
+use super::super::gamepad::MenuInput;
 use super::super::screens::{
     color_name, ButtonRole, FooterAction, Screen, BUTTON_HEIGHT, DIALOG_PADDING,
 };
@@ -14,8 +14,8 @@ use super::super::style::{CAPTION, FOREGROUND, NOTE, TITLE};
 use super::colors::{ColorRow, COLOR_SIDE};
 use super::map_row::{map_row, MAP_ROW_HEIGHT};
 
-const START: &str = "setup-start";
-pub(super) const BACK: &str = "setup-back";
+pub(in super::super) const START: &str = "setup-start";
+pub(in super::super) const BACK: &str = "setup-back";
 
 /// How many play until the player picks another number.
 const USUAL_PLAYERS: usize = 3;
@@ -110,18 +110,18 @@ impl Setup {
         name.clone_into(&mut self.seats[player.index()].name);
     }
 
-    pub(super) fn update(&mut self, input: &Input) {
+    pub(super) fn update(&mut self, input: &MenuInput<'_>) {
         for count in MIN_PLAYERS..=MAX_PLAYERS {
-            if input.hud_clicked(&count_id(count)) {
+            if input.clicked(&count_id(count)) {
                 self.set_playing(count);
             }
         }
         for player in (0..self.playing).map(PlayerId::from_index) {
-            if let Some(name) = input.hud_text(&name_id(player)) {
+            if let Some(name) = input.input.hud_text(&name_id(player)) {
                 self.type_name(player, name);
             }
             for color in PlayerColor::ALL {
-                if input.hud_clicked(&color_id(player, color)) {
+                if input.clicked(&color_id(player, color)) {
                     self.choose_color(player, color);
                 }
             }
@@ -129,10 +129,10 @@ impl Setup {
     }
 
     /// Whether the player asks for the game to start, with the button or with Enter in a name.
-    pub(super) fn starts(&self, input: &Input) -> bool {
+    pub(super) fn starts(&self, input: &MenuInput<'_>) -> bool {
         let mut players = (0..self.playing).map(PlayerId::from_index);
-        let entered = players.any(|player| input.hud_submitted(&name_id(player)).is_some());
-        entered || input.hud_clicked(START)
+        let entered = players.any(|player| input.input.hud_submitted(&name_id(player)).is_some());
+        entered || input.clicked(START)
     }
 
     /// The setup of a game on a map in `style`, which lies on the table.

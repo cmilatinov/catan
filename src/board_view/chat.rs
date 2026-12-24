@@ -81,6 +81,11 @@ impl Chat {
         self.open
     }
 
+    /// Shows the chat closed, once something else takes the keyboard from its field.
+    pub(super) fn close(&mut self) {
+        self.open = false;
+    }
+
     pub(super) fn draft(&self) -> &str {
         &self.draft
     }

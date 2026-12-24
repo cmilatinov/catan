@@ -75,7 +75,8 @@ cargo run --release --bin catan-game
 It opens the project's `startup_scene` on the main menu, where Local game leads to the
 setup of a game on one screen and Quit closes the player. Right-drag orbits the camera around the
 table, dragging with the wheel pressed moves it over the table, and the scroll wheel zooms. Enter
-or T opens the chat, and Escape opens a menu to leave the game or quit.
+or T opens the chat, and Escape opens a menu to leave the game or quit. A controller
+works in the menus, and its Start button opens that one.
 
 Each new game draws a fresh map, which lies on the table before the game starts. The local setup
 and the host's lobby draw another one with New map, and choose how it is laid out: Balanced

@@ -10,9 +10,32 @@
       { "Key": "Enter" },
       { "Key": "T" }
     ],
+    "menu_press": [
+      { "GamepadButton": "South" }
+    ],
+    "menu_back": [
+      { "GamepadButton": "East" }
+    ],
+    "menu_start": [
+      { "GamepadButton": "Start" }
+    ],
     "game_menu": [
-      { "Key": "Escape" }
+      { "Key": "Escape" },
+      { "GamepadButton": "Start" }
     ]
   },
-  "axes": {}
+  "axes": {
+    "menu_x": {
+      "gamepad": [
+        { "Stick": { "axis": "LeftX", "dead_zone": 0.5 } },
+        { "Buttons": { "positive": "DPadRight", "negative": "DPadLeft" } }
+      ]
+    },
+    "menu_y": {
+      "gamepad": [
+        { "Stick": { "axis": "LeftY", "dead_zone": 0.5 } },
+        { "Buttons": { "positive": "DPadUp", "negative": "DPadDown" } }
+      ]
+    }
+  }
 }
