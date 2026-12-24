@@ -32,10 +32,10 @@ fn dice(first: u32, second: u32) -> Dice {
 /// Every line of text on the chart of `state`.
 fn texts(state: &GameState) -> Vec<String> {
     let viewport = viewport(1920.0, 1080.0);
-    let mut ui = UiArena::default();
-    let root = chart(&mut ui, viewport, state, false);
+    let ui = UiContext::default();
+    let root = chart(&ui, viewport, state, false);
     let input = UiInput::default();
-    let frame = UiRuntime::default().frame(&ui, root, viewport, input, &Theme::default());
+    let frame = UiRuntime::default().frame(&root, viewport, input, &Theme::default());
     let text = |command| match command {
         PaintCommand::Label(label) => Some(label.text),
         _ => None,
@@ -116,7 +116,7 @@ fn the_chart_shrinks_only_beside_a_dialog_in_a_small_window() {
 
 #[test]
 fn two_digits_fit_a_column() {
-    let ui = UiArena::default();
+    let ui = UiContext::default();
     let column = INNER_WIDTH / 11.0;
     for text in ["10", "12", "20", "88"] {
         let width = ui.measure_text(CAPTION.font, CAPTION.size, text).width;

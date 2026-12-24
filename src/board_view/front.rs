@@ -3,7 +3,7 @@
 //! entries.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
+use calyx_engine::ui::{Element, UiContext, UiRect};
 
 use crate::online_session::{Launch, Opening};
 use crate::rules::MapStyle;
@@ -189,7 +189,7 @@ impl FrontScreen {
     }
 
     /// The open page, over a map in `style`.
-    pub(super) fn hud(&self, ui: &mut UiArena, viewport: UiRect, style: MapStyle) -> UiNodeHandle {
+    pub(super) fn hud(&self, ui: &UiContext, viewport: UiRect, style: MapStyle) -> Element {
         match self.page {
             Page::Menu => menu(ui, viewport),
             Page::Setup => self.setup.hud(ui, viewport, style),
@@ -198,7 +198,7 @@ impl FrontScreen {
     }
 }
 
-fn menu(ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
+fn menu(ui: &UiContext, viewport: UiRect) -> Element {
     let entries = MenuEntry::ALL.len() as f32;
     let height = 2.0 * MENU_PADDING + entries * (ENTRY_HEIGHT + ENTRY_GAP) - ENTRY_GAP;
     let mut screen = Screen::beside_board(ui, viewport, MENU_WIDTH, height);
@@ -214,7 +214,7 @@ fn menu(ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
         let role = ButtonRole::Choice { chosen: false };
         screen.button(rect, entry.label(), Some(entry.id()), role);
     }
-    screen.root
+    screen.build()
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 use calyx_engine::ui::{
-    hit_test_path, layout_tree, ElementId, InteractionState, StyleRegistry, Theme, UiSize,
+    hit_test_path, layout_tree, ElementId, InteractionState, Theme, UiContext, UiSize,
 };
 
 use super::*;
@@ -67,15 +67,13 @@ fn play_layout(
         chat: &Chat::default(),
         hand: &hand,
     };
-    let mut ui = UiArena::default();
+    let ui = UiContext::default();
     let view = FlightView { flights, origin };
-    let root = play(&mut ui, viewport(), state, turn, dialogs, view, None);
+    let root = play(&ui, viewport(), state, turn, dialogs, view, None);
     layout_tree(
-        &ui,
-        root,
+        &root,
         viewport(),
         &Theme::default(),
-        &StyleRegistry::default(),
         &InteractionState::default(),
     )
 }

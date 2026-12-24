@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use calyx_engine::assets::mesh::Mesh;
 use calyx_engine::assets::texture::Texture;
 use calyx_engine::assets::{Asset, AssetRegistry, BackgroundLoad};
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiRect};
+use calyx_engine::ui::{Element, UiContext, UiRect};
 use calyx_engine::utils::TypeUuid;
 
 use super::chat::Chat;
@@ -86,7 +86,7 @@ impl Upcoming {
         !load(assets) && self.frames > FEWEST_FRAMES
     }
 
-    pub(super) fn hud(ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
+    pub(super) fn hud(ui: &UiContext, viewport: UiRect) -> Element {
         starting(ui, viewport)
     }
 }

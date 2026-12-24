@@ -4,7 +4,7 @@
 use std::net::{Ipv4Addr, SocketAddr};
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiRect};
+use calyx_engine::ui::{Element, TextField, UiContext, UiRect};
 
 use crate::online::NAME_MAX_CHARS;
 use crate::online_session::{parse_address, Launch, Opening, DEFAULT_PORT};
@@ -145,7 +145,7 @@ impl OnlineForm {
             .ok_or(ADDRESS_PROBLEM)
     }
 
-    pub(super) fn hud(&self, ui: &mut UiArena, viewport: UiRect, kind: FormKind) -> UiNodeHandle {
+    pub(super) fn hud(&self, ui: &UiContext, viewport: UiRect, kind: FormKind) -> Element {
         let fields = match kind {
             FormKind::Host => 1.0,
             FormKind::Join => 2.0,
@@ -186,7 +186,7 @@ impl OnlineForm {
             FooterAction::primary(label, Some(SUBMIT)),
         ];
         screen.footer(WIDTH, buttons, &[], &actions);
-        screen.root
+        screen.build()
     }
 
     /// What went wrong, or what the form does.

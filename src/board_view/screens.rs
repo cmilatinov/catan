@@ -2,8 +2,8 @@
 
 use calyx_engine::input::Input;
 use calyx_engine::ui::{
-    Border, CornerRadius, EdgeInsets, PointerEvents, ScrollArea, StylePatch, TextField, UiArena,
-    UiColor, UiLength, UiNodeHandle, UiPoint, UiRect, UiSize,
+    image, sized_box, stack, Border, CornerRadius, EdgeInsets, Element, PointerEvents, ScrollArea,
+    StylePatch, TextField, UiColor, UiContext, UiLength, UiPoint, UiRect, UiSize,
 };
 
 use crate::rules::{DevelopmentCard, GameState, PlayerColor, PlayerId};
@@ -76,14 +76,14 @@ pub(super) use super::style::color_swatch;
 /// clicks. A player who owes a discard picks it from the hand, and the phase button submits
 /// it. The development card `played` last lies under an open dialog.
 pub(super) fn play(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     turn: TurnView<'_>,
     dialogs: Dialogs<'_>,
     flights: FlightView<'_>,
     played: Option<&Reveal>,
-) -> UiNodeHandle {
+) -> Element {
     let dialog = dialogs
         .development
         .hud(ui, viewport, state)
@@ -94,12 +94,7 @@ pub(super) fn play(
     let discard = dialogs.robber.owed_discard(state, turn.seat);
     let dialog_open = dialog.is_some();
     let enabled = !dialog_open && discard.is_none() && !waits;
-    let hand = hand_view::hand(ui, viewport, &turn.hand.drawn());
-    let screen = ui
-        .stack()
-        .width(ui, UiLength::Px(viewport.width()))
-        .height(ui, UiLength::Px(viewport.height()))
-        .pointer_events(ui, PointerEvents::None);
+    let hand = hand_view::hand(viewport, &turn.hand.drawn());
     let scores = scoreboard::scoreboard(ui, viewport, state, turn, flights.flights);
     let rolls = roll_chart::icon(ui, viewport, state, turn.chart);
     let chart = turn
@@ -112,7 +107,7 @@ pub(super) fn play(
         Some(discard) => turn::discard_controls(ui, viewport, &discard),
         None => turn::controls(ui, viewport, state, turn, enabled),
     };
-    let flying = flights_view::layer(ui, viewport, state, turn.hand, flights);
+    let flying = flights_view::layer(viewport, state, turn.hand, flights);
     let played = played.map(|card| played_card_view::layer(ui, viewport, state, turn.seat, card));
     let tooltip = turn.spot.map(|spot| {
         let player = turn.seat.player(state);
@@ -125,7 +120,11 @@ pub(super) fn play(
         .chain(dialog)
         .chain([hand, flying])
         .chain(tooltip);
-    screen.children(ui, layers)
+    stack()
+        .width(UiLength::Px(viewport.width()))
+        .height(UiLength::Px(viewport.height()))
+        .pointer_events(PointerEvents::None)
+        .children(layers)
 }
 
 /// Whether the pointer is over a part of the play screen that takes clicks, or over a card
@@ -232,14 +231,14 @@ pub(super) fn above_hand(viewport: UiRect, state: &GameState) -> UiRect {
 /// the main menu. The development card that won the game, `played` just before, lies under it,
 /// and the `chat` stays.
 pub(super) fn win(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     seat: LocalSeat,
     winner: PlayerId,
     played: Option<&Reveal>,
     chat: &Chat,
-) -> UiNodeHandle {
+) -> Element {
     let played = played.map(|card| played_card_view::layer(ui, viewport, state, seat, card));
     let chat_rect = chat_view::chat_rect(viewport, state, false, chat.is_open());
     let chat = chat_view::view(ui, viewport, chat_rect, chat);
@@ -272,12 +271,12 @@ pub(super) fn win(
     };
     let close = FooterAction::primary(label, Some(CLOSE_GAME));
     screen.footer(450.0, 158.0, &[], &[close]);
-    let win = screen.root;
-    ui.stack()
-        .width(ui, UiLength::Px(viewport.width()))
-        .height(ui, UiLength::Px(viewport.height()))
-        .pointer_events(ui, PointerEvents::None)
-        .children(ui, played.into_iter().chain([chat, win]))
+    let win = screen.build();
+    stack()
+        .width(UiLength::Px(viewport.width()))
+        .height(UiLength::Px(viewport.height()))
+        .pointer_events(PointerEvents::None)
+        .children(played.into_iter().chain([chat, win]))
 }
 
 /// Reveals the winner's victory point cards, which stay hidden until the game ends.
@@ -313,11 +312,11 @@ fn banner_rect(viewport: UiRect) -> UiRect {
 /// The play screen `game` under a veil, and a banner that says who the paused game waits
 /// for, with a button to leave it.
 pub(super) fn paused(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
-    game: UiNodeHandle,
+    game: Element,
     note: &OnlineNote,
-) -> UiNodeHandle {
+) -> Element {
     let scale = hud_scale(viewport);
     let banner = banner_rect(viewport);
     let origin = (banner.min.x, banner.min.y);
@@ -334,19 +333,19 @@ pub(super) fn paused(
     screen.text([14.0, 32.0, text_width, 28.0], note.line.as_str(), NOTE);
     let leave = [leave_left, 14.0, LEAVE_WIDTH, BUTTON_HEIGHT];
     screen.button(leave, "Leave", Some(LEAVE_ONLINE), ButtonRole::Secondary);
-    let banner = screen.root;
-    ui.stack()
-        .width(ui, UiLength::Px(viewport.width()))
-        .height(ui, UiLength::Px(viewport.height()))
-        .pointer_events(ui, PointerEvents::None)
-        .children(ui, [game, banner])
+    let banner = screen.build();
+    stack()
+        .width(UiLength::Px(viewport.width()))
+        .height(UiLength::Px(viewport.height()))
+        .pointer_events(PointerEvents::None)
+        .children([game, banner])
 }
 
 /// The width of the paused banner's button.
 const LEAVE_WIDTH: f32 = 84.0;
 
 /// Says that the game's board is on its way, where the setup or the lobby was.
-pub(super) fn starting(ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
+pub(super) fn starting(ui: &UiContext, viewport: UiRect) -> Element {
     let (width, height) = (420.0, 92.0);
     let mut screen = Screen::beside_board(ui, viewport, width, height);
     screen.frame(width, height);
@@ -354,12 +353,12 @@ pub(super) fn starting(ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
     screen.text([DIALOG_PADDING, 16.0, inner, 24.0], "Starting game", TITLE);
     let line = "Setting up the board.";
     screen.text([DIALOG_PADDING, 48.0, inner, 24.0], line, NOTE);
-    screen.root
+    screen.build()
 }
 
 /// A note in place of the game, before it began or once it is over, with a button back to
 /// the main menu.
-pub(super) fn online_note(ui: &mut UiArena, viewport: UiRect, note: &OnlineNote) -> UiNodeHandle {
+pub(super) fn online_note(ui: &UiContext, viewport: UiRect, note: &OnlineNote) -> Element {
     let (width, height) = (480.0, 140.0);
     let mut screen = Screen::centered(ui, viewport, width, height);
     screen.frame(width, height);
@@ -372,18 +371,18 @@ pub(super) fn online_note(ui: &mut UiArena, viewport: UiRect, note: &OnlineNote)
     );
     let leave = FooterAction::primary(CONTINUE, Some(LEAVE_ONLINE));
     screen.footer(width, 84.0, &[], &[leave]);
-    screen.root
+    screen.build()
 }
 
 /// A dialog that hides every hand until `player` takes the screen and clicks `id`.
 pub(super) fn handover(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     player: PlayerId,
     note: &str,
     id: &str,
-) -> UiNodeHandle {
+) -> Element {
     let width = 480.0;
     let inner = width - 2.0 * DIALOG_PADDING;
     let note_height = line::height(ui, NOTE.font, NOTE.size, note, inner).max(24.0);
@@ -396,7 +395,7 @@ pub(super) fn handover(
     let label = format!("I am {}", player_label(state, player));
     let actions = [FooterAction::primary(label, Some(id))];
     screen.footer(width, 60.0 + note_height, &[], &actions);
-    screen.root
+    screen.build()
 }
 
 /// The space inside a dialog's border, in HUD units.
@@ -442,45 +441,47 @@ const TEXT_FIELD_INSET: f32 = 10.0;
 const BUTTON_INSET: f32 = 6.0;
 
 pub(super) struct Screen<'a> {
-    ui: &'a mut UiArena,
-    pub(super) root: UiNodeHandle,
+    ui: &'a UiContext,
+    root: Element,
+    /// What the screen shows, back to front.
+    elements: Vec<Element>,
     origin: (f32, f32),
     scale: f32,
 }
 
 impl<'a> Screen<'a> {
-    pub(super) fn new(
-        ui: &'a mut UiArena,
-        viewport: UiRect,
-        origin: (f32, f32),
-        scale: f32,
-    ) -> Self {
-        let root = ui
-            .stack()
-            .width(ui, UiLength::Px(viewport.width()))
-            .height(ui, UiLength::Px(viewport.height()))
-            .pointer_events(ui, PointerEvents::None);
+    pub(super) fn new(ui: &'a UiContext, viewport: UiRect, origin: (f32, f32), scale: f32) -> Self {
+        let root = stack()
+            .width(UiLength::Px(viewport.width()))
+            .height(UiLength::Px(viewport.height()))
+            .pointer_events(PointerEvents::None);
         Self {
             ui,
             root,
+            elements: Vec::new(),
             origin,
             scale,
         }
     }
 
-    pub(super) fn centered(ui: &'a mut UiArena, viewport: UiRect, width: f32, height: f32) -> Self {
+    /// The screen with everything drawn on it.
+    pub(super) fn build(self) -> Element {
+        self.root.children(self.elements)
+    }
+
+    pub(super) fn centered(ui: &'a UiContext, viewport: UiRect, width: f32, height: f32) -> Self {
         let place = DialogPlace::centred(viewport, viewport, UiSize::new(width, height), 1.0);
         Self::at(ui, viewport, place)
     }
 
     /// A screen drawn at `place` in `viewport`.
-    pub(super) fn at(ui: &'a mut UiArena, viewport: UiRect, place: DialogPlace) -> Self {
+    pub(super) fn at(ui: &'a UiContext, viewport: UiRect, place: DialogPlace) -> Self {
         Self::new(ui, viewport, (place.origin.x, place.origin.y), place.scale)
     }
 
     /// A screen of `width` by `height` at the left of `viewport`, beside the board.
     pub(super) fn beside_board(
-        ui: &'a mut UiArena,
+        ui: &'a UiContext,
         viewport: UiRect,
         width: f32,
         height: f32,
@@ -502,20 +503,17 @@ impl<'a> Screen<'a> {
             .min(hud_scale(viewport))
     }
 
-    fn place(&mut self, node: UiNodeHandle, [x, y, w, h]: [f32; 4], style: StylePatch) {
-        let node = node
-            .style(self.ui, style)
-            .margin(
-                self.ui,
-                EdgeInsets {
-                    left: self.origin.0 + x * self.scale,
-                    top: self.origin.1 + y * self.scale,
-                    ..EdgeInsets::ZERO
-                },
-            )
-            .width(self.ui, UiLength::Px(w * self.scale))
-            .height(self.ui, UiLength::Px(h * self.scale));
-        self.root.child(self.ui, node);
+    fn place(&mut self, element: Element, [x, y, w, h]: [f32; 4], style: StylePatch) {
+        let element = element
+            .style(style)
+            .margin(EdgeInsets {
+                left: self.origin.0 + x * self.scale,
+                top: self.origin.1 + y * self.scale,
+                ..EdgeInsets::ZERO
+            })
+            .width(UiLength::Px(w * self.scale))
+            .height(UiLength::Px(h * self.scale));
+        self.elements.push(element);
     }
 
     /// The panel behind a whole dialog of `width` by `height`, with a thin border.
@@ -526,9 +524,8 @@ impl<'a> Screen<'a> {
     }
 
     pub(super) fn panel(&mut self, rect: [f32; 4], color: UiColor) {
-        let node = self.ui.sized_box();
         self.place(
-            node,
+            sized_box(),
             rect,
             StylePatch {
                 background: Some(color),
@@ -545,10 +542,9 @@ impl<'a> Screen<'a> {
 
     /// A border `width` wide around `rect`.
     fn thick_outline(&mut self, rect: [f32; 4], color: UiColor, width: f32) {
-        let node = self.ui.sized_box();
         let border = self.border(color, width);
         self.place(
-            node,
+            sized_box(),
             rect,
             StylePatch {
                 border: Some(border),
@@ -591,9 +587,9 @@ impl<'a> Screen<'a> {
         style: TextStyle,
         align: Align,
     ) {
-        let (node, size) = self.fitted(rect, &text.into(), style, align);
+        let (line, size) = self.fitted(rect, &text.into(), style, align);
         self.place(
-            node,
+            line,
             rect,
             StylePatch {
                 text_color: Some(style.color),
@@ -604,23 +600,17 @@ impl<'a> Screen<'a> {
         );
     }
 
-    /// A node with `text` in `style`, small enough for `rect`, and its font size in points.
-    fn fitted(
-        &mut self,
-        rect: [f32; 4],
-        text: &str,
-        style: TextStyle,
-        align: Align,
-    ) -> (UiNodeHandle, f32) {
+    /// An element with `text` in `style`, small enough for `rect`, and its font size in points.
+    fn fitted(&self, rect: [f32; 4], text: &str, style: TextStyle, align: Align) -> (Element, f32) {
         let [_, _, width, height] = rect;
         let room = UiSize::new(width * self.scale, height * self.scale);
         let fitted = line::fit(self.ui, style.font, style.size * self.scale, text, room);
-        let node = self.ui.alloc_node(Line {
+        let line = Element::new(Line {
             font: style.font,
             lines: fitted.lines,
             align,
         });
-        (node, fitted.size)
+        (line, fitted.size)
     }
 
     /// The image `texture` stretched over `rect` in its own colors. It lets clicks
@@ -632,9 +622,8 @@ impl<'a> Screen<'a> {
     /// The image `texture` stretched over `rect` and tinted `tint`, which colors a white
     /// icon. It lets clicks through to whatever is under it.
     fn image(&mut self, rect: UiRect, texture: &str, tint: UiColor) {
-        let node = self.ui.image(texture);
         self.place(
-            node,
+            image(texture),
             corners(rect),
             StylePatch {
                 text_color: Some(tint),
@@ -648,7 +637,6 @@ impl<'a> Screen<'a> {
     /// `id`, or is drawn disabled without one, and is outlined in the accent color while
     /// `selected`.
     pub(super) fn tile(&mut self, rect: UiRect, id: Option<&str>, selected: bool) {
-        let node = self.ui.sized_box();
         let role = ButtonRole::Choice { chosen: selected };
         let look = ButtonLook::resting(role, id.is_some());
         let width = if selected {
@@ -657,7 +645,8 @@ impl<'a> Screen<'a> {
             style::BORDER_WIDTH
         };
         let hover = self.patch(&ButtonLook::hovered(role), style::BORDER_WIDTH);
-        self.clickable(node, corners(rect), id, self.patch(&look, width), hover);
+        let look = self.patch(&look, width);
+        self.clickable(sized_box(), corners(rect), id, look, hover);
     }
 
     /// A button with `label` in its middle, in the look of its `role`. It takes clicks as
@@ -671,7 +660,7 @@ impl<'a> Screen<'a> {
     ) {
         let [left, top, width, height] = rect;
         let inner = [left, top, width - 2.0 * BUTTON_INSET, height];
-        let (node, size) = self.fitted(inner, label, LABEL, Align::Centre);
+        let (line, size) = self.fitted(inner, label, LABEL, Align::Centre);
         let look = ButtonLook::resting(role, id.is_some());
         let sized = |look: StylePatch| StylePatch {
             font_size: Some(size),
@@ -679,12 +668,11 @@ impl<'a> Screen<'a> {
         };
         let resting = sized(self.patch(&look, style::BORDER_WIDTH));
         let hover = sized(self.patch(&ButtonLook::hovered(role), style::BORDER_WIDTH));
-        self.clickable(node, rect, id, resting, hover);
+        self.clickable(line, rect, id, resting, hover);
     }
 
     /// A single-line text field over `rect`, in the look of a button.
     pub(super) fn text_field(&mut self, rect: [f32; 4], field: TextField) {
-        let node = self.ui.build(field.font(NOTE.font));
         let look = ButtonLook::resting(ButtonRole::Choice { chosen: false }, true);
         let inset = EdgeInsets::symmetric(TEXT_FIELD_INSET * self.scale, 0.0);
         let patch = StylePatch {
@@ -692,7 +680,7 @@ impl<'a> Screen<'a> {
             radius: Some(CornerRadius::all(0.0)),
             ..self.patch(&look, style::BORDER_WIDTH)
         };
-        self.place(node, rect, patch);
+        self.place(field.font(NOTE.font).build(), rect, patch);
     }
 
     /// An area at `rect` over what `draw` draws, `height` high, in units from the area's top
@@ -709,10 +697,8 @@ impl<'a> Screen<'a> {
         let whole = UiRect::from_min_size(UiPoint::ZERO, size);
         let mut content = Screen::new(self.ui, whole, (0.0, 0.0), self.scale);
         draw(&mut content);
-        let content = content.root;
-        let node = self.ui.build(area.bar_width(bar_width * self.scale));
-        let node = node.child(self.ui, content);
-        self.place(node, rect, StylePatch::default());
+        let area = area.bar_width(bar_width * self.scale).build();
+        self.place(area.child(content.build()), rect, StylePatch::default());
     }
 
     /// The style of a button with `look` and a border `width` wide.
@@ -726,32 +712,29 @@ impl<'a> Screen<'a> {
         }
     }
 
-    /// Places `node` drawn as `look`, taking clicks as `id` and drawn as `hover` under the
+    /// Places `element` drawn as `look`, taking clicks as `id` and drawn as `hover` under the
     /// pointer, or taking none without an `id`.
     fn clickable(
         &mut self,
-        node: UiNodeHandle,
+        element: Element,
         rect: [f32; 4],
         id: Option<&str>,
         look: StylePatch,
         hover: StylePatch,
     ) {
-        let (node, events) = match id {
-            Some(id) => {
-                let node = node.id(self.ui, id).hover_style(self.ui, hover);
-                (node, PointerEvents::Auto)
-            }
-            None => (node, PointerEvents::None),
+        let (element, events) = match id {
+            Some(id) => (element.id(id).hover_style(hover), PointerEvents::Auto),
+            None => (element, PointerEvents::None),
         };
         let look = StylePatch {
             pointer_events: Some(events),
             ..look
         };
-        self.place(node, rect, look);
+        self.place(element, rect, look);
     }
 }
 
-/// A rect in the `[x, y, width, height]` form [`Screen`] places nodes with.
+/// A rect in the `[x, y, width, height]` form [`Screen`] places elements with.
 fn corners(rect: UiRect) -> [f32; 4] {
     [rect.min.x, rect.min.y, rect.width(), rect.height()]
 }

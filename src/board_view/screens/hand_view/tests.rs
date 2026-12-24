@@ -49,10 +49,9 @@ fn drawn_sizes(viewport: UiRect, count: usize) -> Vec<UiSize> {
             opacity: 1.0,
         })
         .collect();
-    let mut ui = UiArena::default();
-    let root = hand(&mut ui, viewport, &cards);
+    let root = hand(viewport, &cards);
     let input = UiInput::default();
-    let frame = UiRuntime::default().frame(&ui, root, viewport, input, &Theme::default());
+    let frame = UiRuntime::default().frame(&root, viewport, input, &Theme::default());
     let size = |command| match command {
         PaintCommand::Image { rect, .. } => Some(rect.size()),
         _ => None,

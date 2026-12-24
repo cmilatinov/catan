@@ -1,4 +1,4 @@
-use calyx_engine::ui::UiArena;
+use calyx_engine::ui::UiContext;
 
 use super::super::line;
 use super::*;
@@ -6,7 +6,7 @@ use crate::board_view::test_games::{after_setup, after_setup_with_long_names, pl
 
 /// How wide `text` is as a label, in HUD units.
 fn label_width(text: &str) -> f32 {
-    let size = UiArena::default().measure_text(LABEL.font, LABEL.size, text);
+    let size = UiContext::default().measure_text(LABEL.font, LABEL.size, text);
     size.width
 }
 
@@ -228,7 +228,7 @@ fn an_own_screen_shows_its_players_hand_on_every_turn() {
 
 #[test]
 fn every_prompt_shows_whole_in_its_box() {
-    let ui = UiArena::default();
+    let ui = UiContext::default();
     let room = UiSize::new(PROMPT_MAX_WIDTH - 2.0 * PROMPT_PADDING, PROMPT_HEIGHT);
     let fits = |prompt: &str| {
         let fitted = line::fit(&ui, LABEL.font, LABEL.size, prompt, room);

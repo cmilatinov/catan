@@ -4,7 +4,7 @@
 //! who must discard after a 7 gets the same button and prompt for it, whoever's turn it is.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
+use calyx_engine::ui::{Element, UiContext, UiPoint, UiRect, UiSize};
 
 use crate::rules::{Dice, GameState, Phase, PlayerId, Resource, RobberStep, SetupStep};
 
@@ -240,12 +240,12 @@ impl TurnView<'_> {
 /// The phase button and the prompt line, which names who an online game waits for while the
 /// player at the screen can only watch. Without `enabled` the button takes no clicks.
 pub(super) fn controls(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     turn: TurnView,
     enabled: bool,
-) -> UiNodeHandle {
+) -> Element {
     let mut screen = Screen::new(ui, viewport, (0.0, 0.0), hud_scale(viewport));
     let button = phase_button(state, turn.tumbling);
     let id = button.id().filter(|_| enabled);
@@ -267,7 +267,7 @@ pub(super) fn controls(
     } else {
         screen.hint_box(corner, &[MOVE_VIEW_HINT, ROTATE_VIEW_HINT]);
     }
-    screen.root
+    screen.build()
 }
 
 fn sort_button(screen: &mut Screen<'_>, viewport: UiRect) {
@@ -312,11 +312,7 @@ impl OwedDiscard {
 
 /// The controls of a player who picks a discard from their hand: the phase button submits
 /// it, the prompt line says how many cards, and the bottom left explains the mouse.
-pub(super) fn discard_controls(
-    ui: &mut UiArena,
-    viewport: UiRect,
-    discard: &OwedDiscard,
-) -> UiNodeHandle {
+pub(super) fn discard_controls(ui: &UiContext, viewport: UiRect, discard: &OwedDiscard) -> Element {
     let mut screen = Screen::new(ui, viewport, (0.0, 0.0), hud_scale(viewport));
     let button = phase_rect(viewport);
     let id = discard.confirm.as_deref();
@@ -326,7 +322,7 @@ pub(super) fn discard_controls(
     sort_button(&mut screen, viewport);
     let hints = [DISCARD_HINT, MOVE_VIEW_HINT, ROTATE_VIEW_HINT];
     screen.hint_box(hint_corner(viewport), &hints);
-    screen.root
+    screen.build()
 }
 
 /// Draws `prompt` above the phase button.

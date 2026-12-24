@@ -1,7 +1,7 @@
 //! The local game's setup: 2 to 4 players, each with a typed name and a color.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{TextField, UiArena, UiNodeHandle, UiPoint, UiRect};
+use calyx_engine::ui::{Element, TextField, UiContext, UiPoint, UiRect};
 
 use crate::online::NAME_MAX_CHARS;
 use crate::rules::game::{MAX_PLAYERS, MIN_PLAYERS};
@@ -136,7 +136,7 @@ impl Setup {
     }
 
     /// The setup of a game on a map in `style`, which lies on the table.
-    pub(super) fn hud(&self, ui: &mut UiArena, viewport: UiRect, style: MapStyle) -> UiNodeHandle {
+    pub(super) fn hud(&self, ui: &UiContext, viewport: UiRect, style: MapStyle) -> Element {
         let map = ROWS_TOP + ROW_STEP * self.playing as f32 + 6.0;
         let footer = map + MAP_ROW_HEIGHT + 18.0;
         let height = footer + BUTTON_HEIGHT + DIALOG_PADDING;
@@ -159,7 +159,7 @@ impl Setup {
         }
         map_row(&mut screen, map, WIDTH, style);
         self.footer(&mut screen, footer);
-        screen.root
+        screen.build()
     }
 
     /// One player's line from `top`: the name field and a swatch per color, dimmed where

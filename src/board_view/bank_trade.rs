@@ -9,7 +9,7 @@
 //! the dialog stays open after a trade so the player can trade again.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
+use calyx_engine::ui::{Element, UiContext, UiPoint, UiRect};
 
 use crate::rules::game::BANK_RATIO;
 use crate::rules::{Action, Event, GameState, Phase, Rejection, Resource, ResourceCounts};
@@ -286,10 +286,10 @@ impl BankDialog {
 
     pub(super) fn hud(
         &self,
-        ui: &mut UiArena,
+        ui: &UiContext,
         viewport: UiRect,
         state: &GameState,
-    ) -> Option<UiNodeHandle> {
+    ) -> Option<Element> {
         match self {
             Self::Open(draft) if state.phase() == Phase::Main => {
                 Some(dialog_view(ui, viewport, state, draft))
@@ -299,12 +299,7 @@ impl BankDialog {
     }
 }
 
-fn dialog_view(
-    ui: &mut UiArena,
-    viewport: UiRect,
-    state: &GameState,
-    draft: &BankDraft,
-) -> UiNodeHandle {
+fn dialog_view(ui: &UiContext, viewport: UiRect, state: &GameState, draft: &BankDraft) -> Element {
     let mut screen = trade_screen(ui, viewport, state, HEIGHT);
     let player = state.active_player();
     let title = format!("{} trades with the bank", player_label(state, player));
@@ -318,7 +313,7 @@ fn dialog_view(
     give_row(&mut screen, state, draft);
     receive_row(&mut screen, state, draft);
     footer(&mut screen, state, draft);
-    screen.root
+    screen.build()
 }
 
 /// The give row, counting the cards picked, with each resource's ratio under its card. A

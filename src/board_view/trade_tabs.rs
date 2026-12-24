@@ -2,7 +2,7 @@
 //! lowers a count, and the Players and Bank tabs that switch between them.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{UiArena, UiPoint, UiRect, UiSize};
+use calyx_engine::ui::{UiContext, UiPoint, UiRect, UiSize};
 
 use crate::rules::{GameState, Resource};
 
@@ -55,7 +55,7 @@ pub(super) fn leftmost_edge(viewport: UiRect, state: &GameState) -> f32 {
 
 /// The framed screen of a trade dialog `height` high.
 pub(super) fn trade_screen<'a>(
-    ui: &'a mut UiArena,
+    ui: &'a UiContext,
     viewport: UiRect,
     state: &GameState,
     height: f32,

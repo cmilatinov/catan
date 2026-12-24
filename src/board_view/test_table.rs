@@ -15,7 +15,7 @@ use calyx_engine::test_support::{
     test_registries, test_registries_with_assets, HeadlessSceneRunner, SceneBuilder, TestAssets,
 };
 use calyx_engine::ui::{
-    PaintCommand, Theme, UiArena, UiFrame, UiInput, UiPoint, UiRect, UiRuntime, UiSize,
+    PaintCommand, Theme, UiContext, UiFrame, UiInput, UiPoint, UiRect, UiRuntime, UiSize,
 };
 use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
 use nalgebra::UnitQuaternion;
@@ -167,10 +167,10 @@ impl Table {
     /// The HUD on the runner's screen.
     fn hud(&self) -> Option<UiFrame> {
         let viewport = UiRect::from_min_size(UiPoint::new(0.0, 0.0), UiSize::new(1280.0, 720.0));
-        let mut ui = UiArena::default();
-        let root = self.runner.scene().build_hud(&mut ui, viewport)?;
+        let ui = UiContext::default();
+        let root = self.runner.scene().build_hud(&ui, viewport)?;
         let input = UiInput::default();
-        Some(UiRuntime::default().frame(&ui, root, viewport, input, &Theme::default()))
+        Some(UiRuntime::default().frame(&root, viewport, input, &Theme::default()))
     }
 
     /// Every line of text the HUD shows.
