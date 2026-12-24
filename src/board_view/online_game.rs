@@ -204,6 +204,19 @@ impl OnlineGame {
         session.is_some_and(|session| session.ending().is_none() && session.match_state().is_some())
     }
 
+    /// Whether this machine is in the Steam `lobby` or on its way there. A session that is over
+    /// does not count.
+    pub(super) fn in_steam_lobby(&self, lobby: LobbyId) -> bool {
+        let goes_on = |session: &OnlineSession| session.ending().is_none();
+        let joins = match &self.opening {
+            Some(Opening::JoinSteam { request }) => request.lobby == lobby,
+            _ => false,
+        };
+        self.problem.is_none()
+            && self.session.as_ref().is_some_and(goes_on)
+            && (joins || self.steam_lobby == Some(lobby))
+    }
+
     /// Whether this machine hosts the online game.
     pub(super) fn is_host(&self) -> bool {
         self.session.as_ref().is_some_and(OnlineSession::is_host)
@@ -273,19 +286,29 @@ impl OnlineGame {
                 stop: Stop::Over,
             });
         }
-        paused_note(game?, &session.dropped())
+        let over_steam = matches!(
+            self.opening,
+            Some(Opening::HostSteam | Opening::JoinSteam { .. })
+        );
+        paused_note(game?, &session.dropped(), over_steam)
     }
 }
 
-/// Names the `dropped` players the game waits for, if any.
-fn paused_note(game: &GameState, dropped: &[PlayerId]) -> Option<OnlineNote> {
+/// Names the `dropped` players the game waits for, if any, and how they come back to a game
+/// `over_steam`.
+fn paused_note(game: &GameState, dropped: &[PlayerId], over_steam: bool) -> Option<OnlineNote> {
     let names: Vec<_> = dropped
         .iter()
         .map(|&player| player_label(game, player))
         .collect();
-    (!names.is_empty()).then(|| OnlineNote {
+    let names = names.join(", ");
+    (!dropped.is_empty()).then(|| OnlineNote {
         title: "Game paused",
-        line: format!("Waiting for {} to rejoin", names.join(", ")),
+        line: if over_steam {
+            format!("Waiting for {names}, who can rejoin through Steam")
+        } else {
+            format!("Waiting for {names} to rejoin")
+        },
         stop: Stop::Paused,
     })
 }

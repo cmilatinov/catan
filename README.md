@@ -104,8 +104,13 @@ in an online game needs the same build.
 
 Play with Steam friends on the main menu opens a lobby for up to four, without a form. Invite
 friends opens Steam's invite dialog. A friend who accepts, or uses Join Game in their Steam
-friends list, joins the lobby at once from the main menu, its forms or the local setup. They must
-have Catan open first, and need no address or open port. Everyone plays under their Steam name.
+friends list, joins the lobby at once from the main menu, its forms or the local setup. In a lobby
+or a game, Catan first asks whether to leave it. They must have Catan open first, and need no
+address or open port. Everyone plays under their Steam name.
+
+A player who drops pauses the game for everyone, and Join Game on a friend in it takes their seat
+back. A friend without a seat cannot join a started game. When the host leaves, the game ends for
+everyone.
 
 Steam must run before Catan starts, and without it the entry is greyed out. `steam_app_id` in
 `project.toml` is 480, Valve's test ID, so Steam shows its name and not Catan's. Remove

@@ -35,6 +35,9 @@ mod chat;
 mod chat_flow_tests;
 mod development;
 mod dice_view;
+mod friend_invite;
+#[cfg(test)]
+mod friend_invite_flow_tests;
 mod front;
 #[cfg(test)]
 mod front_flow_tests;
@@ -82,7 +85,8 @@ use card_drag::{CardDrag, Release};
 use chat::Chat;
 use development::{CardPlay, DevelopmentDialog};
 use dice_view::DiceView;
-use front::{FrontCommand, FrontScreen, LobbyCommand};
+use friend_invite::Answer;
+use front::{FrontCommand, FrontScreen, LobbyCommand, LobbyView};
 use game_menu::{GameMenu, MenuCommand};
 use gamepad::{MenuInput, Selection};
 use hand::{CardFace, CardId, HandLayout, HeldCard};
@@ -149,6 +153,10 @@ pub struct BoardController {
     #[serde(skip)]
     #[reflect_skip]
     menu: GameMenu,
+    /// The Steam friend's lobby the player is asked about: whether to leave this game for it.
+    #[serde(skip)]
+    #[reflect_skip]
+    invite: Option<JoinRequest>,
 }
 
 /// The map of the next game without pieces, which the game is then played on.
@@ -737,27 +745,11 @@ impl ComponentHud for BoardController {
         // window in the editor.
         let viewport = UiRect::from_min_size(UiPoint::ZERO, viewport.size());
         this.read(ctx.scene, |controller| {
-            if let Some(screen) = controller.menu_screen(ui, viewport) {
-                return screen;
-            }
-            let note = controller.online_note();
-            let screen = match &controller.session {
-                None => Upcoming::hud(ui, viewport),
-                Some(session) => match session.state.phase() {
-                    Phase::GameOver { winner } => {
-                        let played = session.played.shown();
-                        let (state, chat) = (&session.state, &session.chat);
-                        screens::win(ui, viewport, state, session.seat, winner, played, chat)
-                    }
-                    _ => session.play_screen(ui, viewport, ctx.scene),
-                },
-            };
-            let screen = match note {
-                Some(note) => screens::paused(ui, viewport, screen, &note),
-                None => screen,
-            };
-            match controller.open_game_menu(ui, viewport) {
-                Some(menu) => stack().children([screen, menu]),
+            let screen = controller
+                .menu_screen(ui, viewport)
+                .unwrap_or_else(|| controller.game_screen(ui, viewport, ctx.scene));
+            match controller.invite_question(ui, viewport) {
+                Some(question) => stack().children([screen, question]),
                 None => screen,
             }
         })
@@ -795,32 +787,23 @@ impl BoardController {
         input: &Input,
     ) {
         self.update_online(ctx, resources);
-        self.update_steam(resources);
         let menu_input = MenuInput {
             input,
             pressed: self.update_selection(resources, input),
         };
         let paused = self.online_note().is_some();
-        if paused && menu_input.clicked(LEAVE_ONLINE) {
-            return self.close_game(ctx, &mut resources.network);
-        }
-        let menu_was_open = self.menu.is_open();
-        match self.menu.update(&menu_input, self.in_play()) {
-            Some(MenuCommand::Leave) => return self.close_game(ctx, &mut resources.network),
-            Some(MenuCommand::Quit) => {
-                // The others hear of it here, before the program closes.
-                self.close_game(ctx, &mut resources.network);
-                return resources.host_commands.push(HostCommand::Quit);
+        // The question takes all input, also the press that answers it.
+        let asked = self.invite.is_some();
+        if asked {
+            match friend_invite::answer(&menu_input) {
+                Some(Answer::Join) => return self.accept_invite(ctx, resources),
+                Some(Answer::Stay) => self.invite = None,
+                None => {}
             }
-            None => {}
+        } else if self.update_game_menu(ctx, resources, &menu_input) {
+            return;
         }
-        if self.menu.is_open() && !menu_was_open {
-            self.selection
-                .opened_on(game_menu::RESUME, input, &mut resources.input);
-            if let Some(session) = &mut self.session {
-                session.chat.close();
-            }
-        }
+        let covered = asked || self.menu.is_open();
         if self.session.is_none() {
             self.ensure_backdrop(ctx);
         }
@@ -830,8 +813,10 @@ impl BoardController {
             rig.drifting = drifting;
             rig.aside = if drifting { MENU_BOARD_ASIDE } else { 0.0 };
         });
-        if !self.menu.is_open() {
+        if !covered {
             self.update_chat(resources, input);
+        } else if let Some(session) = &mut self.session {
+            session.chat.close();
         }
         let seconds = resources.time.delta_time;
         match self.session.as_ref().map(|session| session.state.phase()) {
@@ -847,10 +832,39 @@ impl BoardController {
                 }
             }
             Some(_) => {
-                let takes_input = !paused && !self.menu.is_open();
-                self.play(ctx, input, takes_input, seconds);
+                self.play(ctx, input, !paused && !covered, seconds);
             }
         }
+        // Last, so the question is on the screen before a press can answer it.
+        self.update_steam(ctx, resources);
+    }
+
+    /// The button on the note over a stopped game and the menu over a running one. Returns
+    /// whether the player left.
+    fn update_game_menu(
+        &mut self,
+        ctx: &mut ComponentEventContext<'_>,
+        resources: &mut Resources,
+        input: &MenuInput<'_>,
+    ) -> bool {
+        if self.online_note().is_some() && input.clicked(LEAVE_ONLINE) {
+            self.close_game(ctx, &mut resources.network);
+            return true;
+        }
+        let menu_was_open = self.menu.is_open();
+        if let Some(command) = self.menu.update(input, self.in_play()) {
+            // The others hear of it here, before the program closes.
+            self.close_game(ctx, &mut resources.network);
+            if command == MenuCommand::Quit {
+                resources.host_commands.push(HostCommand::Quit);
+            }
+            return true;
+        }
+        if self.menu.is_open() && !menu_was_open {
+            self.selection
+                .opened_on(game_menu::RESUME, input.input, &mut resources.input);
+        }
+        false
     }
 
     /// The menu that fills the screen, if one does: the end of an online game, the lobby or a
@@ -872,6 +886,39 @@ impl BoardController {
         })
     }
 
+    /// The game on the table or on its way there, under what stops it and its menu.
+    fn game_screen(&self, ui: &UiContext, viewport: UiRect, scene: &Scene) -> Element {
+        let screen = match &self.session {
+            None => Upcoming::hud(ui, viewport),
+            Some(session) => match session.state.phase() {
+                Phase::GameOver { winner } => {
+                    let played = session.played.shown();
+                    let (state, chat) = (&session.state, &session.chat);
+                    screens::win(ui, viewport, state, session.seat, winner, played, chat)
+                }
+                _ => session.play_screen(ui, viewport, scene),
+            },
+        };
+        let screen = match self.online_note() {
+            Some(note) => screens::paused(ui, viewport, screen, &note),
+            None => screen,
+        };
+        match self.open_game_menu(ui, viewport) {
+            Some(menu) => stack().children([screen, menu]),
+            None => screen,
+        }
+    }
+
+    /// The question whether to leave for a Steam friend's game, while it is open.
+    fn invite_question(&self, ui: &UiContext, viewport: UiRect) -> Option<Element> {
+        let friend = &self.invite.as_ref()?.friend_name;
+        let costs = match self.leaving_costs() {
+            Some(costs) => format!("If you leave, {costs}."),
+            None => "This game is already over.".to_owned(),
+        };
+        Some(friend_invite::hud(ui, viewport, friend, &costs))
+    }
+
     /// The menu over the game on the table, while it is open.
     fn open_game_menu(&self, ui: &UiContext, viewport: UiRect) -> Option<Element> {
         let session = self.session.as_ref()?;
@@ -884,7 +931,8 @@ impl BoardController {
         let mut selection = std::mem::take(&mut self.selection);
         let seconds = resources.time.delta_time;
         let menu = |ui: &UiContext, viewport: UiRect| {
-            self.menu_screen(ui, viewport)
+            self.invite_question(ui, viewport)
+                .or_else(|| self.menu_screen(ui, viewport))
                 .or_else(|| self.open_game_menu(ui, viewport))
         };
         let pressed = selection.update(input, &mut resources.input, seconds, menu);
@@ -942,26 +990,73 @@ impl BoardController {
     }
 
     /// Takes the player's name and a join request from Steam.
-    fn update_steam(&mut self, resources: &mut Resources) {
+    fn update_steam(&mut self, ctx: &mut ComponentEventContext<'_>, resources: &mut Resources) {
         let steam = &mut resources.steam;
         if self.front.steam_name.is_none() {
             self.front.steam_name = steam.player_name();
         }
         if let Some(request) = steam.take_join_request() {
-            self.join_friend(request, &mut resources.network, steam);
+            self.take_request(ctx, request, &mut resources.network, steam);
         }
     }
 
-    /// Joins the friend's lobby of `request` from the menu, its forms or the local setup. A
-    /// lobby or a game goes on instead, and the request is dropped.
-    fn join_friend(&mut self, request: JoinRequest, network: &mut Network, steam: &mut Steam) {
-        let playing = self.session.is_some() || self.starting();
-        if playing || self.online.lobby().is_some() || self.online_note().is_some() {
-            eprintln!("Catan ignored a Steam join request during a lobby or a game");
-            return;
+    /// Joins the friend's lobby of `request`, or first asks a player who would leave a lobby or
+    /// a game for it. The newest request counts, and one for the lobby this machine is in asks
+    /// for nothing.
+    fn take_request(
+        &mut self,
+        ctx: &mut ComponentEventContext<'_>,
+        request: JoinRequest,
+        network: &mut Network,
+        steam: &mut Steam,
+    ) {
+        if self.online.in_steam_lobby(request.lobby) {
+            self.invite = None;
+        } else if self.invite.is_some() || self.leaving_costs().is_some() {
+            self.invite = Some(request);
+        } else {
+            self.join_friend(ctx, request, network, steam);
         }
+    }
+
+    /// Leaves for the friend's game the player was asked about.
+    fn accept_invite(&mut self, ctx: &mut ComponentEventContext<'_>, resources: &mut Resources) {
+        if let Some(request) = self.invite.take() {
+            self.join_friend(ctx, request, &mut resources.network, &mut resources.steam);
+        }
+    }
+
+    /// Leaves whatever is open at this machine and joins the friend's lobby of `request`.
+    fn join_friend(
+        &mut self,
+        ctx: &mut ComponentEventContext<'_>,
+        request: JoinRequest,
+        network: &mut Network,
+        steam: &mut Steam,
+    ) {
+        self.close_game(ctx, network);
         let launch = self.front.friend_launch(request);
         self.open_online(&launch, network, steam);
+    }
+
+    /// What happens if the player leaves now, or `None` with nothing to lose: before a lobby
+    /// answered, and once a game is over.
+    fn leaving_costs(&self) -> Option<&'static str> {
+        if self.online_over() {
+            return None;
+        }
+        let hosts = self.online.is_host();
+        if let Some(LobbyView::Open { .. }) = self.online.lobby() {
+            return Some(if hosts {
+                "the lobby closes for everyone"
+            } else {
+                "your place in the lobby is free for others"
+            });
+        }
+        let upcoming = self.upcoming.as_ref().map(|upcoming| upcoming.seat);
+        let session = self.session.as_ref().filter(|_| self.in_play());
+        let seat = session.map(|session| session.seat).or(upcoming)?;
+        Some(game_menu::leaving_costs(seat, hosts))
     }
 
     /// Opens or joins a lobby, or returns to where it was asked for with what went wrong.
@@ -1172,11 +1267,15 @@ impl BoardController {
 
     /// Whether a game is on the table that has no winner yet and may go on.
     fn in_play(&self) -> bool {
-        let over = |note: online_game::OnlineNote| note.stop == Stop::Over;
         self.session.as_ref().is_some_and(|session| {
-            !matches!(session.state.phase(), Phase::GameOver { .. })
-                && !self.online_note().is_some_and(over)
+            !matches!(session.state.phase(), Phase::GameOver { .. }) && !self.online_over()
         })
+    }
+
+    /// Whether the online game ended without a winner.
+    fn online_over(&self) -> bool {
+        self.online_note()
+            .is_some_and(|note| note.stop == Stop::Over)
     }
 
     /// Ends the game on this machine and returns to the screen it started from: the

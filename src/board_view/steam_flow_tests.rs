@@ -15,33 +15,35 @@ use crate::rules::{MapChoice, PlayerColor, Seed};
 
 /// How long a test waits for the tables to reach a state before it fails.
 const PATIENCE: Duration = Duration::from_secs(20);
+/// The lobby of the player called Ann.
+pub(super) const LOBBY: LobbyId = LobbyId(7);
 const STEAM_ENTRY: &str = "menu-steam-friends";
 const INVITE: &str = "lobby-invite";
 const NO_STEAM: &str = "Start Steam, then restart Catan";
 /// What a table says when it tried to reach Steam, which no test has.
-const TRIED: &str = "Could not play over Steam: Steam is unavailable.";
+pub(super) const TRIED: &str = "Could not play over Steam: Steam is unavailable.";
 const LOBBY_UNREACHABLE: &str = "Could not join the lobby. It may be full, closed or out of reach.";
 
 /// Whether `table` shows `text`, over as many lines as it takes.
-fn shows(table: &Table, text: &str) -> bool {
+pub(super) fn shows(table: &Table, text: &str) -> bool {
     table.texts().join(" ").contains(text)
 }
 
-fn on_the_menu(table: &Table) -> bool {
+pub(super) fn on_the_menu(table: &Table) -> bool {
     table.centre_of("menu-quit").is_some()
 }
 
-fn joining() -> Opening {
+pub(super) fn joining() -> Opening {
     Opening::JoinSteam {
         request: JoinRequest {
-            lobby: LobbyId(7),
+            lobby: LOBBY,
             friend_name: "Ann".to_owned(),
         },
     }
 }
 
 /// Opens the lobby of a player called Ann at `table`. Steam has yet to open it.
-fn host(table: &mut Table) {
+pub(super) fn host(table: &mut Table) {
     let mut network = Network::default();
     network.host("127.0.0.1:0".parse().unwrap()).unwrap();
     let session = OnlineSession::steam_host("Ann".to_owned(), MapChoice::random(Seed(7)));
@@ -50,7 +52,7 @@ fn host(table: &mut Table) {
 }
 
 /// Has a friend called `name` join the lobby of `host` at `table`.
-fn join(table: &mut Table, host: &Table, name: &str) {
+pub(super) fn join(table: &mut Table, host: &Table, name: &str) {
     let mut network = Network::default();
     let address = host.network().host_addr().expect("the lobby is open");
     network.connect(address).unwrap();
@@ -62,7 +64,7 @@ fn join(table: &mut Table, host: &Table, name: &str) {
     table.step();
 }
 
-fn lobby_names(table: &Table) -> Vec<String> {
+pub(super) fn lobby_names(table: &Table) -> Vec<String> {
     match table.read(|board| board.online.lobby()) {
         Some(LobbyView::Open { players, .. }) => players.into_iter().map(|p| p.name).collect(),
         _ => Vec::new(),
@@ -70,7 +72,7 @@ fn lobby_names(table: &Table) -> Vec<String> {
 }
 
 /// Steps every table until `reached` holds.
-fn step_until(tables: &mut [Table], reached: impl Fn(&[Table]) -> bool) {
+pub(super) fn step_until(tables: &mut [Table], reached: impl Fn(&[Table]) -> bool) {
     let start = Instant::now();
     while !reached(tables) {
         assert!(start.elapsed() < PATIENCE, "the tables never got there");
@@ -82,7 +84,7 @@ fn step_until(tables: &mut [Table], reached: impl Fn(&[Table]) -> bool) {
 }
 
 /// A network that just lost its session before it had one, as when Steam's lobby fails.
-fn lost_network() -> Network {
+pub(super) fn lost_network() -> Network {
     let silent = UdpSocket::bind("127.0.0.1:0").unwrap();
     let mut resources = test_game_context().resources;
     resources
@@ -128,32 +130,10 @@ fn an_accepted_invite_joins_at_once_before_a_game() {
             table.click(id);
         }
         assert!(!shows(&table, TRIED));
-        table.accept_invite("Ann");
+        table.accept_invite("Ann", LOBBY);
         assert!(shows(&table, TRIED), "after {clicks:?}");
         assert!(on_the_menu(&table));
     }
-}
-
-#[test]
-fn an_accepted_invite_leaves_a_lobby_and_a_game_alone() {
-    let mut table = Table::with_models();
-    table.start_steam("Ann");
-    host(&mut table);
-    table.accept_invite("Cleo");
-    assert_eq!(lobby_names(&table), ["Ann"]);
-    assert!(table.network().host_addr().is_some());
-    table.click("lobby-leave");
-    assert!(on_the_menu(&table));
-    assert!(!shows(&table, TRIED));
-
-    table.click("menu-local-game");
-    table.click("setup-start");
-    table.accept_invite("Cleo");
-    table.step_until_the_game();
-    let game = table.game();
-    table.accept_invite("Cleo");
-    assert!(game.is_some());
-    assert_eq!(table.game(), game);
 }
 
 #[test]
@@ -163,7 +143,7 @@ fn a_steam_lobby_invites_friends_in_place_of_an_address() {
     assert!(shows(&table, "Invite friends"));
     assert!(!shows(&table, "Friends join at"));
     assert!(table.centre_of(INVITE).is_none(), "Steam has no lobby yet");
-    table.write(|board| board.online.steam_lobby = Some(LobbyId(7)));
+    table.write(|board| board.online.steam_lobby = Some(LOBBY));
     table.step();
     table.click(INVITE);
     assert_eq!(lobby_names(&table), ["Ann"]);

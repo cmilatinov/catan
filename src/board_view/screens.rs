@@ -341,6 +341,21 @@ pub(super) fn paused(
         .children([game, banner])
 }
 
+/// `dialog` over a veil called `id`, which takes every click beside it.
+pub(super) fn veiled(viewport: UiRect, id: &'static str, dialog: Element) -> Element {
+    stack()
+        .id(id)
+        .tab_stop(false)
+        .width(UiLength::Px(viewport.width()))
+        .height(UiLength::Px(viewport.height()))
+        .style(StylePatch {
+            background: Some(PAUSE_VEIL),
+            pointer_events: Some(PointerEvents::Auto),
+            ..Default::default()
+        })
+        .child(dialog)
+}
+
 /// The width of the paused banner's button.
 const LEAVE_WIDTH: f32 = 84.0;
 
