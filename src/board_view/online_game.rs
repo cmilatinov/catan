@@ -14,6 +14,7 @@ use crate::online_session::{
 use crate::rules::{GameState, MapChoice, PlayerColor, PlayerId};
 
 use super::front::{LobbyView, Sharing};
+use super::local_seat::LocalSeat;
 use super::moves::Move;
 use super::screens::player_label;
 
@@ -202,6 +203,11 @@ impl OnlineGame {
     pub(super) fn match_started(&self) -> bool {
         let session = self.session.as_ref();
         session.is_some_and(|session| session.ending().is_none() && session.match_state().is_some())
+    }
+
+    /// This machine's seat in the match, once it started.
+    pub(super) fn seat(&self) -> Option<LocalSeat> {
+        self.session.as_ref()?.seat().map(LocalSeat::Fixed)
     }
 
     /// Whether this machine is in the Steam `lobby` or on its way there. A session that is over

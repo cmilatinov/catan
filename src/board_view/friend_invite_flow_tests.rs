@@ -162,11 +162,46 @@ fn a_game_starts_behind_the_question() {
 }
 
 #[test]
+fn an_invite_in_the_frame_the_host_starts_the_match_asks() {
+    let mut tables = [Table::with_models(), Table::with_models()];
+    host(&mut tables[0]);
+    let [ann, bob] = &mut tables;
+    join(bob, ann, "Bob");
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| lobby_names(table).len() == 2)
+    });
+    let ann = &mut tables[0];
+    // The invite comes before the next frame, which puts the game on its way.
+    ann.write(|board| board.online.start());
+    ann.accept_invite("Cleo", CLEOS_LOBBY);
+    assert!(shows(ann, "If you leave, the game ends for everyone."));
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| table.game().is_some())
+    });
+    assert!(asks(&tables[0]));
+}
+
+#[test]
+fn an_open_question_says_what_leaving_costs_in_the_frame_of_the_start() {
+    let mut tables = [Table::with_models(), Table::with_models()];
+    host(&mut tables[0]);
+    let [ann, bob] = &mut tables;
+    join(bob, ann, "Bob");
+    step_until(&mut tables, |tables| {
+        tables.iter().all(|table| lobby_names(table).len() == 2)
+    });
+    let ann = &mut tables[0];
+    ann.accept_invite("Cleo", CLEOS_LOBBY);
+    ann.write(|board| board.online.start());
+    assert!(shows(ann, "If you leave, the game ends for everyone."));
+}
+
+#[test]
 fn a_game_that_ends_behind_the_question_leaves_it_open() {
     let mut table = local_game();
     table.accept_invite("Cleo", CLEOS_LOBBY);
     put_on_the_table(&mut table, won_game());
-    assert!(shows(&table, "This game is already over."));
+    assert!(shows(&table, "There is nothing left to leave here."));
     table.click(STAY);
     assert!(table.centre_of(CLOSE_GAME).is_some());
     // From the win screen there is nothing to lose.
