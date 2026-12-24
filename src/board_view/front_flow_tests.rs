@@ -9,7 +9,7 @@ use super::online_game::OnlineGame;
 use super::screens::{CLOSE_GAME, LEAVE_ONLINE};
 use super::test_games::won_game;
 use super::test_table::Table;
-use crate::online_session::{Ending, OnlineSession};
+use crate::online_session::{Ending, OnlineSession, Opening};
 use crate::rules::{Action, Board, MapChoice, MapStyle, Phase, PlayerId, Seed, SetupStep};
 
 #[test]
@@ -41,8 +41,8 @@ fn back_returns_to_the_menu_and_quit_closes_the_player() {
     assert_eq!(table.click("menu-quit"), [HostCommand::Quit]);
 }
 
-/// A client's session whose host quit after the client joined its lobby.
-fn left_by_its_host() -> OnlineSession {
+/// A client's session whose host quit after the client joined its lobby, and its opening.
+fn left_by_its_host() -> (OnlineSession, Opening) {
     let (mut hosting, mut joined) = (test_game_context(), test_game_context());
     let address = "127.0.0.1:0".parse().unwrap();
     let network = &mut hosting.resources.network;
@@ -66,16 +66,16 @@ fn left_by_its_host() -> OnlineSession {
         client.update(&mut joined.resources.network, frame);
         std::thread::sleep(frame);
     }
-    client
+    (client, Opening::Join { address })
 }
 
 #[test]
 fn a_client_whose_host_left_reads_it_and_returns_to_the_menu() {
-    let session = left_by_its_host();
+    let (session, opening) = left_by_its_host();
     assert_eq!(session.ending(), Some(Ending::HostLeft));
     let mut table = Table::new();
     table.click("menu-local-game");
-    table.write(|board| board.online = OnlineGame::over(session));
+    table.write(|board| board.online = OnlineGame::over(session, opening));
     table.step();
     assert!(table.centre_of("menu-local-game").is_none());
     table.click(LEAVE_ONLINE);

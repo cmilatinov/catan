@@ -14,7 +14,7 @@ pub struct PeerId(pub u32);
 pub struct AccountId(pub u64);
 
 /// What a transport delivers. The host sees peers and their messages; a client sees the
-/// host's messages and the loss of its connection.
+/// host's messages. Both see the loss of the session.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TransportEvent {
     /// A client connected to the host.
@@ -30,7 +30,8 @@ pub enum TransportEvent {
     },
     /// The host's message reached a client.
     FromHost { message: HostMessage },
-    /// A client lost its connection to the host.
+    /// This machine's session is gone: a client lost its connection to the host, or a host's
+    /// lobby could not be opened.
     HostDisconnected,
 }
 

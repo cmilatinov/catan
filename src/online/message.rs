@@ -51,7 +51,7 @@ pub enum ActionRefusal {
 /// Why a match ended for this machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EndReason {
-    /// The host quit or could no longer be reached.
+    /// The host quit or could no longer be reached. On the host itself, its session is gone.
     HostLeft,
     /// This machine's game could not follow the host's: a start or a sequenced action
     /// its rules refused.

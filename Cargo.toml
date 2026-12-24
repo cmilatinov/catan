@@ -26,7 +26,8 @@ path = "src/game.rs"
 # editor/Cargo.toml takes calyx_editor from the same source, so the editor and
 # the project assembly link one engine build (see calyx-rust
 # docs/design/project/project-assembly.md).
-calyx_engine = { git = "https://github.com/cmilatinov/calyx-rust", branch = "main" }
+# Both turn on the engine's `steam` feature, for the same reason.
+calyx_engine = { git = "https://github.com/cmilatinov/calyx-rust", branch = "main", features = ["steam"] }
 eframe = { version = "0.31.1", features = ["wgpu", "persistence"] }
 egui = "0.31.1"
 nalgebra = "0.33.0"

@@ -6,13 +6,14 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use calyx_engine::net::Network;
+use calyx_engine::steam::{LobbyId, Steam};
 
 use crate::online_session::{
     shared_address, Ending, Launch, OnlineEvent, OnlineSession, OpenError, Opening,
 };
 use crate::rules::{GameState, MapChoice, PlayerColor, PlayerId};
 
-use super::front::LobbyView;
+use super::front::{LobbyView, Sharing};
 use super::moves::Move;
 use super::screens::player_label;
 
@@ -20,8 +21,12 @@ use super::screens::player_label;
 #[derive(Default)]
 pub(super) struct OnlineGame {
     session: Option<OnlineSession>,
-    /// The host's address: the one friends join at on the host, the one joined elsewhere.
-    address: Option<SocketAddr>,
+    /// How the session was opened.
+    opening: Option<Opening>,
+    /// The address friends join at, on a host that opened one.
+    shared: Option<SocketAddr>,
+    /// The Steam lobby of the session, once Steam opened it.
+    pub(super) steam_lobby: Option<LobbyId>,
     /// Whether the environment's launch was already taken up, so leaving its game leads to
     /// the menu.
     launched: bool,
@@ -31,9 +36,9 @@ pub(super) struct OnlineGame {
     problem: Option<String>,
 }
 
-/// A join that got no lobby.
-pub(super) struct JoinFailure {
-    pub(super) address: SocketAddr,
+/// An opening that got no lobby.
+pub(super) struct FailedOpening {
+    pub(super) opening: Opening,
     pub(super) problem: String,
 }
 
@@ -55,11 +60,12 @@ pub(super) enum Stop {
 }
 
 impl OnlineGame {
-    /// The game over `session`, instead of one from the environment.
+    /// The game over `session`, opened as `opening`, instead of one from the environment.
     #[cfg(test)]
-    pub(super) fn over(session: OnlineSession) -> Self {
+    pub(super) fn over(session: OnlineSession, opening: Opening) -> Self {
         Self {
             session: Some(session),
+            opening: Some(opening),
             launched: true,
             ..Self::default()
         }
@@ -81,13 +87,13 @@ impl OnlineGame {
         &mut self,
         launch: &Launch,
         network: &mut Network,
+        steam: &mut Steam,
         map: MapChoice,
     ) -> Result<(), OpenError> {
-        self.session = Some(launch.open(network, map)?);
-        self.address = match launch.opening {
-            Opening::Host { .. } => network.host_addr().map(shared_address),
-            Opening::Join { address } => Some(address),
-        };
+        self.session = Some(launch.open(network, steam, map)?);
+        self.opening = Some(launch.opening.clone());
+        self.shared = network.host_addr().map(shared_address);
+        self.steam_lobby = None;
         self.start_at = launch.start_at;
         Ok(())
     }
@@ -100,6 +106,7 @@ impl OnlineGame {
         };
         let was_over = session.ending().is_some();
         let events = session.update(network, elapsed);
+        self.steam_lobby = self.steam_lobby.or(network.lobby());
         if let (false, Some(ending)) = (was_over, session.ending()) {
             eprintln!("Catan online game over: {ending}");
         }
@@ -159,17 +166,36 @@ impl OnlineGame {
         if session.ending().is_some() || session.match_state().is_some() {
             return None;
         }
-        let address = self.address?;
+        let opening = self.opening.as_ref()?;
         let in_lobby = session.lobby().zip(session.lobby_player());
         let Some(((players, own), map)) = in_lobby.zip(session.lobby_map()) else {
-            return Some(LobbyView::Joining { address });
+            let host = match opening {
+                Opening::Join { address } => address.to_string(),
+                Opening::JoinSteam { request } => request.friend_name.clone(),
+                // A host is in its own lobby from the start.
+                Opening::Host { .. } | Opening::HostSteam => return None,
+            };
+            return Some(LobbyView::Joining { host });
         };
         Some(LobbyView::Open {
             players,
             own,
             style: map.style,
-            shared: session.is_host().then_some(address),
+            sharing: match opening {
+                Opening::Host { .. } => self.shared.map(|address| Sharing::Address { address }),
+                Opening::HostSteam => Some(Sharing::Steam {
+                    open: self.steam_lobby.is_some(),
+                }),
+                Opening::Join { .. } | Opening::JoinSteam { .. } => None,
+            },
         })
+    }
+
+    /// Opens Steam's dialog to invite friends to the lobby.
+    pub(super) fn invite_friends(&self, steam: &Steam) {
+        if let Some(lobby) = self.steam_lobby {
+            steam.open_invite_dialog(lobby);
+        }
     }
 
     /// Whether the players of the lobby started the match and it goes on.
@@ -178,16 +204,21 @@ impl OnlineGame {
         session.is_some_and(|session| session.ending().is_none() && session.match_state().is_some())
     }
 
-    /// Why the join this machine was waiting for failed, once: it leaves no session.
-    pub(super) fn take_join_failure(&mut self, network: &mut Network) -> Option<JoinFailure> {
+    /// Why the lobby this machine was opening or joining never came, once: it leaves no
+    /// session.
+    pub(super) fn take_failed_opening(&mut self, network: &mut Network) -> Option<FailedOpening> {
         let ending = self.session.as_ref()?.ending()?;
-        if !matches!(ending, Ending::Unreachable { .. } | Ending::Refused { .. }) {
-            return None;
+        match ending {
+            Ending::Unreachable { .. }
+            | Ending::LobbyUnreachable
+            | Ending::LobbyNotOpened
+            | Ending::Refused { .. } => {}
+            Ending::HostLeft | Ending::OutOfSync => return None,
         }
-        let address = self.address?;
+        let opening = self.opening.take()?;
         self.leave(network);
-        Some(JoinFailure {
-            address,
+        Some(FailedOpening {
+            opening,
             problem: ending.to_string(),
         })
     }
@@ -208,7 +239,9 @@ impl OnlineGame {
 
     /// Leaves the online game, and returns whether there was one.
     pub(super) fn leave(&mut self, network: &mut Network) -> bool {
-        self.address = None;
+        self.opening = None;
+        self.shared = None;
+        self.steam_lobby = None;
         self.start_at = None;
         let failed = self.problem.take().is_some();
         let Some(session) = self.session.take() else {

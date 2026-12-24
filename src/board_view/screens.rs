@@ -374,6 +374,11 @@ pub(super) fn online_note(ui: &UiContext, viewport: UiRect, note: &OnlineNote) -
     screen.build()
 }
 
+/// How high `text` is in `style` over as many lines as it takes at `width`, in HUD units.
+pub(super) fn text_height(ui: &UiContext, style: TextStyle, text: &str, width: f32) -> f32 {
+    line::height(ui, style.font, style.size, text, width)
+}
+
 /// A dialog that hides every hand until `player` takes the screen and clicks `id`.
 pub(super) fn handover(
     ui: &UiContext,
@@ -385,7 +390,7 @@ pub(super) fn handover(
 ) -> Element {
     let width = 480.0;
     let inner = width - 2.0 * DIALOG_PADDING;
-    let note_height = line::height(ui, NOTE.font, NOTE.size, note, inner).max(24.0);
+    let note_height = text_height(ui, NOTE, note, inner).max(24.0);
     let height = 116.0 + note_height;
     let mut screen = Screen::centered(ui, viewport, width, height);
     screen.frame(width, height);

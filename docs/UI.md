@@ -52,6 +52,9 @@ join them with a middle dot or a dash.
 
 A button takes a role, and the role alone decides its look.
 
+A menu entry that cannot be used now is greyed out, with a note under it that says how to get it.
+A menu entry that failed says why in the same place.
+
 A step that only asks for cards from the player's hand opens no dialog: they click the cards
 in the hand, and the button at the bottom right of the screen submits them. It takes no click
 until the pick is complete, and the prompt line above it says what is asked.
@@ -96,6 +99,9 @@ border on the edge of that frame. The border follows the card at any tilt.
 The map on the table behind the setup and the lobby is the one the game starts on, for every
 player in the lobby, so a map nobody likes is changed before the game and not regretted after.
 Only the host of an online game changes it.
+
+The top of the host's lobby says how friends get in: the address they type, or "Invite friends"
+for a game with Steam friends. The rest of the lobby is the same for both.
 
 ## Panels that stay open
 

@@ -62,13 +62,14 @@ impl Default for OnlineForm {
 }
 
 impl OnlineForm {
-    /// Fills in the form `launch` stands for.
+    /// Fills in the form `launch` stands for. Playing with Steam friends has none.
     pub(super) fn fill(&mut self, launch: &Launch) {
-        self.name.clone_from(&launch.name);
         match launch.opening {
             Opening::Host { address } => self.host_on = address,
             Opening::Join { address } => self.address = address.to_string(),
+            Opening::HostSteam | Opening::JoinSteam { .. } => return,
         }
+        self.name.clone_from(&launch.name);
     }
 
     /// Shows why the attempt failed, and offers it again.

@@ -7,3 +7,5 @@ edition = "2021"
 # Same git source as the crate's calyx_engine, so the editor and the project
 # assembly build one engine in this workspace.
 calyx_editor = { git = "https://github.com/cmilatinov/calyx-rust", branch = "main" }
+# Used only to turn on the engine feature the game uses, so both link one engine build.
+calyx_engine = { git = "https://github.com/cmilatinov/calyx-rust", branch = "main", features = ["steam"] }

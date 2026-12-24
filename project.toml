@@ -2,6 +2,7 @@ name = "catan"
 creation_date = "2026-12-19T00:00:00+00:00"
 startup_scene = "assets/scenes/table.cxscene"
 executable_name = "Catan"
+steam_app_id = 480
 
 [runtime.window]
 title = "Catan"

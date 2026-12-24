@@ -1,7 +1,9 @@
 //! One machine's part in an online game: the engine's network, the match running over it
 //! and the seat this machine plays.
 //!
-//! [`OnlineSession::host`] and [`OnlineSession::join`] open a session; the game then calls
+//! [`OnlineSession::host`] and [`OnlineSession::join`] open a session over an address, and
+//! [`OnlineSession::host_steam`] and [`OnlineSession::join_steam`] one between Steam friends.
+//! The game then calls
 //! [`OnlineSession::update`] once a frame and carries out the [`OnlineEvent`]s it returns.
 //! Actions go out through [`OnlineSession::request`] and come back as events on every
 //! machine, this one included. [`Launch`] opens a session from environment variables.
@@ -12,6 +14,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use calyx_engine::net::Network;
+use calyx_engine::steam::{LobbyId, Steam};
 
 use crate::online::{
     ActionRefusal, Client, EndReason, EngineTransport, Host, JoinRefusal, LobbyPlayer, MatchState,
@@ -49,7 +52,9 @@ enum Machine {
     Host(Host<EngineTransport>),
     Client {
         client: Client<EngineTransport>,
-        address: SocketAddr,
+        /// Where to connect again while the host has not answered, or `None` in a Steam
+        /// session, where the engine tries again by itself.
+        address: Option<SocketAddr>,
     },
 }
 
@@ -83,6 +88,11 @@ pub enum OnlineEvent {
 pub enum Ending {
     /// Nothing answered as a host at `address`.
     Unreachable { address: SocketAddr },
+    /// This machine did not get into the friend's Steam lobby: it was full or gone, or its
+    /// host did not answer. The engine does not say which.
+    LobbyUnreachable,
+    /// Steam could not open this host's lobby.
+    LobbyNotOpened,
     /// The host refused the join.
     Refused { refusal: JoinRefusal },
     /// The host quit or could no longer be reached.
@@ -95,6 +105,11 @@ impl fmt::Display for Ending {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unreachable { address } => write!(f, "Could not reach a host at {address}."),
+            Self::LobbyUnreachable => write!(
+                f,
+                "Could not join the lobby. It may be full, closed or out of reach."
+            ),
+            Self::LobbyNotOpened => write!(f, "Steam could not open a lobby. Try again."),
             Self::Refused { refusal } => match refusal {
                 JoinRefusal::EmptyName => write!(f, "The host needs a name to join."),
                 JoinRefusal::NameTaken => write!(f, "Someone in the lobby already has that name."),
@@ -113,36 +128,40 @@ impl fmt::Display for Ending {
     }
 }
 
-/// Why a session could not be opened: the socket could not be bound.
+/// Why a session could not be opened.
 #[derive(Debug)]
-pub struct OpenError {
-    address: SocketAddr,
-    cause: Box<dyn std::error::Error + Send + Sync>,
+pub enum OpenError {
+    /// The socket could not be bound.
+    Socket {
+        address: SocketAddr,
+        cause: OpenCause,
+    },
+    /// Steam is unavailable or refused.
+    Steam { cause: OpenCause },
 }
 
-impl OpenError {
-    /// Whether another program, such as a second host, already has the port.
-    fn port_in_use(&self) -> bool {
-        // The network boxes a host's socket error once more than a client's.
-        let boxed = self.cause.downcast_ref::<Box<io::Error>>();
-        let error = boxed
-            .map(|error| &**error)
-            .or_else(|| self.cause.downcast_ref());
-        error.is_some_and(|error: &io::Error| error.kind() == io::ErrorKind::AddrInUse)
-    }
+type OpenCause = Box<dyn std::error::Error + Send + Sync>;
+
+/// Whether `cause` is that another program, such as a second host, already has the port.
+fn port_in_use(cause: &OpenCause) -> bool {
+    // The network boxes a host's socket error once more than a client's.
+    let boxed = cause.downcast_ref::<Box<io::Error>>();
+    let error = boxed.map(|error| &**error).or_else(|| cause.downcast_ref());
+    error.is_some_and(|error: &io::Error| error.kind() == io::ErrorKind::AddrInUse)
 }
 
 impl fmt::Display for OpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.port_in_use() {
-            let port = self.address.port();
-            return write!(f, "Port {port} is already in use on this machine.");
+        match self {
+            Self::Socket { address, cause } if port_in_use(cause) => {
+                let port = address.port();
+                write!(f, "Port {port} is already in use on this machine.")
+            }
+            Self::Socket { address, cause } => {
+                write!(f, "Could not open a connection for {address}: {cause}")
+            }
+            Self::Steam { cause } => write!(f, "Could not play over Steam: {cause}."),
         }
-        write!(
-            f,
-            "Could not open a connection for {}: {}",
-            self.address, self.cause
-        )
     }
 }
 
@@ -160,7 +179,7 @@ impl OnlineSession {
         *network = Network::default();
         network
             .host(address)
-            .map_err(|cause| OpenError { address, cause })?;
+            .map_err(|cause| OpenError::Socket { address, cause })?;
         Ok(Self::new(Machine::Host(Host::open(
             EngineTransport::new(),
             name,
@@ -177,7 +196,53 @@ impl OnlineSession {
         name: String,
     ) -> Result<Self, OpenError> {
         let client = Self::connect(network, address, name)?;
+        let address = Some(address);
         Ok(Self::new(Machine::Client { client, address }))
+    }
+
+    /// Opens a Steam lobby for the player's friends and a match on `map`, with this machine
+    /// in it as `name`, replacing any earlier session of `network`. The lobby is ready for
+    /// invites once [`Network::lobby`] has it. If Steam cannot open it, that shows up as
+    /// [`Ending::LobbyNotOpened`].
+    pub fn host_steam(
+        network: &mut Network,
+        steam: &Steam,
+        name: String,
+        map: MapChoice,
+    ) -> Result<Self, OpenError> {
+        network
+            .host_steam(steam, MAX_LOBBY_PLAYERS as u32)
+            .map_err(|cause| OpenError::Steam { cause })?;
+        Ok(Self::steam_host(name, map))
+    }
+
+    /// Joins the match in a friend's Steam `lobby` as `name`, or rejoins this account's
+    /// dropped seat, replacing any earlier session of `network`. A join that fails shows up as
+    /// [`Ending::LobbyUnreachable`].
+    pub fn join_steam(
+        network: &mut Network,
+        steam: &mut Steam,
+        lobby: LobbyId,
+        name: String,
+    ) -> Result<Self, OpenError> {
+        network
+            .join_steam(steam, lobby)
+            .map_err(|cause| OpenError::Steam { cause })?;
+        Ok(Self::steam_guest(name))
+    }
+
+    /// The host's session over a network that opened a Steam lobby.
+    pub(crate) fn steam_host(name: String, map: MapChoice) -> Self {
+        let host = Host::open(EngineTransport::over_steam(), name, map);
+        Self::new(Machine::Host(host))
+    }
+
+    /// A guest's session over a network that is joining a Steam lobby.
+    pub(crate) fn steam_guest(name: String) -> Self {
+        Self::new(Machine::Client {
+            client: Client::join(EngineTransport::over_steam(), name),
+            address: None,
+        })
     }
 
     fn connect(
@@ -188,7 +253,7 @@ impl OnlineSession {
         *network = Network::default();
         network
             .connect(address)
-            .map_err(|cause| OpenError { address, cause })?;
+            .map_err(|cause| OpenError::Socket { address, cause })?;
         Ok(Client::join(EngineTransport::new(), name))
     }
 
@@ -235,7 +300,11 @@ impl OnlineSession {
     /// Connects again when the connection was lost before the host answered, as when a long
     /// first frame outlasts it, and gives up once the host had its time to answer.
     fn keep_joining(&mut self, network: &mut Network, elapsed: Duration) {
-        let Machine::Client { client, address } = &mut self.machine else {
+        let Machine::Client {
+            client,
+            address: Some(address),
+        } = &mut self.machine
+        else {
             return;
         };
         self.waited += elapsed.min(LONGEST_WAITING_FRAME);
@@ -302,12 +371,16 @@ impl OnlineSession {
         })
     }
 
-    /// The ending `reason` stands for, or `None` for a connection lost before the host
-    /// answered, which [`Self::keep_joining`] replaces.
+    /// The ending `reason` stands for, or `None` for a connection to an address lost before
+    /// the host answered, which [`Self::keep_joining`] replaces.
     fn ending_for(&self, reason: EndReason) -> Option<Ending> {
-        match reason {
-            EndReason::HostLeft => self.joined.then_some(Ending::HostLeft),
-            EndReason::OutOfSync => Some(Ending::OutOfSync),
+        match (reason, &self.machine) {
+            (EndReason::OutOfSync, _) => Some(Ending::OutOfSync),
+            (EndReason::HostLeft, Machine::Host(_)) => Some(Ending::LobbyNotOpened),
+            (EndReason::HostLeft, Machine::Client { .. }) if self.joined => Some(Ending::HostLeft),
+            (EndReason::HostLeft, Machine::Client { address, .. }) => {
+                address.is_none().then_some(Ending::LobbyUnreachable)
+            }
         }
     }
 

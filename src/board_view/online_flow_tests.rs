@@ -447,8 +447,8 @@ fn a_host_that_does_not_answer_is_named_on_the_form() {
     step_until(&mut tables, |tables| problem(&tables[0]).is_some());
     assert!(problem(&tables[0]).unwrap().contains(&address));
     tables[0].click("online-submit");
-    let address = silent.local_addr().unwrap();
-    assert_eq!(lobby(&tables[0]), Some(LobbyView::Joining { address }));
+    let host = silent.local_addr().unwrap().to_string();
+    assert_eq!(lobby(&tables[0]), Some(LobbyView::Joining { host }));
 }
 
 #[test]
