@@ -914,7 +914,7 @@ impl BoardController {
         let friend = &self.invite.as_ref()?.friend_name;
         let costs = match self.leaving_costs() {
             Some(costs) => format!("If you leave, {costs}."),
-            None => "This game is already over.".to_owned(),
+            None => "There is nothing left to leave here.".to_owned(),
         };
         Some(friend_invite::hud(ui, viewport, friend, &costs))
     }
@@ -1053,10 +1053,15 @@ impl BoardController {
                 "your place in the lobby is free for others"
             });
         }
-        let upcoming = self.upcoming.as_ref().map(|upcoming| upcoming.seat);
-        let session = self.session.as_ref().filter(|_| self.in_play());
-        let seat = session.map(|session| session.seat).or(upcoming)?;
-        Some(game_menu::leaving_costs(seat, hosts))
+        let seat = if self.starting() {
+            // In the frame of the start, only the match has the seat yet.
+            let upcoming = self.upcoming.as_ref().map(|upcoming| upcoming.seat);
+            upcoming.or_else(|| self.online.seat())
+        } else {
+            let session = self.session.as_ref().filter(|_| self.in_play());
+            session.map(|session| session.seat)
+        };
+        seat.map(|seat| game_menu::leaving_costs(seat, hosts))
     }
 
     /// Opens or joins a lobby, or returns to where it was asked for with what went wrong.

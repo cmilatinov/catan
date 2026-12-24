@@ -130,7 +130,9 @@ nothing, and only "Leave and join" leaves.
 - With nothing to lose the player joins without a question: before a game, while another join
   waits for its answer, on the win screen and on the note for a lost game. So a player who dropped
   gets back in with Join Game alone.
-- When the game ends behind the question, the question stays and says so.
+- When the lobby or the game ends behind the question, the question stays and says that there is
+  nothing left to leave.
+- With a button chosen by Tab or the controller, the first Escape only leaves that button.
 - The newest request counts. One for the lobby the player is in changes nothing.
 
 ## Panels that stay open
@@ -178,8 +180,8 @@ opens the game menu.
 - The outline appears with the first press on the controller, which only shows it or opens the
   game menu on Resume, and leaves
   with a click of the mouse. A player without a controller never sees it.
-- A screen opens on its main action, or on its first button in a menu, in the lobby and in the question about an invite. When the
-  selected button is disabled, the selection starts over there.
+- A screen opens on its main action, or on its first button in a menu, in the lobby and in the
+  question about an invite. When the selected button is disabled, the selection starts over there.
 - Up and down go to the closest button of the next row. Left and right stay in the row. Disabled
   buttons are skipped. Text fields can be selected, and the keyboard types in them.
 

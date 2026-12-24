@@ -7,7 +7,8 @@ use super::local_seat::LocalSeat;
 use super::screens::{text_height, veiled, ButtonRole, Screen, DIALOG_PADDING};
 use super::style::{NOTE, TITLE};
 
-/// The key and the controller button that open and close the menu.
+/// The key and the controller button that open and close the menu, and stay in the game when a
+/// Steam invite asks.
 pub(super) const MENU_ACTION: &str = "game_menu";
 /// The veil over the game, which takes every click beside the menu.
 const VEIL: &str = "game-menu-veil";
