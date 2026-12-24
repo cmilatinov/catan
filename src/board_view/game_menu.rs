@@ -1,14 +1,14 @@
 //! The menu that Escape or Start opens over a game, to leave the game or close Catan.
 
-use calyx_engine::ui::{stack, Element, PointerEvents, StylePatch, UiContext, UiLength, UiRect};
+use calyx_engine::ui::{Element, UiContext, UiRect};
 
 use super::gamepad::MenuInput;
 use super::local_seat::LocalSeat;
-use super::screens::{text_height, ButtonRole, Screen, DIALOG_PADDING};
-use super::style::{NOTE, PAUSE_VEIL, TITLE};
+use super::screens::{text_height, veiled, ButtonRole, Screen, DIALOG_PADDING};
+use super::style::{NOTE, TITLE};
 
 /// The key and the controller button that open and close the menu.
-const MENU_ACTION: &str = "game_menu";
+pub(super) const MENU_ACTION: &str = "game_menu";
 /// The veil over the game, which takes every click beside the menu.
 const VEIL: &str = "game-menu-veil";
 pub(super) const RESUME: &str = "game-menu-resume";
@@ -70,19 +70,19 @@ impl GameMenu {
 }
 
 /// What leaving a game played at `seat` costs. `hosts` says whether this machine hosts it.
-fn leaving_costs(seat: LocalSeat, hosts: bool) -> &'static str {
+pub(super) fn leaving_costs(seat: LocalSeat, hosts: bool) -> &'static str {
     match seat {
-        LocalSeat::HotSeat => "If you leave or quit, this game is lost.",
-        LocalSeat::Fixed(_) if hosts => "If you leave or quit, the game ends for everyone.",
-        LocalSeat::Fixed(_) => "If you leave or quit, the others wait until you join again.",
+        LocalSeat::HotSeat => "this game is lost",
+        LocalSeat::Fixed(_) if hosts => "the game ends for everyone",
+        LocalSeat::Fixed(_) => "the others wait until you join again",
     }
 }
 
 /// The menu over a game played at `seat`.
 pub(super) fn hud(ui: &UiContext, viewport: UiRect, seat: LocalSeat, hosts: bool) -> Element {
     let inner = WIDTH - 2.0 * DIALOG_PADDING;
-    let note = leaving_costs(seat, hosts);
-    let note_height = text_height(ui, NOTE, note, inner);
+    let note = format!("If you leave or quit, {}.", leaving_costs(seat, hosts));
+    let note_height = text_height(ui, NOTE, &note, inner);
     let first = 48.0 + note_height + 16.0;
     let entries = ENTRIES.len() as f32 * (ENTRY_HEIGHT + ENTRY_GAP) - ENTRY_GAP;
     let height = first + entries + DIALOG_PADDING;
@@ -96,15 +96,5 @@ pub(super) fn hud(ui: &UiContext, viewport: UiRect, seat: LocalSeat, hosts: bool
         screen.button(rect, label, Some(id), ButtonRole::Choice { chosen: false });
         top += ENTRY_HEIGHT + ENTRY_GAP;
     }
-    stack()
-        .id(VEIL)
-        .tab_stop(false)
-        .width(UiLength::Px(viewport.width()))
-        .height(UiLength::Px(viewport.height()))
-        .style(StylePatch {
-            background: Some(PAUSE_VEIL),
-            pointer_events: Some(PointerEvents::Auto),
-            ..Default::default()
-        })
-        .child(screen.build())
+    veiled(viewport, VEIL, screen.build())
 }

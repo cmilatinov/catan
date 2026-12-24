@@ -119,6 +119,20 @@ ends the game for everyone, and the others wait for a guest until they join agai
   button. The next Escape opens or closes the menu. Start always does so at once, also from the
   chat, and what was typed there stays.
 
+## A Steam invite during a game
+
+An invite or Join Game in Steam that comes during a lobby or a game asks "Leave this game and
+join" the friend, with a line that says what leaving costs. Stay, Escape, B and Start change
+nothing, and only "Leave and join" leaves.
+
+- The question lies over everything, the game menu included, under the same veil. A lobby, an
+  online game or a game that starts goes on behind it.
+- With nothing to lose the player joins without a question: before a game, while another join
+  waits for its answer, on the win screen and on the note for a lost game. So a player who dropped
+  gets back in with Join Game alone.
+- When the game ends behind the question, the question stays and says so.
+- The newest request counts. One for the lobby the player is in changes nothing.
+
 ## Panels that stay open
 
 What a player watches over several turns, such as the chart of the dice rolls, opens and closes
@@ -148,22 +162,23 @@ does what its main button does.
 
 ## Controller
 
-A controller works in the main menu, the local setup, the online forms, the lobby, the game menu
-and the note that ends an online game. During a game it only opens the game menu.
+A controller works in the main menu, the local setup, the online forms, the lobby, the game menu,
+the question about a Steam invite and the note that ends an online game. During a game it only
+opens the game menu.
 
 | Control | Does |
 |---|---|
 | D-pad, left stick | Moves the selection, again and again while held |
 | A | Presses the selected button |
-| B | Presses the screen's Back, Cancel or Leave, or the game menu's Resume. It does nothing on the main menu |
-| Start | Opens and closes the game menu during a game |
+| B | Presses the screen's Back, Cancel or Leave, the game menu's Resume or the invite's Stay. It does nothing on the main menu |
+| Start | Opens and closes the game menu during a game, and answers an invite with Stay |
 
 - The selected button has a white outline just outside it, the same one that Tab shows. The
   accent stays the mark of what is chosen.
 - The outline appears with the first press on the controller, which only shows it or opens the
   game menu on Resume, and leaves
   with a click of the mouse. A player without a controller never sees it.
-- A screen opens on its main action, or on its first button in a menu and in the lobby. When the
+- A screen opens on its main action, or on its first button in a menu, in the lobby and in the question about an invite. When the
   selected button is disabled, the selection starts over there.
 - Up and down go to the closest button of the next row. Left and right stay in the row. Disabled
   buttons are skipped. Text fields can be selected, and the keyboard types in them.

@@ -8,6 +8,7 @@ use calyx_engine::ui::{
     UiRect,
 };
 
+use super::friend_invite::STAY;
 use super::front::{FORM_BACK, FORM_SUBMIT, LOBBY_LEAVE, SETUP_BACK, SETUP_START};
 use super::game_menu::RESUME;
 use super::pieces::PLACE_ACTION;
@@ -22,7 +23,14 @@ const X_AXIS: &str = "menu_x";
 const Y_AXIS: &str = "menu_y";
 
 /// The button B presses. A screen has one of them at most.
-const BACK_BUTTONS: [&str; 5] = [SETUP_BACK, FORM_BACK, LOBBY_LEAVE, LEAVE_ONLINE, RESUME];
+const BACK_BUTTONS: [&str; 6] = [
+    SETUP_BACK,
+    FORM_BACK,
+    LOBBY_LEAVE,
+    LEAVE_ONLINE,
+    RESUME,
+    STAY,
+];
 /// The button a screen opens on, where that is not its first.
 const START_BUTTONS: [&str; 2] = [SETUP_START, FORM_SUBMIT];
 
