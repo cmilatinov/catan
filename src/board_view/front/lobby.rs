@@ -4,7 +4,7 @@
 use std::net::SocketAddr;
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
+use calyx_engine::ui::{Element, UiContext, UiPoint, UiRect};
 
 use crate::online::{LobbyPlayer, MAX_LOBBY_PLAYERS};
 use crate::rules::game::MIN_PLAYERS;
@@ -73,7 +73,7 @@ impl LobbyView {
             .map(|color| LobbyCommand::ChooseColor { color })
     }
 
-    pub(in super::super) fn hud(&self, ui: &mut UiArena, viewport: UiRect) -> UiNodeHandle {
+    pub(in super::super) fn hud(&self, ui: &UiContext, viewport: UiRect) -> Element {
         match self {
             Self::Joining { address } => joining(ui, viewport, *address),
             Self::Open {
@@ -86,7 +86,7 @@ impl LobbyView {
     }
 }
 
-fn joining(ui: &mut UiArena, viewport: UiRect, address: SocketAddr) -> UiNodeHandle {
+fn joining(ui: &UiContext, viewport: UiRect, address: SocketAddr) -> Element {
     let buttons = 84.0;
     let height = buttons + BUTTON_HEIGHT + DIALOG_PADDING;
     let mut screen = Screen::beside_board(ui, viewport, WIDTH, height);
@@ -96,17 +96,17 @@ fn joining(ui: &mut UiArena, viewport: UiRect, address: SocketAddr) -> UiNodeHan
     screen.text([DIALOG_PADDING, 48.0, INNER, LINE_HEIGHT], line, NOTE);
     let cancel = FooterAction::secondary("Cancel", Some(LEAVE));
     screen.footer(WIDTH, buttons, &[], &[cancel]);
-    screen.root
+    screen.build()
 }
 
 fn open(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     players: &[LobbyPlayer],
     own: &LobbyPlayer,
     style: MapStyle,
     shared: Option<SocketAddr>,
-) -> UiNodeHandle {
+) -> Element {
     // Every seat keeps its line, so the panel does not move as players come and go.
     let colors = PLAYERS_TOP + PLAYER_STEP * MAX_LOBBY_PLAYERS as f32 + 8.0;
     let map = colors + COLOR_SIDE + 8.0;
@@ -158,7 +158,7 @@ fn open(
         NOTE,
     );
     footer(&mut screen, buttons, hosting.then(|| can_start(players)));
-    screen.root
+    screen.build()
 }
 
 /// One seat's line: its player, or that it is still open.

@@ -3,7 +3,9 @@
 //! count on each card.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{CornerRadius, PointerEvents, StylePatch, UiColor, UiPoint, UiRect, UiSize};
+use calyx_engine::ui::{
+    sized_box, CornerRadius, Element, PointerEvents, StylePatch, UiColor, UiPoint, UiRect, UiSize,
+};
 
 use crate::rules::{Resource, ResourceCounts};
 
@@ -142,12 +144,11 @@ impl Screen<'_> {
     }
 
     fn card_shape(&mut self, rect: UiRect, look: Look) {
-        let node = self.ui.alloc_node(CardShape::from(look));
-        let look = StylePatch {
+        let style = StylePatch {
             pointer_events: Some(PointerEvents::None),
             ..Default::default()
         };
-        self.place(node, corners(rect), look);
+        self.place(Element::new(CardShape::from(look)), corners(rect), style);
     }
 
     /// A badge with `count` over the top right corner of the card at `rect`, unless it
@@ -168,16 +169,14 @@ impl Screen<'_> {
             border: Some(self.border(CARD_HOVER_EDGE, SELECTED_BORDER_WIDTH)),
             ..Default::default()
         };
-        let node = self.ui.sized_box();
-        let node = node.id(self.ui, id);
-        let node = node.hover_style(self.ui, hover);
+        let button = sized_box().id(id).hover_style(hover);
         let look = StylePatch {
             background: Some(UiColor::TRANSPARENT),
             radius: Some(CornerRadius::all(corner_radius(rect.width()) * self.scale)),
             pointer_events: Some(PointerEvents::Auto),
             ..Default::default()
         };
-        self.place(node, corners(rect), look);
+        self.place(button, corners(rect), look);
     }
 }
 

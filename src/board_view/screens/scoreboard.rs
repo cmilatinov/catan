@@ -4,7 +4,7 @@
 //! only they know of. The rest of a player's counts show while the pointer is on their row; see
 //! [`super::tooltip`].
 
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
+use calyx_engine::ui::{Element, UiContext, UiPoint, UiRect, UiSize};
 
 use crate::rules::{GameState, PlayerId};
 
@@ -122,12 +122,12 @@ pub(super) fn landing_card(viewport: UiRect, state: &GameState, player: PlayerId
 }
 
 pub(super) fn scoreboard(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     turn: TurnView<'_>,
     flights: &Flights,
-) -> UiNodeHandle {
+) -> Element {
     let scale = hud_scale(viewport);
     let mut screen = Screen::new(ui, viewport, (MARGIN * scale, MARGIN * scale), scale);
     let height = ROW_HEIGHT * state.players().len() as f32;
@@ -143,7 +143,7 @@ pub(super) fn scoreboard(
         );
     }
     screen.outline(board, BORDER);
-    screen.root
+    screen.build()
 }
 
 /// The box of a line of text in `style` that puts the middle of its capitals and digits on

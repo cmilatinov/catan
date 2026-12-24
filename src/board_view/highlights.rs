@@ -442,7 +442,8 @@ fn see_through_layers(
 /// A matte alpha-blended material, colored once something is drawn with it.
 fn see_through(view: &BoardView<'_>, name: &str) -> ViewResult<AssetHandle<Material>> {
     let assets = view.registries.assets();
-    let mut material = Material::from_shader(view.registries, assets.load("shaders/mesh/pbr")?);
+    let mut material =
+        Material::from_shader(view.registries, assets.load("engine/shaders/mesh/pbr")?);
     material.set_blend_mode(MaterialBlendMode::Alpha);
     material.set_variable("roughness", ShaderVariableValue::Float(1.0));
     Ok(assets.create_or_update(format!("catan/highlights/{name}"), material)?)

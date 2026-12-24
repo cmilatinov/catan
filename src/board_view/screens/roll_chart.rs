@@ -2,7 +2,7 @@
 //! the dice totals that it opens and closes below it. The chart keeps clear of the hand and of
 //! an open dialog.
 
-use calyx_engine::ui::{UiArena, UiColor, UiNodeHandle, UiPoint, UiRect, UiSize};
+use calyx_engine::ui::{Element, UiColor, UiContext, UiPoint, UiRect, UiSize};
 
 use crate::rules::{Dice, GameState};
 
@@ -118,12 +118,7 @@ pub(super) fn chart_at(viewport: UiRect, state: &GameState, point: UiPoint) -> b
 }
 
 /// The button, outlined while the chart is `open`.
-pub(super) fn icon(
-    ui: &mut UiArena,
-    viewport: UiRect,
-    state: &GameState,
-    open: bool,
-) -> UiNodeHandle {
+pub(super) fn icon(ui: &UiContext, viewport: UiRect, state: &GameState, open: bool) -> Element {
     let at = icon_rect(viewport, state).min;
     let mut screen = Screen::new(ui, viewport, (at.x, at.y), hud_scale(viewport));
     let size = UiSize::new(ICON_SIZE, ICON_SIZE);
@@ -137,16 +132,16 @@ pub(super) fn icon(
         let x = left + step * index as f32;
         screen.panel([x, bottom - height, ICON_BAR_WIDTH, height], mark);
     }
-    screen.root
+    screen.build()
 }
 
 /// The chart as a full-viewport layer that takes no pointer events.
 pub(super) fn chart(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     dialog_open: bool,
-) -> UiNodeHandle {
+) -> Element {
     let rect = chart_rect(viewport, state, dialog_open);
     let origin = (rect.min.x, rect.min.y);
     let mut screen = Screen::new(ui, viewport, origin, rect.width() / WIDTH);
@@ -165,7 +160,7 @@ pub(super) fn chart(
             screen.centred_text(middle, "No rolls yet", NOTE);
         }
     }
-    screen.root
+    screen.build()
 }
 
 fn rolls_label(rolls: u32) -> String {

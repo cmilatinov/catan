@@ -70,10 +70,10 @@ fn drawn(
         chat: &Chat::default(),
         hand,
     };
-    let mut ui = UiArena::default();
-    let root = scoreboard(&mut ui, viewport, state, turn, &Flights::default());
+    let ui = UiContext::default();
+    let root = scoreboard(&ui, viewport, state, turn, &Flights::default());
     let input = UiInput::default();
-    let frame = UiRuntime::default().frame(&ui, root, viewport, input, &Theme::default());
+    let frame = UiRuntime::default().frame(&root, viewport, input, &Theme::default());
     frame.paint_commands
 }
 

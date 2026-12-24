@@ -2,7 +2,9 @@
 //! who played what. It lies under the dialogs and takes no pointer events, so clicks go
 //! through to what is under it.
 
-use calyx_engine::ui::{PointerEvents, UiArena, UiLength, UiNodeHandle, UiPoint, UiRect, UiSize};
+use calyx_engine::ui::{
+    stack, Element, PointerEvents, UiContext, UiLength, UiPoint, UiRect, UiSize,
+};
 
 use crate::rules::{DevelopmentCard, GameState, PlayerId};
 
@@ -26,19 +28,19 @@ const ROW_TILT: f32 = -0.5;
 
 /// The card of `reveal` and its caption, as the player at `seat` sees them.
 pub(super) fn layer(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     seat: LocalSeat,
     reveal: &Reveal,
-) -> UiNodeHandle {
-    let card = hand_view::hand(ui, viewport, &[drawn(viewport, state, reveal)]);
+) -> Element {
+    let card = hand_view::hand(viewport, &[drawn(viewport, state, reveal)]);
     let caption = caption(ui, viewport, state, seat, reveal);
-    ui.stack()
-        .width(ui, UiLength::Px(viewport.width()))
-        .height(ui, UiLength::Px(viewport.height()))
-        .pointer_events(ui, PointerEvents::None)
-        .children(ui, [card, caption])
+    stack()
+        .width(UiLength::Px(viewport.width()))
+        .height(UiLength::Px(viewport.height()))
+        .pointer_events(PointerEvents::None)
+        .children([card, caption])
 }
 
 fn drawn(viewport: UiRect, state: &GameState, reveal: &Reveal) -> DrawnCard {
@@ -57,12 +59,12 @@ fn drawn(viewport: UiRect, state: &GameState, reveal: &Reveal) -> DrawnCard {
 }
 
 fn caption(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     seat: LocalSeat,
     reveal: &Reveal,
-) -> UiNodeHandle {
+) -> Element {
     let mut screen = Screen::new(ui, viewport, (0.0, 0.0), hud_scale(viewport));
     let opacity = reveal.caption_opacity();
     let text = line(state, seat, reveal.play);
@@ -78,7 +80,7 @@ fn caption(
     let text_left = left + CAPTION_PADDING + SWATCH_SIZE + SWATCH_GAP;
     let style = TITLE.colored(faded(TITLE.color, opacity));
     screen.text([text_left, top, width, height], text, style);
-    screen.root
+    screen.build()
 }
 
 /// The box around a caption `text` wide, in HUD units: centred over the resting card.

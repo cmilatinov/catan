@@ -15,8 +15,8 @@ fn a_resting_card_and_its_caption_are_clear_of_the_hud_and_the_hand() {
     for viewport in viewports() {
         let scale = hud_scale(viewport);
         let widest = "WWWWWWWWWWWW played Year of plenty";
-        let mut ui = UiArena::default();
-        let text = Screen::new(&mut ui, viewport, (0.0, 0.0), scale).text_width(widest, TITLE);
+        let ui = UiContext::default();
+        let text = Screen::new(&ui, viewport, (0.0, 0.0), scale).text_width(widest, TITLE);
         let caption = scaled(caption_rect(viewport, text), scale);
         let card = rest_rect(viewport);
         assert!(caption.min.y >= 0.0, "{viewport:?}");

@@ -4,7 +4,7 @@
 //! trade dialog. Costs and counts show while the pointer is on a button; see
 //! [`super::tooltip`].
 
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
+use calyx_engine::ui::{Element, UiContext, UiPoint, UiRect, UiSize};
 
 use crate::rules::game::{CITY_COST, DEVELOPMENT_COST, ROAD_COST, SETTLEMENT_COST};
 use crate::rules::{Action, GameState, Phase, PlayerId, ResourceCounts};
@@ -161,12 +161,12 @@ pub(super) fn item_at(viewport: UiRect, point: UiPoint) -> Option<ColumnItem> {
 /// The column with the piece being placed, `build`, outlined. Without `enabled`, as while
 /// a dialog is open, every button is dimmed.
 pub(super) fn column(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     build: Option<Placement>,
     enabled: bool,
-) -> UiNodeHandle {
+) -> Element {
     let scale = hud_scale(viewport);
     let origin = origin(viewport);
     let mut screen = Screen::new(ui, viewport, (origin.x * scale, origin.y * scale), scale);
@@ -190,7 +190,7 @@ pub(super) fn column(
             },
         );
     }
-    screen.root
+    screen.build()
 }
 
 #[cfg(test)]

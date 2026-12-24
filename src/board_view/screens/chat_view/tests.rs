@@ -29,8 +29,8 @@ fn the_chat_keeps_clear_of_the_scoreboard_the_chart_and_the_hand() {
 
 #[test]
 fn an_entry_wraps_inside_the_chat_and_keeps_every_word() {
-    let mut ui = UiArena::default();
-    let screen = Screen::new(&mut ui, viewport(1920.0, 1080.0), (0.0, 0.0), 1.0);
+    let ui = UiContext::default();
+    let screen = Screen::new(&ui, viewport(1920.0, 1080.0), (0.0, 0.0), 1.0);
     let color = PlayerColor::Red;
     for name in ["Bartholomew of the Seven Sheep Meadows", &"W".repeat(50)] {
         let part = |text: &str, tone| Part {
@@ -56,8 +56,8 @@ fn an_entry_wraps_inside_the_chat_and_keeps_every_word() {
 
 /// The text of each line that `parts` wrap to.
 fn line_texts(parts: &[(&str, Tone)]) -> Vec<String> {
-    let mut ui = UiArena::default();
-    let screen = Screen::new(&mut ui, viewport(1920.0, 1080.0), (0.0, 0.0), 1.0);
+    let ui = UiContext::default();
+    let screen = Screen::new(&ui, viewport(1920.0, 1080.0), (0.0, 0.0), 1.0);
     let part = |&(text, tone): &(&str, Tone)| Part {
         text: text.to_owned(),
         tone,
@@ -111,14 +111,14 @@ fn the_open_chat_scrolls_to_its_oldest_entry_with_its_bar_beside_the_text() {
     let rect = chat_rect(viewport, &state, false, true);
     let mut runtime = UiRuntime::default();
     let mut scroll = |scroll: f32| {
-        let mut ui = UiArena::default();
-        let root = view(&mut ui, viewport, rect, &chat);
+        let ui = UiContext::default();
+        let root = view(&ui, viewport, rect, &chat);
         let input = UiInput {
             pointer_position: Some(UiPoint::new(rect.min.x + 40.0, rect.min.y + 40.0)),
             scroll,
             ..Default::default()
         };
-        let frame = runtime.frame(&ui, root, viewport, input, &Theme::default());
+        let frame = runtime.frame(&root, viewport, input, &Theme::default());
         let area = frame.layout.find(&LOG.into()).expect("the log");
         area.scroll.clone().expect("what it shows")
     };

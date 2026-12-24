@@ -6,12 +6,12 @@ use super::*;
 /// The borders painted for the tabs while `open` is open, back to front.
 fn borders(open: TradeTab) -> Vec<(UiRect, Border)> {
     let viewport = UiRect::from_min_size(UiPoint::ZERO, UiSize::new(1920.0, 1080.0));
-    let mut ui = UiArena::default();
-    let mut screen = Screen::new(&mut ui, viewport, (0.0, 0.0), 1.0);
+    let ui = UiContext::default();
+    let mut screen = Screen::new(&ui, viewport, (0.0, 0.0), 1.0);
     trade_tabs(&mut screen, open);
-    let root = screen.root;
+    let root = screen.build();
     let input = UiInput::default();
-    let frame = UiRuntime::default().frame(&ui, root, viewport, input, &Theme::default());
+    let frame = UiRuntime::default().frame(&root, viewport, input, &Theme::default());
     let border = |command: PaintCommand| match command {
         PaintCommand::StrokeRect { rect, border, .. } => Some((rect, border)),
         _ => None,

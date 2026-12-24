@@ -293,6 +293,9 @@ name = "arbitrary"
 version = "1.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d036a3c4ab069c7b410a2ce876bd74808d2d0888a82667669f8e783a898bf1"
+dependencies = [
+ "derive_arbitrary",
+]
 
 [[package]]
 name = "arboard"
@@ -1183,7 +1186,7 @@ dependencies = [
 [[package]]
 name = "calyx_editor"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#95e89e0c507a1c8f957686abe122080f8d328c89"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#8d94b8cb7a5e2fc78e5a5699a8c19b1f864b64a0"
 dependencies = [
  "calyx_engine",
  "calyx_project",
@@ -1221,12 +1224,13 @@ dependencies = [
  "transform-gizmo-egui",
  "uuid 1.22.0",
  "winit",
+ "zip",
 ]
 
 [[package]]
 name = "calyx_engine"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#95e89e0c507a1c8f957686abe122080f8d328c89"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#8d94b8cb7a5e2fc78e5a5699a8c19b1f864b64a0"
 dependencies = [
  "approx",
  "bimap",
@@ -1235,6 +1239,7 @@ dependencies = [
  "calyx_engine_derive",
  "calyx_engine_feature_pins",
  "calyx_project",
+ "calyx_remote_protocol",
  "calyx_shader",
  "chrono",
  "downcast-rs 2.0.2",
@@ -1244,6 +1249,7 @@ dependencies = [
  "egui-wgpu",
  "enumflags2",
  "env_filter 1.0.0",
+ "gilrs",
  "glob",
  "gltf",
  "image",
@@ -1287,7 +1293,7 @@ dependencies = [
 [[package]]
 name = "calyx_engine_derive"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#95e89e0c507a1c8f957686abe122080f8d328c89"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#8d94b8cb7a5e2fc78e5a5699a8c19b1f864b64a0"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -1300,7 +1306,7 @@ dependencies = [
 [[package]]
 name = "calyx_engine_feature_pins"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#95e89e0c507a1c8f957686abe122080f8d328c89"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#8d94b8cb7a5e2fc78e5a5699a8c19b1f864b64a0"
 dependencies = [
  "bytemuck",
  "ecolor",
@@ -1342,7 +1348,7 @@ dependencies = [
 [[package]]
 name = "calyx_project"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#95e89e0c507a1c8f957686abe122080f8d328c89"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#8d94b8cb7a5e2fc78e5a5699a8c19b1f864b64a0"
 dependencies = [
  "chrono",
  "serde",
@@ -1354,7 +1360,7 @@ dependencies = [
 [[package]]
 name = "calyx_remote_protocol"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#95e89e0c507a1c8f957686abe122080f8d328c89"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#8d94b8cb7a5e2fc78e5a5699a8c19b1f864b64a0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1363,7 +1369,7 @@ dependencies = [
 [[package]]
 name = "calyx_shader"
 version = "0.1.0"
-source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#95e89e0c507a1c8f957686abe122080f8d328c89"
+source = "git+https://github.com/cmilatinov/calyx-rust?branch=main#8d94b8cb7a5e2fc78e5a5699a8c19b1f864b64a0"
 dependencies = [
  "regex",
  "thiserror 2.0.18",
@@ -1872,6 +1878,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7cd812cc2bc1d69d4764bd80df88b4317eaef9e773c75226407d9bc0876b211c"
 dependencies = [
  "powerfmt",
+]
+
+[[package]]
+name = "derive_arbitrary"
+version = "1.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e567bd82dcff979e4b03460c307b3cdc9e96fde3d73bed1496d2bc75d9dd62a"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
 ]
 
 [[package]]
@@ -2766,6 +2783,40 @@ checksum = "f5df2ba84018d80c213569363bdcd0c64e6933c67fe4c1d60ecf822971a3c35e"
 dependencies = [
  "color_quant",
  "weezl",
+]
+
+[[package]]
+name = "gilrs"
+version = "0.11.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "902fb00d3f6398e635be22e5c837b303c501835cca7ac11a47bba138f7aafdd8"
+dependencies = [
+ "fnv",
+ "gilrs-core",
+ "log",
+ "uuid 1.22.0",
+ "vec_map",
+]
+
+[[package]]
+name = "gilrs-core"
+version = "0.6.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc7f0ce6237abcc0523f2a5502b1e3fe5802daaae47ac14e166fe49551301ea9"
+dependencies = [
+ "inotify",
+ "js-sys",
+ "libc",
+ "libudev-sys",
+ "log",
+ "nix 0.31.3",
+ "objc2-core-foundation",
+ "objc2-io-kit",
+ "uuid 1.22.0",
+ "vec_map",
+ "wasm-bindgen",
+ "web-sys",
+ "windows",
 ]
 
 [[package]]
@@ -3772,9 +3823,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.183"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5b646652bf6661599e1da8901b3b9522896f01e736bad5f723fe7a3a27f899d"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libfuzzer-sys"
@@ -3812,6 +3863,16 @@ dependencies = [
  "libc",
  "plain",
  "redox_syscall 0.7.3",
+]
+
+[[package]]
+name = "libudev-sys"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c8469b4a23b962c1396b9b451dda50ef5b283e8dd309d69033475fa9b334324"
+dependencies = [
+ "libc",
+ "pkg-config",
 ]
 
 [[package]]
@@ -4159,6 +4220,18 @@ dependencies = [
  "cfg_aliases",
  "libc",
  "memoffset",
+]
+
+[[package]]
+name = "nix"
+version = "0.31.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf20d2fde8ff38632c426f1165ed7436270b44f199fc55284c38276f9db47c3d"
+dependencies = [
+ "bitflags 2.11.0",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
 ]
 
 [[package]]
@@ -4517,6 +4590,17 @@ checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags 2.11.0",
  "objc2 0.6.4",
+ "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-io-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
+dependencies = [
+ "bitflags 2.11.0",
+ "libc",
  "objc2-core-foundation",
 ]
 
@@ -7359,6 +7443,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "vec_map"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1bddf1187be692e79c5ffeab891132dfb0f236ed36a43c7ed39f1165ee20191"
+
+[[package]]
 name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8516,7 +8606,7 @@ dependencies = [
  "futures-sink",
  "futures-util",
  "hex",
- "nix",
+ "nix 0.29.0",
  "ordered-stream",
  "rand 0.8.5",
  "serde",
@@ -8732,6 +8822,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.117",
+]
+
+[[package]]
+name = "zip"
+version = "4.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "caa8cd6af31c3b31c6631b8f483848b91589021b28fffe50adada48d4f4d2ed1"
+dependencies = [
+ "arbitrary",
+ "crc32fast",
+ "flate2",
+ "indexmap 2.13.0",
+ "memchr",
 ]
 
 [[package]]

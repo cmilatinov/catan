@@ -2,7 +2,7 @@
 //! smaller, and over several lines where the box is high enough, so all of it shows.
 
 use calyx_engine::ui::{
-    LayoutNode, PaintCommand, Style, TextAnchor, TextLabel, UiArena, UiFont, UiPoint, UiSize,
+    LayoutNode, PaintCommand, Style, TextAnchor, TextLabel, UiContext, UiFont, UiPoint, UiSize,
     UiWidget,
 };
 
@@ -37,7 +37,7 @@ pub(super) struct Fitted {
 }
 
 /// `text` in `font` at `size`, or as much smaller as it takes to fit in `room`.
-pub(super) fn fit(ui: &UiArena, font: UiFont, size: f32, text: &str, room: UiSize) -> Fitted {
+pub(super) fn fit(ui: &UiContext, font: UiFont, size: f32, text: &str, room: UiSize) -> Fitted {
     let width = |size: f32| ui.measure_text(font, size, text).width;
     let one_line = shrinking(1.0, FIRST_SHRINK).find(|share| width(size * share) <= room.width);
     if let Some(share) = one_line {
@@ -72,7 +72,7 @@ fn shrinking(first: f32, last: f32) -> impl Iterator<Item = f32> {
 
 /// `text` over as many lines as it takes at `width`. A word longer than a line goes over
 /// several.
-pub(super) fn wrap(ui: &UiArena, font: UiFont, size: f32, text: &str, width: f32) -> Vec<String> {
+pub(super) fn wrap(ui: &UiContext, font: UiFont, size: f32, text: &str, width: f32) -> Vec<String> {
     let fits = |line: &str| ui.measure_text(font, size, line).width <= width;
     let mut lines = Vec::new();
     let mut line = String::new();
@@ -104,7 +104,7 @@ pub(super) fn wrap(ui: &UiArena, font: UiFont, size: f32, text: &str, width: f32
 }
 
 /// How high `text` is in `font` at `size` over the lines it takes at `width`.
-pub(super) fn height(ui: &UiArena, font: UiFont, size: f32, text: &str, width: f32) -> f32 {
+pub(super) fn height(ui: &UiContext, font: UiFont, size: f32, text: &str, width: f32) -> f32 {
     wrap(ui, font, size, text, width).len() as f32 * size * LINE_HEIGHT
 }
 
@@ -147,7 +147,7 @@ mod tests {
     const SIZE: f32 = 16.0;
 
     fn fitted(text: &str, width: f32, height: f32) -> Fitted {
-        let ui = UiArena::default();
+        let ui = UiContext::default();
         fit(&ui, UiFont::Medium, SIZE, text, UiSize::new(width, height))
     }
 
@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn text_a_little_too_long_shrinks_on_one_line() {
-        let wide = UiArena::default().measure_text(UiFont::Medium, SIZE, "Alexandra the Great");
+        let wide = UiContext::default().measure_text(UiFont::Medium, SIZE, "Alexandra the Great");
         let shrunk = fitted("Alexandra the Great", wide.width * 0.9, 24.0);
         assert_eq!(shrunk.lines.len(), 1);
         assert!(shrunk.size < SIZE && shrunk.size >= SIZE * FIRST_SHRINK);
@@ -168,7 +168,7 @@ mod tests {
 
     #[test]
     fn long_text_goes_over_lines_that_fit_the_box_whole() {
-        let ui = UiArena::default();
+        let ui = UiContext::default();
         for text in ["Alexandra ".repeat(5), "Bartholomew".repeat(5)] {
             let fitted = fitted(&text, 228.0, 36.0);
             assert!(fitted.lines.len() > 1);

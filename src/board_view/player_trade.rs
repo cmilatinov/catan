@@ -10,7 +10,7 @@
 //! and pick is an action the session sends to the game.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
+use calyx_engine::ui::{Element, UiContext, UiPoint, UiRect};
 
 use crate::rules::game::BANK_PER_RESOURCE;
 use crate::rules::{
@@ -335,11 +335,11 @@ impl TradeDialog {
 
     pub(super) fn hud(
         &self,
-        ui: &mut UiArena,
+        ui: &UiContext,
         viewport: UiRect,
         state: &GameState,
         seat: LocalSeat,
-    ) -> Option<UiNodeHandle> {
+    ) -> Option<Element> {
         let mut dialog = self.clone();
         dialog.follow(state, seat);
         match dialog {
@@ -398,16 +398,11 @@ fn accepted_note(state: &GameState) -> String {
 }
 
 /// A dialog screen above the hand, framed.
-fn dialog_screen<'a>(ui: &'a mut UiArena, viewport: UiRect, state: &GameState) -> Screen<'a> {
+fn dialog_screen<'a>(ui: &'a UiContext, viewport: UiRect, state: &GameState) -> Screen<'a> {
     trade_screen(ui, viewport, state, HEIGHT)
 }
 
-fn offer_view(
-    ui: &mut UiArena,
-    viewport: UiRect,
-    state: &GameState,
-    draft: &OfferDraft,
-) -> UiNodeHandle {
+fn offer_view(ui: &UiContext, viewport: UiRect, state: &GameState, draft: &OfferDraft) -> Element {
     let mut screen = dialog_screen(ui, viewport, state);
     let proposer = state.active_player();
     let title = format!("{} offers a trade", player_label(state, proposer));
@@ -416,7 +411,7 @@ fn offer_view(
     headers(&mut screen, "You give", "You ask for");
     offer_rows(&mut screen, state, draft);
     offer_footer(&mut screen, state, draft);
-    screen.root
+    screen.build()
 }
 
 /// The give row, counting the cards picked from the hand, and the want row.
@@ -452,12 +447,12 @@ fn offer_footer(screen: &mut Screen<'_>, state: &GameState, draft: &OfferDraft) 
 }
 
 fn response_view(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     offer: &TradeOffer,
     recipient: PlayerId,
-) -> UiNodeHandle {
+) -> Element {
     let mut screen = dialog_screen(ui, viewport, state);
     let (proposer, answering) = (
         player_label(state, offer.proposer),
@@ -475,7 +470,7 @@ fn response_view(
     screen.offer_cards(GIVE_AT, CARD_WIDTH, offer.give);
     screen.offer_cards(WANT_AT, CARD_WIDTH, offer.want);
     response_footer(&mut screen, state, offer, recipient);
-    screen.root
+    screen.build()
 }
 
 fn response_footer(
@@ -501,12 +496,7 @@ fn response_footer(
 
 /// The proposer's pick: the offer as cards, and every other player with their answer, who can
 /// be picked once they accepted.
-fn choose_view(
-    ui: &mut UiArena,
-    viewport: UiRect,
-    state: &GameState,
-    offer: &TradeOffer,
-) -> UiNodeHandle {
+fn choose_view(ui: &UiContext, viewport: UiRect, state: &GameState, offer: &TradeOffer) -> Element {
     let mut screen = trade_screen(ui, viewport, state, CHOOSE_HEIGHT);
     let title = format!(
         "{} picks a trade partner",
@@ -527,7 +517,7 @@ fn choose_view(
     }
     let withdraw = FooterAction::destructive("Withdraw", Some(TradeClick::Withdraw.id()));
     screen.footer(WIDTH, CHOOSE_BUTTON_TOP, &[], &[withdraw]);
-    screen.root
+    screen.build()
 }
 
 /// A player the proposer may trade with, in the row of the pick.

@@ -11,7 +11,7 @@ particular:
 
 - `docs/design/project/project-assembly.md` - why this crate must build against the
   same engine checkout, toolchain and lockfile versions as the editor.
-- `docs/design/project/standalone-player.md` - the `catan-game` player binary.
+- `docs/design/project/standalone-player.md` - the `catan-game` player binary and packaging.
 - `docs/design/scene/components.md` - component traits and lifecycle hooks.
 - `docs/process/agent-loop.md` - driving the editor with `calyx_ctl` to verify changes.
 
@@ -20,16 +20,13 @@ particular:
 or the project assembly links a different engine build than the editor.
 
 The editor is the `catan-editor` workspace member in `editor/`, built from this
-workspace with `calyx_editor` from the same git source as `calyx_engine`. It needs the
-engine's assets in its working directory, so start it from a calyx-rust tree at the
-pinned commit (Cargo's git checkout of it will do):
+workspace with `calyx_editor` from the same git source as `calyx_engine`:
 
-- `calyx_ctl launch --project <catan>`, with `calyx_ctl` from that tree, builds and
-  starts it with remote control on; drive it as `docs/process/agent-loop.md` says.
-- `cargo run --manifest-path <catan>/Cargo.toml -p catan-editor -- <catan>` runs it
-  with Cargo.
-
-`cargo run -p catan-editor` from this directory fails to load the engine's shaders.
+- `cargo run -p catan-editor -- .` from this directory runs it.
+- `calyx_ctl launch --project <catan>`, from a calyx-rust tree at the pinned commit (Cargo's
+  git checkout of it will do) with `calyx_ctl` from that tree, builds and starts it with
+  remote control on; drive it as `docs/process/agent-loop.md` says. With `--player` it
+  starts the game instead.
 
 ## Docs
 

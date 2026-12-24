@@ -199,7 +199,7 @@ impl Screen<'_> {
 
 #[cfg(test)]
 mod tests {
-    use calyx_engine::ui::UiArena;
+    use calyx_engine::ui::UiContext;
 
     use super::super::super::style::TextStyle;
     use super::*;
@@ -209,7 +209,7 @@ mod tests {
 
     /// How wide each of `texts` is in `style`.
     fn widths(texts: &[&str], style: TextStyle) -> Vec<f32> {
-        let ui = UiArena::default();
+        let ui = UiContext::default();
         let width = |text: &&str| ui.measure_text(style.font, style.size, text).width;
         texts.iter().map(width).collect()
     }

@@ -15,7 +15,7 @@ use calyx_engine::registries::Registries;
 use calyx_engine::resource::Resources;
 use calyx_engine::runtime::HostCommand;
 use calyx_engine::scene::{GameObject, Scene};
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
+use calyx_engine::ui::{Element, UiContext, UiPoint, UiRect};
 use nalgebra_glm::Vec3;
 
 use crate::online::{ActionRefusal, Recording};
@@ -564,7 +564,7 @@ impl BoardSession {
         }
     }
 
-    fn play_screen(&self, ui: &mut UiArena, viewport: UiRect, scene: &Scene) -> UiNodeHandle {
+    fn play_screen(&self, ui: &UiContext, viewport: UiRect, scene: &Scene) -> Element {
         let dialogs = Dialogs {
             development: &self.development,
             trade: &self.trade,
@@ -704,9 +704,9 @@ impl ComponentHud for BoardController {
     fn build_hud(
         this: HookTarget<Self>,
         ctx: ComponentReadContext,
-        ui: &mut UiArena,
+        ui: &UiContext,
         viewport: UiRect,
-    ) -> Option<UiNodeHandle> {
+    ) -> Option<Element> {
         this.read(ctx.scene, |controller| {
             let note = controller.online_note();
             if let Some(note) = note.as_ref().filter(|note| note.stop != Stop::Paused) {
@@ -1277,7 +1277,7 @@ impl BoardView<'_> {
         if let Ok(material) = assets.load::<Material>(&key) {
             return Ok(Some(material).into());
         }
-        let shader = assets.load("shaders/mesh/pbr")?;
+        let shader = assets.load("engine/shaders/mesh/pbr")?;
         let mut material = Material::from_shader(self.registries, shader);
         material.set_variable("base_color_factor", ShaderVariableValue::Color(tint));
         // The roughness map scales this, so the map alone decides how a surface shines. A surface

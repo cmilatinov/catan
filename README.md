@@ -54,50 +54,23 @@ cargo build
 
 ### Editor
 
-The editor finds the engine's assets in its working directory, so start it
-from a calyx-rust source tree at the commit `Cargo.lock` pins. With
-`calyx_ctl` from that tree:
+```
+cargo run -p catan-editor -- .
+```
+
+To drive the editor with `calyx_ctl`, start it from a calyx-rust source tree at the commit
+`Cargo.lock` pins, with `calyx_ctl` from that tree. This builds `catan-editor` in this
+workspace and starts it with remote control on:
 
 ```
 calyx_ctl launch --project ../catan
 ```
 
-`launch` builds `catan-editor` in this workspace, then starts it with the
-calyx-rust tree as its working directory. Without `calyx_ctl`, run the editor
-with Cargo from that tree:
-
-```
-cargo run --manifest-path ../catan/Cargo.toml -p catan-editor -- ../catan
-```
-
-Cargo reads `rust-toolchain.toml` and `.cargo/config.toml` from the current
-directory, which match this repository's at the pinned commit. `cargo run -p
-catan-editor` from this directory builds the editor, but it stops with
-`scene renderer asset shaders/mesh/pbr failed to load`, since this directory
-has no engine `assets`. The source Cargo fetched for the git dependency is a
-calyx-rust tree too; the player section below shows how to find it.
-
 ### Standalone player
 
 ```
-cargo build --release --bin catan-game
+cargo run --release --bin catan-game
 ```
-
-The player loads the engine's shaders from `assets` in its working directory, so
-its working directory must be the root of a calyx-rust source tree. It doesn't
-need a separate checkout: the source Cargo fetched for the git dependency has
-`assets` too. The crate also links the toolchain's `std` DLL dynamically, so put
-it on `PATH`. From this directory, in PowerShell:
-
-```
-$env:PATH = "$(rustc --print target-libdir);$env:PATH"
-$engine = (cargo metadata --format-version 1 | ConvertFrom-Json).packages |
-  Where-Object name -eq calyx_engine
-$engineRoot = Split-Path (Split-Path (Split-Path $engine.manifest_path))
-Start-Process target\release\catan-game.exe -WorkingDirectory $engineRoot
-```
-
-With the `[patch]` override, `$engineRoot` is the local checkout instead.
 
 It opens the project's `startup_scene` on the main menu, where Local game leads to the
 setup of a game on one screen and Quit closes the player. Right-drag orbits the camera around the
@@ -112,20 +85,16 @@ as `$env:CATAN_SEED = "7"`.
 
 #### A copy for another PC
 
-The player uses the files beside its executable when it finds `project.toml` and
-`engine-assets` there. Such a folder runs on a PC without the repository or Rust. Build the
-player with the C runtime and `std` linked in, and without a console window:
+In the editor, open File > Package Game and click Package. It builds the game into
+`dist/Catan-release`, a folder that runs on a Windows PC without the repository or Rust.
+"Create zip" also writes `dist/Catan-release.zip` to send. The title, the executable's name
+and its icon come from `project.toml`, and Edit > Project Settings changes them.
+
+With an editor that `calyx_ctl` started, this does the same without the zip:
 
 ```
-$env:RUSTFLAGS = "-Ctarget-feature=+crt-static -Cdebug-assertions=n"
-cargo rustc --release --locked --target x86_64-pc-windows-msvc --bin catan-game -- "-Clink-arg=/SUBSYSTEM:WINDOWS" "-Clink-arg=/ENTRY:mainCRTStartup"
+calyx_ctl --project ../catan package
 ```
-
-Then put these in one folder and zip it:
-
-- `target\x86_64-pc-windows-msvc\release\catan-game.exe`
-- `project.toml` and `assets` from this directory
-- `assets` from `$engineRoot`, renamed to `engine-assets`
 
 Start the copy once before sending it. Its logs are in `logs` beside the executable. Everyone
 in an online game needs the same build.

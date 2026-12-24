@@ -16,7 +16,7 @@ use calyx_engine::component::ComponentTransform;
 use calyx_engine::input::Input;
 use calyx_engine::math::Transform;
 use calyx_engine::scene::GameObject;
-use calyx_engine::ui::{UiArena, UiColor, UiNodeHandle, UiRect};
+use calyx_engine::ui::{Element, UiColor, UiContext, UiRect};
 
 use crate::rules::{
     Action, Event, GameState, HexGrid, Phase, PlanePoint, PlayerId, Resource, RobberStep, TileId,
@@ -274,11 +274,11 @@ impl RobberDialog {
 
     pub(super) fn hud(
         &self,
-        ui: &mut UiArena,
+        ui: &UiContext,
         viewport: UiRect,
         state: &GameState,
         seat: LocalSeat,
-    ) -> Option<UiNodeHandle> {
+    ) -> Option<Element> {
         match self.followed(state, seat) {
             Self::Discarding(_) => None,
             Self::Closed => match state.phase() {
@@ -323,7 +323,7 @@ pub(super) fn pick_tile(grid: &HexGrid, point: PlanePoint) -> Option<TileId> {
 }
 
 /// The players the active player may rob, each with their color and card count.
-fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
+fn steal_view(ui: &UiContext, viewport: UiRect, state: &GameState) -> Element {
     let victims = state.legal_steal_targets();
     let height = VICTIM_TOP + VICTIM_STEP * victims.len() as f32 + 12.0;
     let mut screen = Screen::centered(ui, viewport, STEAL_WIDTH, height);
@@ -357,15 +357,15 @@ fn steal_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHa
             ButtonRole::Choice { chosen: false },
         );
     }
-    screen.root
+    screen.build()
 }
 
 fn outcome_view(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     outcome: RobberOutcome,
-) -> UiNodeHandle {
+) -> Element {
     let active = state.active_player();
     let (title, note) = match outcome {
         RobberOutcome::Stole {
@@ -403,7 +403,7 @@ fn outcome_view(
         &[],
         &[FooterAction::primary("Continue", Some(id))],
     );
-    screen.root
+    screen.build()
 }
 
 /// The robber on the board.

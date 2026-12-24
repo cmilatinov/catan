@@ -2,7 +2,7 @@
 //! counts beside their scoreboard row, a build button's name, cost and pieces left to the
 //! left of the button, or what the button of the [`roll_chart`] or of the hand's order does.
 
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
+use calyx_engine::ui::{Element, UiContext, UiPoint, UiRect, UiSize};
 
 use crate::rules::{GameState, PlayerId, Resource, ResourceCounts};
 
@@ -123,7 +123,7 @@ impl Tooltip {
     }
 
     /// The tooltip with its top left at `at`, as a full-viewport layer.
-    fn draw(self, ui: &mut UiArena, viewport: UiRect, at: UiPoint) -> UiNodeHandle {
+    fn draw(self, ui: &UiContext, viewport: UiRect, at: UiPoint) -> Element {
         let mut screen = Screen::new(ui, viewport, (at.x, at.y), hud_scale(viewport));
         // A long name widens the tooltip, the one place that shows all of it.
         let width = WIDTH.max(screen.text_width(&self.title, TITLE) + 2.0 * PADDING);
@@ -146,7 +146,7 @@ impl Tooltip {
             );
             screen.art(icon, resource_icon(resource));
         }
-        screen.root
+        screen.build()
     }
 }
 
@@ -211,12 +211,12 @@ fn beside_button(viewport: UiRect, item: ColumnItem, height: f32) -> UiRect {
 /// The tooltip for `spot` on the screen of `player` as a full-viewport layer that
 /// takes no pointer events.
 pub(super) fn view(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     player: PlayerId,
     spot: HudSpot,
-) -> UiNodeHandle {
+) -> Element {
     match spot {
         HudSpot::Player(shown) => {
             let tooltip = Tooltip::player(state, shown);

@@ -8,7 +8,7 @@
 //! only ever see a card count, on the scoreboard.
 
 use calyx_engine::input::Input;
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
+use calyx_engine::ui::{Element, UiContext, UiPoint, UiRect};
 
 use crate::rules::{Action, DevelopmentCard, Event, GameState, Phase, Resource, ResourceCounts};
 
@@ -223,10 +223,10 @@ impl DevelopmentDialog {
     /// The open dialog, or `None` while it is closed.
     pub(super) fn hud(
         &self,
-        ui: &mut UiArena,
+        ui: &UiContext,
         viewport: UiRect,
         state: &GameState,
-    ) -> Option<UiNodeHandle> {
+    ) -> Option<Element> {
         let mut dialog = *self;
         dialog.follow(state);
         match dialog.view {
@@ -289,11 +289,11 @@ fn note(screen: &mut Screen<'_>, text: impl Into<String>, style: TextStyle) {
 }
 
 fn year_of_plenty_view(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     picked: ResourceCounts,
-) -> UiNodeHandle {
+) -> Element {
     let mut screen = Screen::centered(ui, viewport, WIDTH, HEIGHT);
     screen.frame(WIDTH, HEIGHT);
     dialog_title(
@@ -325,10 +325,10 @@ fn year_of_plenty_view(
         FooterAction::primary("Take", take.then(|| DialogButton::Take.id())),
     ];
     screen.footer(WIDTH, BUTTON_TOP, &[], &actions);
-    screen.root
+    screen.build()
 }
 
-fn monopoly_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNodeHandle {
+fn monopoly_view(ui: &UiContext, viewport: UiRect, state: &GameState) -> Element {
     let mut screen = Screen::centered(ui, viewport, WIDTH, HEIGHT);
     screen.frame(WIDTH, HEIGHT);
     dialog_title(
@@ -347,16 +347,16 @@ fn monopoly_view(ui: &mut UiArena, viewport: UiRect, state: &GameState) -> UiNod
     let at = UiPoint::new(DIALOG_PADDING, ROW_TOP);
     screen.resource_row(MONOPOLY_ROW, at, ROW_CARD_WIDTH, row);
     screen.footer(WIDTH, BUTTON_TOP, &[], &[back_action()]);
-    screen.root
+    screen.build()
 }
 
 fn monopoly_taken_view(
-    ui: &mut UiArena,
+    ui: &UiContext,
     viewport: UiRect,
     state: &GameState,
     resource: Resource,
     count: u32,
-) -> UiNodeHandle {
+) -> Element {
     let mut screen = Screen::centered(ui, viewport, WIDTH, RESULT_HEIGHT);
     screen.frame(WIDTH, RESULT_HEIGHT);
     dialog_title(
@@ -372,7 +372,7 @@ fn monopoly_taken_view(
     note(&mut screen, text, LABEL);
     let done = FooterAction::primary("Done", Some(DialogButton::Close.id()));
     screen.footer(WIDTH, 84.0, &[], &[done]);
-    screen.root
+    screen.build()
 }
 
 /// Leaves the dialog, keeping the card in the hand.

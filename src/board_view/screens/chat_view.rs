@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use calyx_engine::ui::{ScrollArea, TextField, UiArena, UiNodeHandle, UiPoint, UiRect, UiSize};
+use calyx_engine::ui::{Element, ScrollArea, TextField, UiContext, UiPoint, UiRect, UiSize};
 
 use crate::online::MESSAGE_MAX_CHARS;
 use crate::rules::GameState;
@@ -137,7 +137,7 @@ pub(super) fn chat_rect(viewport: UiRect, state: &GameState, chart: bool, open: 
 }
 
 /// The chat drawn over `rect`.
-pub(super) fn view(ui: &mut UiArena, viewport: UiRect, rect: UiRect, chat: &Chat) -> UiNodeHandle {
+pub(super) fn view(ui: &UiContext, viewport: UiRect, rect: UiRect, chat: &Chat) -> Element {
     let scale = hud_scale(viewport);
     let mut screen = Screen::new(ui, viewport, (rect.min.x, rect.min.y), scale);
     let height = rect.height() / scale;
@@ -156,7 +156,7 @@ pub(super) fn view(ui: &mut UiArena, viewport: UiRect, rect: UiRect, chat: &Chat
     if !chat.is_open() && chat.draft().is_empty() {
         keys(&mut screen, field_top);
     }
-    screen.root
+    screen.build()
 }
 
 /// The newest entries from `bottom` up, as many lines as fit below the top padding.

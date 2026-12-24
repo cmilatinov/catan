@@ -2,7 +2,7 @@
 //! tile to the hand when its receiver holds the screen, and to their scoreboard row
 //! otherwise. The layer takes no pointer events, so clicks go through to what is under it.
 
-use calyx_engine::ui::{UiArena, UiNodeHandle, UiPoint, UiRect};
+use calyx_engine::ui::{Element, UiPoint, UiRect};
 
 use crate::rules::{GameState, TileId};
 
@@ -40,13 +40,12 @@ pub(super) fn flying_cards(
 
 /// The layer of flying cards, drawn like the hand's cards.
 pub(super) fn layer(
-    ui: &mut UiArena,
     viewport: UiRect,
     state: &GameState,
     hand: &HandMotion,
     view: FlightView,
-) -> UiNodeHandle {
-    hand_view::hand(ui, viewport, &flying_cards(viewport, state, hand, view))
+) -> Element {
+    hand_view::hand(viewport, &flying_cards(viewport, state, hand, view))
 }
 
 /// Where `flight` lands: its place in its receiver's hand while that is on the screen, or a
